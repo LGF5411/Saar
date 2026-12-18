@@ -29,3 +29,12 @@ jobs:
           releaseBody: Установщик для Windows — файл, который заканчивается на setup.exe.
           releaseDraft: false
           prerelease: false
+      - name: Проверочный запуск
+        if: always()
+        shell: pwsh
+        run: ./.github/smoke.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: shots

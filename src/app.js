@@ -3,17 +3,21 @@
 // программа открывается отдельной кнопкой; задачи лежат стопкой, срочное всплывает само.
 
 const T = window.__TAURI__;
-const invoke = T ? T.core.invoke : async () => {};
+const invoke = T ? T.core.invoke : async () => null;
 const listen = T ? T.event.listen : async () => {};
 const $ = (s, r = document) => r.querySelector(s);
-const island = $('#island'), compact = $('#compact'), card = $('#card'), line = $('#line i');
+const island = $('#island'), compact = $('#compact'), card = $('#card');
+const ring = $('#ring rect'), bubble = $('#bubble');
 
-const WIN_W = 480;                 // ширина окна из tauri.conf.json
-const SIZE = { compact: [338, 36], hidden: [140, 10], open: [404, 0] };
+const WIN_W = 480;      // ширина окна из tauri.conf.json — менять вместе
+const TOP = 8;          // отступ капсулы от края экрана (--top в style.css)
+const CARD_W = 384;
+const WIDTH = { idle: 178, timer: 272, alarm: 304, media: 316, system: 292 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 
 const S = {
   mode: 'compact',   // hidden · compact · open
+  kind: 'idle',      // что сейчас показано: idle · timer · alarm · media · system
   timers: loadTimers(),
   media: null, art: null,
   current: null,     // id задачи сверху стопки: id таймера или 'media'
@@ -26,6 +30,7 @@ const S = {
 /* ---------- мелочи ---------- */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
+const clamp = (p) => Math.max(0, Math.min(1, p || 0));
 function fmt(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -33,16 +38,19 @@ function fmt(ms) {
 }
 const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 function today() {
-  const s = new Date().toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' });
+  const s = new Date().toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short' }).replace('.', '');
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 function loadTimers() {
   try { return JSON.parse(localStorage.getItem('saar.timers') || '[]'); } catch { return []; }
 }
+let persist = true;
 function saveTimers() {
+  if (!persist) return;
   try { localStorage.setItem('saar.timers', JSON.stringify(S.timers)); } catch {}
 }
 const leftOf = (t) => (t.done ? 0 : t.end ? t.end - Date.now() : t.left);
+const eq = (on, big) => `<span class="eq ${on ? '' : 'off'} ${big ? 'big' : ''}"><i></i><i></i><i></i><i></i><i></i></span>`;
 
 /* ---------- стопка задач ---------- */
 function stack() {
@@ -53,6 +61,16 @@ function stack() {
 }
 function topOf(list = stack()) {
   return list.find((a) => a.id === S.current) || list[0] || null;
+}
+function nextOf(list, cur) {
+  if (list.length < 2 || !cur) return null;
+  return list[(list.findIndex((a) => a.id === cur.id) + 1) % list.length];
+}
+function progressOf(a) {
+  if (!a) return 0;
+  if (a.kind === 'alarm') return 1;
+  if (a.kind === 'timer') return 1 - leftOf(a.t) / a.t.total;
+  return S.media && S.media.duration_ms ? S.media.position_ms / S.media.duration_ms : 0;
 }
 
 /* ---------- таймеры ---------- */
@@ -80,16 +98,46 @@ let audioCtx;
 function beep() {
   try {
     audioCtx = audioCtx || new AudioContext();
-    [0, 0.22, 0.44].forEach((at, i) => {
+    audioCtx.resume();
+    [0, 0.24, 0.48, 1.1, 1.34, 1.58].forEach((at, i) => {
       const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.type = 'sine'; o.frequency.value = i === 2 ? 880 : 660;
+      o.type = 'sine'; o.frequency.value = i % 3 === 2 ? 1046 : 784;
       const t0 = audioCtx.currentTime + at;
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(0.18, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
-      o.connect(g).connect(audioCtx.destination); o.start(t0); o.stop(t0 + 0.2);
+      g.gain.exponentialRampToValueAtTime(0.2, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+      o.connect(g).connect(audioCtx.destination); o.start(t0); o.stop(t0 + 0.22);
     });
   } catch {}
+}
+
+/* ---------- цвет музыки — из обложки ---------- */
+function tintFromArt(src) {
+  if (!src) return island.style.removeProperty('--media');
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 24;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0, 24, 24);
+      const d = g.getImageData(0, 0, 24, 24).data;
+      let R = 0, G = 0, B = 0, W = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+        const w = (mx - mn) / 255 + 0.02;      // насыщенные точки весят больше
+        R += d[i] * w; G += d[i + 1] * w; B += d[i + 2] * w; W += w;
+      }
+      R /= W; G /= W; B /= W;
+      // В HSL: держим цвет светлым и не блёклым, чтобы читался на чёрном.
+      const r = R / 255, gg = G / 255, b = B / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), dd = mx - mn;
+      let h = 0;
+      if (dd > 0.001) h = mx === r ? ((gg - b) / dd) % 6 : mx === gg ? (b - r) / dd + 2 : (r - gg) / dd + 4;
+      h = Math.round((h * 60 + 360) % 360);
+      const color = dd < 0.06 ? '#d6d6dc' : `hsl(${h} 62% 72%)`;
+      island.style.setProperty('--media', color);
+      bubble.style.setProperty('--media', color);
+    } catch {}
+  };
+  img.src = src;
 }
 
 /* ---------- системные события ---------- */
@@ -103,9 +151,9 @@ function toast(icon, label, value, level) {
 let lastSig = '';
 function signature(list, cur) {
   return JSON.stringify([
-    list.map((a) => a.id + a.kind), cur && cur.id, S.panel, S.newMin,
-    S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], !!S.art,
-    S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon],
+    list.map((a) => a.id + a.kind), cur && cur.id, S.panel, S.newMin, S.mode,
+    S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length,
+    S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(),
   ]);
 }
@@ -115,153 +163,167 @@ function render() {
   const sig = signature(list, cur);
   if (sig !== lastSig) {
     lastSig = sig;
-    compact.innerHTML = compactHTML(list, cur);
-    card.innerHTML = cardHTML(list, cur);
     const showNew = S.panel === 'new' || !cur;
-    island.dataset.kind = S.toast && S.mode === 'compact' ? 'system' : showNew && S.mode === 'open' ? 'timer' : cur ? cur.kind : 'idle';
-    update(cur);               // сначала цифры, потом замер высоты
-    if (S.mode === 'open') fit();
+    S.kind = S.toast && S.mode === 'compact' ? 'system' : S.mode === 'open' && showNew ? 'timer' : cur ? cur.kind : 'idle';
+    island.dataset.kind = S.kind;
+    compact.innerHTML = compactHTML(cur);
+    card.innerHTML = cardHTML(list, cur);
+    bubble.innerHTML = bubbleHTML(nextOf(list, cur));
+    update(list, cur);        // сначала цифры, потом замер размеров
+    layout(list);
   }
-  update(cur);
+  update(list, cur);
 }
 
-function compactHTML(list, cur) {
+function compactHTML(cur) {
   let ic, label, val;
   if (S.toast) {
-    ic = icon(S.toast.icon); label = esc(S.toast.label); val = `<b>${esc(S.toast.value)}</b>`;
+    ic = icon(S.toast.icon); label = esc(S.toast.label);
+    val = (S.toast.level == null ? '' : `<span class="lvl"><i style="width:${clamp(S.toast.level) * 100}%"></i></span>`) + esc(S.toast.value);
   } else if (!cur) {
-    ic = icon('calendar'); label = esc(today()); val = `${icon('clock', 14)}<b data-b="now"></b>`;
+    ic = icon('calendar'); label = esc(today()); val = '<span data-b="now"></span>';
   } else if (cur.kind === 'alarm') {
-    ic = icon('timer'); label = esc(cur.t.name) + ' закончился'; val = `${icon('check', 14)}<b>Готово</b>`;
+    ic = icon('bell'); label = 'Время вышло <span>· ' + esc(cur.t.name) + '</span>'; val = icon('check', 16);
   } else if (cur.kind === 'timer') {
-    ic = icon('timer'); label = esc(cur.t.name);
-    val = `${cur.t.end ? '' : icon('pause', 14)}<b data-b="left"></b>`;
+    ic = icon(cur.t.end ? 'timer' : 'pause'); label = esc(cur.t.name); val = '<span data-b="left"></span>';
   } else {
     const m = S.media;
     ic = S.art ? `<img class="c-art" src="${S.art}" alt="">` : icon('note');
-    label = esc(m.title) + (m.artist ? ` <span style="color:var(--muted)">— ${esc(m.artist)}</span>` : '');
-    val = (m.playing ? '' : icon('pause', 14)) + (m.duration_ms ? '<b data-b="mleft"></b>' : m.playing ? icon('play', 14) : '');
+    label = esc(m.title) + (m.artist ? ` <span>— ${esc(m.artist)}</span>` : '');
+    val = eq(m.playing);
   }
-  const dots = list.length > 1 && !S.toast
-    ? `<button class="c-next" data-a="next" aria-label="Следующая задача, всего ${list.length}">${list.slice(0, 5).map((a) => `<i class="${cur && a.id === cur.id ? 'on' : ''}"></i>`).join('')}</button>`
-    : '<span style="width:8px"></span>';
-  return `<button class="c-main" data-a="open" aria-label="Раскрыть островок"><span class="c-ic">${ic}</span><span class="c-label">${label}</span><span class="c-val">${val}</span></button>${dots}`;
+  return `<button class="c-main" data-a="open" aria-label="Раскрыть островок"><span class="c-ic">${ic}</span><span class="c-label">${label}</span><span class="c-val">${val}</span></button>`;
+}
+
+function bubbleHTML(next) {
+  if (!next) return '';
+  const pic = next.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', 16)) : icon(next.kind === 'alarm' ? 'bell' : 'timer', 16);
+  bubble.style.color = next.kind === 'media' ? 'var(--media)' : next.kind === 'alarm' ? 'var(--alarm)' : 'var(--timer)';
+  bubble.setAttribute('aria-label', 'Показать: ' + (next.kind === 'media' ? 'музыка' : next.t.name));
+  return `${pic}<svg class="r" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="17.1" pathLength="100" data-b="bring"/></svg>`;
 }
 
 function cardHTML(list, cur) {
   let body;
   if (S.panel === 'new' || !cur) {
     body = `
-      <div class="head">
-        <div class="stepper">
-          <button class="btn icon" data-a="minus" aria-label="Меньше на минуту">${icon('minus')}</button>
-          <div><div class="big">${S.newMin}</div></div>
-          <button class="btn icon" data-a="plus" aria-label="Больше на минуту">${icon('plus')}</button>
-          <span class="unit">мин</span>
-        </div>
-        <span class="grow"></span>
-        <button class="btn main" data-a="start">${icon('play', 16)}Запустить</button>
+      <div class="stepper">
+        <button class="round" data-a="minus" aria-label="Меньше на минуту">${icon('minus')}</button>
+        <div class="num"><div class="digits">${S.newMin}</div><small>минут</small></div>
+        <button class="round" data-a="plus" aria-label="Больше на минуту">${icon('plus')}</button>
       </div>
-      <div class="presets">${PRESETS.map((n) => `<button class="btn ${n === S.newMin ? 'on' : ''}" data-a="preset" data-v="${n}" aria-label="${n} минут">${n}</button>`).join('')}</div>`;
+      <div class="presets">${PRESETS.map((n) => `<button class="cap ${n === S.newMin ? 'on' : ''}" data-a="preset" data-v="${n}" aria-label="${n} минут">${n}</button>`).join('')}</div>
+      <div class="buttons"><button class="cap fill grow" data-a="start">${solid('play', 16)}Запустить таймер</button></div>`;
   } else if (cur.kind === 'alarm') {
     body = `
-      <div class="head">
-        <div class="art">${icon('timer', 26)}</div>
-        <div class="titles"><div class="title">Время вышло</div><div class="sub">${icon('check', 14)}${esc(cur.t.name)}</div></div>
+      <div class="row">
+        <div class="art">${icon('bell', 26)}</div>
+        <div class="grow"><div class="title">Время вышло</div><div class="sub">${icon('timer', 14)}${esc(cur.t.name)}</div></div>
       </div>
-      <div class="actions">
-        <button class="btn main grow" data-a="remove" data-v="${cur.id}">${icon('check', 16)}Готово</button>
-        <button class="btn" data-a="again" data-v="${cur.id}">${icon('plus', 16)}Ещё 5 мин</button>
+      <div class="buttons">
+        <button class="cap fill grow" data-a="remove" data-v="${cur.id}">${icon('check', 16)}Готово</button>
+        <button class="cap" data-a="again" data-v="${cur.id}">${icon('plus', 16)}Ещё 5 мин</button>
       </div>`;
   } else if (cur.kind === 'timer') {
     const t = cur.t;
     body = `
-      <div class="head">
-        <div class="art">${icon('timer', 26)}</div>
-        <div class="titles"><div class="title">${esc(t.name)}</div><div class="sub">${icon(t.end ? 'clock' : 'pause', 14)}<span data-b="until"></span></div></div>
-        <div class="big" data-b="left"></div>
+      <div class="row">
+        <button class="round tint" data-a="pause" data-v="${t.id}" aria-label="${t.end ? 'Пауза' : 'Продолжить'}">${solid(t.end ? 'pause' : 'play', 20)}</button>
+        <button class="round" data-a="more" data-v="${t.id}" aria-label="Добавить минуту">+1</button>
+        <button class="round" data-a="remove" data-v="${t.id}" aria-label="Убрать таймер">${icon('x')}</button>
+        <div class="grow right">
+          <div class="sub">${icon(t.end ? 'timer' : 'pause', 14)}<span data-b="until"></span></div>
+          <div class="digits" data-b="left"></div>
+        </div>
       </div>
-      <div class="bar"><div class="track"><i data-b="tbar"></i></div></div>
-      <div class="actions">
-        <button class="btn" data-a="pause" data-v="${t.id}">${icon(t.end ? 'pause' : 'play', 16)}${t.end ? 'Пауза' : 'Продолжить'}</button>
-        <button class="btn" data-a="more" data-v="${t.id}">${icon('plus', 16)}1 мин</button>
-        <span class="grow"></span>
-        <button class="btn" data-a="remove" data-v="${t.id}">${icon('x', 16)}Убрать</button>
-      </div>`;
+      <div class="track thin"><i data-b="tbar"></i></div>`;
   } else {
     const m = S.media;
     body = `
-      <div class="head">
+      <div class="row">
         ${S.art ? `<img class="art" src="${S.art}" alt="">` : `<div class="art">${icon('note', 26)}</div>`}
-        <div class="titles"><div class="title">${esc(m.title)}</div><div class="sub">${icon('note', 14)}${esc(m.artist || 'Без исполнителя')}</div></div>
+        <div class="grow"><div class="title">${esc(m.title)}</div><div class="sub">${esc(m.artist || 'Без исполнителя')}</div></div>
+        ${eq(m.playing, true)}
       </div>
-      ${m.duration_ms ? '<div class="bar"><span data-b="mpos"></span><div class="track"><i data-b="mbar"></i></div><span data-b="mdur"></span></div>' : ''}
-      <div class="actions">
-        <button class="btn icon" data-a="m-prev" aria-label="Предыдущий трек">${icon('prev')}</button>
-        <button class="btn icon main" data-a="m-toggle" aria-label="${m.playing ? 'Пауза' : 'Играть'}">${icon(m.playing ? 'pause' : 'play')}</button>
-        <button class="btn icon" data-a="m-next" aria-label="Следующий трек">${icon('next')}</button>
-        <span class="grow"></span>
-        <button class="btn" data-a="m-open">${icon('open', 16)}Открыть плеер</button>
+      ${m.duration_ms ? '<div class="scrub"><span data-b="mpos"></span><div class="track"><i data-b="mbar"></i></div><span data-b="mleft"></span></div>' : ''}
+      <div class="transport">
+        <button class="glyph" data-a="m-prev" aria-label="Предыдущий трек">${solid('prev', 24)}</button>
+        <button class="glyph" data-a="m-toggle" aria-label="${m.playing ? 'Пауза' : 'Играть'}">${solid(m.playing ? 'pause' : 'play', 30)}</button>
+        <button class="glyph" data-a="m-next" aria-label="Следующий трек">${solid('next', 24)}</button>
       </div>`;
   }
   const tabs = list.map((a) => {
     const on = S.panel !== 'new' && cur && a.id === cur.id;
     const color = a.kind === 'media' ? 'var(--media)' : a.kind === 'alarm' ? 'var(--alarm)' : 'var(--timer)';
-    const pic = a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note')) : icon('timer');
+    const pic = a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note')) : icon(a.kind === 'alarm' ? 'bell' : 'timer');
     const name = a.kind === 'media' ? 'Музыка' : a.t.name;
     return `<button class="tab ${on ? 'on' : ''}" style="--tab:${color}" data-a="tab" data-v="${a.id}" aria-label="${esc(name)}">${pic}</button>`;
   }).join('');
   const plus = list.length ? `<button class="tab ${S.panel === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="new" aria-label="Новый таймер">${icon('plus')}</button>` : '';
-  return `${body}<div class="foot">${tabs}${plus}<span class="grow"></span><button class="link" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
+  const player = S.panel !== 'new' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
+  return `${body}<div class="foot">${tabs}${plus}<span class="grow"></span>${player}<button class="cap small" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
 }
 
 // Меняющиеся цифры и полоски — без пересборки разметки, чтобы не терять нажатия.
-function update(cur = topOf()) {
+function update(list = stack(), cur = topOf(list)) {
   const set = (key, text) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { if (el.textContent !== text) el.textContent = text; });
-  const width = (key, p) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { el.style.width = `${Math.max(0, Math.min(1, p)) * 100}%`; });
-  let progress = 0;
+  const width = (key, p) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { el.style.width = `${clamp(p) * 100}%`; });
   set('now', clock(new Date()));
   if (cur && cur.kind === 'timer') {
-    const t = cur.t, left = leftOf(t);
-    set('left', fmt(left));
+    const t = cur.t;
+    set('left', fmt(leftOf(t)));
     set('until', t.end ? `до ${clock(new Date(t.end))}` : 'на паузе');
-    progress = 1 - left / t.total;
-    width('tbar', progress);
-  } else if (cur && cur.kind === 'alarm') {
-    progress = 1;
+    width('tbar', progressOf(cur));
   } else if (cur && cur.kind === 'media' && S.media && S.media.duration_ms) {
     const m = S.media;
-    set('mleft', '−' + fmt(m.duration_ms - m.position_ms));
-    set('mpos', fmt(m.position_ms)); set('mdur', fmt(m.duration_ms));
-    progress = m.position_ms / m.duration_ms;
-    width('mbar', progress);
+    set('mpos', fmt(m.position_ms)); set('mleft', '−' + fmt(m.duration_ms - m.position_ms));
+    width('mbar', progressOf(cur));
   }
-  if (S.toast) progress = S.toast.level ?? 0;
-  line.style.width = `${Math.max(0, Math.min(1, progress)) * 100}%`;
+  const p = S.toast ? 0 : clamp(progressOf(cur));
+  ring.style.strokeDasharray = `${p * 100} 100`;
+  ring.style.opacity = p > 0.004 ? 1 : 0;
+  const b = $('[data-b="bring"]');
+  if (b) b.style.strokeDasharray = `${clamp(progressOf(nextOf(list, cur))) * 100} 100`;
 }
 
-/* ---------- состояния и область нажатий ---------- */
-let rectTimer;
-function report(mode, delay) {
+/* ---------- размеры и область нажатий ---------- */
+let rectTimer, lastArea = 0;
+function layout(list = stack()) {
+  let w, h, rect;
+  const hasBubble = S.mode === 'compact' && list.length > 1 && !S.toast;
+  if (S.mode === 'open') {
+    w = CARD_W; h = card.offsetHeight;
+    island.style.width = w + 'px'; island.style.height = h + 'px';
+    rect = [(WIN_W - w) / 2, 0, w, TOP + h];
+  } else if (S.mode === 'hidden') {
+    island.style.width = ''; island.style.height = '';
+    rect = [(WIN_W - 120) / 2, 0, 120, 16];
+  } else {
+    w = WIDTH[S.kind] || WIDTH.idle;
+    island.style.width = w + 'px'; island.style.height = '';
+    // Кружок стоит справа от капсулы; вся группа остаётся по центру.
+    const shift = hasBubble ? -21 : 0;
+    island.style.marginLeft = shift + 'px';
+    bubble.style.transform = `translateX(${w / 2 + 6 + shift}px)`;
+    rect = [(WIN_W - w) / 2 + shift - 6, 0, w + 12 + (hasBubble ? 42 : 0), TOP + 36 + 6];
+  }
+  if (S.mode !== 'compact') island.style.marginLeft = '';
+  bubble.classList.toggle('on', hasBubble);
+  // Область нажатий: растёт сразу, сжимается после анимации.
+  const area = rect[2] * rect[3];
   clearTimeout(rectTimer);
-  const [w, h] = mode === 'open' ? [SIZE.open[0], card.offsetHeight] : SIZE[mode];
-  const send = () => invoke('set_hit_rect', { x: (WIN_W - w) / 2, y: 0, w, h });
-  delay ? (rectTimer = setTimeout(send, delay)) : send();
-}
-function fit() {
-  island.style.height = card.offsetHeight + 'px';
-  report('open');
+  const send = () => invoke('set_hit_rect', { x: rect[0], y: rect[1], w: rect[2], h: rect[3] });
+  if (area < lastArea) rectTimer = setTimeout(send, 450); else send();
+  lastArea = area;
 }
 function setMode(mode) {
-  if (mode === S.mode && mode !== 'open') return;
-  const shrinking = S.mode === 'open' || (S.mode === 'compact' && mode === 'hidden');
+  if (mode === S.mode) return;
   S.mode = mode;
   if (mode !== 'compact') S.toast = null;
   if (mode !== 'open') S.panel = null;
   island.dataset.mode = mode;
-  lastSig = ''; render();
-  if (mode === 'open') fit();
-  else { island.style.height = ''; report(mode, shrinking ? 420 : 0); }
+  render();
+  invoke('note', { text: `mode=${mode} kind=${S.kind}` });
 }
 
 /* ---------- действия ---------- */
@@ -294,13 +356,13 @@ const actions = {
   },
   again: (v) => {
     const t = S.timers.find((x) => x.id === v); if (!t) return;
-    t.done = false; t.total = 300000; t.end = Date.now() + 300000; saveTimers(); render(); setMode('compact');
+    t.done = false; t.total = 300000; t.end = Date.now() + 300000; saveTimers(); setMode('compact'); render();
   },
   remove: (v) => {
     S.timers = S.timers.filter((x) => x.id !== v); saveTimers();
     if (S.current === v) S.current = null;
-    render();
     if (!stack().length) setMode('compact');
+    render();
   },
   'm-prev': () => invoke('media_control', { action: 'prev' }),
   'm-next': () => invoke('media_control', { action: 'next' }),
@@ -308,15 +370,17 @@ const actions = {
   'm-open': () => { invoke('focus_app', { app: S.media ? S.media.app : '' }); setMode('compact'); },
 };
 
-island.addEventListener('click', (e) => {
-  if (S.mode === 'hidden') return setMode('compact');
+document.addEventListener('click', (e) => {
+  if (S.mode === 'hidden') { if (e.target.closest('#island')) setMode('compact'); return; }
   const el = e.target.closest('[data-a]');
+  // После нажатия карточка может стать ниже и «уйти» из-под курсора — не сворачиваем сразу.
+  graceUntil = Date.now() + 4000;
   if (el && actions[el.dataset.a]) actions[el.dataset.a](el.dataset.v);
 });
 
 // Колесо: вверх — свернуть и спрятать, вниз — показать и раскрыть, вбок — листать стопку.
 let wheelAt = 0;
-island.addEventListener('wheel', (e) => {
+document.addEventListener('wheel', (e) => {
   e.preventDefault();
   if (Date.now() - wheelAt < 320) return;
   const dx = e.deltaX, dy = e.deltaY;
@@ -328,29 +392,29 @@ island.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 // Ушёл с карточки — она сама сворачивается (кроме сработавшего таймера).
-let leaveTimer;
+let leaveTimer, graceUntil = 0;
 island.addEventListener('mouseleave', () => {
   clearTimeout(leaveTimer);
   if (S.mode !== 'open') return;
   leaveTimer = setTimeout(() => {
     const cur = topOf();
     if (S.mode === 'open' && !(cur && cur.kind === 'alarm')) setMode('compact');
-  }, 900);
+  }, Math.max(900, graceUntil - Date.now()));
 });
 island.addEventListener('mouseenter', () => clearTimeout(leaveTimer));
 
 /* ---------- события системы ---------- */
 listen('media', (e) => {
   S.media = e.payload || null;
-  if (!S.media) { S.art = null; if (S.current === 'media') S.current = null; }
+  if (!S.media) { S.art = null; tintFromArt(null); if (S.current === 'media') S.current = null; }
   render();
 });
-listen('media-art', (e) => { S.art = e.payload || null; render(); });
+listen('media-art', (e) => { S.art = e.payload || null; tintFromArt(S.art); render(); });
 listen('audio', (e) => {
   const { value, initial } = e.payload, prev = S.audio;
   S.audio = value;
   if (initial || !value || !prev) return;
-  if (value.device !== prev.device) toast('headphones', value.device || 'Новое устройство звука', 'подключено', value.volume / 100);
+  if (value.device !== prev.device) toast('headphones', value.device || 'Новое устройство звука', 'подключено', null);
   else if (value.muted) toast('mute', 'Звук выключен', '0%', 0);
   else toast('volume', 'Громкость', value.volume + '%', value.volume / 100);
 });
@@ -361,22 +425,30 @@ listen('power', (e) => {
   toast(value.plugged ? 'bolt' : 'battery', value.plugged ? 'Зарядка подключена' : 'Работа от батареи', value.percent + '%', value.percent / 100);
 });
 listen('toggle-hide', () => setMode(S.mode === 'hidden' ? 'compact' : 'hidden'));
+listen('show', () => { if (S.mode === 'hidden') setMode('compact'); });
 
 /* ---------- запуск ---------- */
+function demo() {
+  // Пример данных: просмотр в браузере и проверочный запуск. Ничего не сохраняет.
+  persist = false; S.timers = [];
+  S.media = { title: 'Midnight City', artist: 'M83', app: 'Spotify.exe', playing: true, position_ms: 84000, duration_ms: 243000 };
+  addTimer(25);
+  setInterval(() => { if (S.media && S.media.playing) S.media.position_ms = Math.min(S.media.duration_ms, S.media.position_ms + 500); }, 500);
+}
+
 setInterval(() => {
   tickTimers();
   if (S.toast && Date.now() > S.toast.until) S.toast = null;
   render();
 }, 500);
 
-if (!T) {
-  // Просмотр в браузере без программы: показать пример данных.
-  document.documentElement.classList.add('demo');
-  S.media = { title: 'Midnight City', artist: 'M83', app: 'Spotify.exe', playing: true, position_ms: 84000, duration_ms: 243000 };
-  if (!S.timers.length) addTimer(25);
-  setInterval(() => { if (S.media && S.media.playing) S.media.position_ms = Math.min(S.media.duration_ms, S.media.position_ms + 500); }, 500);
-}
-
-render();
-report('compact');
-invoke('ready');
+(async () => {
+  let boot = null;
+  try { boot = await invoke('boot'); } catch {}
+  if (!T) document.documentElement.classList.add('demo');
+  if (!T || (boot && boot.demo)) demo();
+  render();
+  layout();
+  invoke('ready');
+  invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
+})();

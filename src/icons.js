@@ -4,6 +4,7 @@ const P = {
   timer: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4M9.5 3h5M12 3v3"/>',
   note: '<path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+  bell: '<path d="M6.5 16.5v-5.5a5.5 5.5 0 0 1 11 0v5.5l1.5 2H5zM10 20.5a2.2 2.2 0 0 0 4 0"/>',
   pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
   next: '<path d="M6 6v12l9-6zM18 6v12"/>',
   prev: '<path d="M18 6v12l-9-6zM6 6v12"/>',
@@ -21,6 +22,15 @@ const P = {
   minus: '<path d="M5.5 12h13"/>',
   calendar: '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
 };
+const SOLID = {
+  play: '<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/>',
+  pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.3"/><rect x="13.5" y="5" width="4" height="14" rx="1.3"/>',
+  next: '<path d="M4 6.6v10.8a.7.7 0 0 0 1.1.6l7.9-5.4v4.8a.7.7 0 0 0 1.1.6l7.6-5.4a.7.7 0 0 0 0-1.2l-7.6-5.4a.7.7 0 0 0-1.1.6v4.8L5.1 6a.7.7 0 0 0-1.1.6z"/>',
+  prev: '<path d="M20 6.6v10.8a.7.7 0 0 1-1.1.6L11 12.6v4.8a.7.7 0 0 1-1.1.6l-7.6-5.4a.7.7 0 0 1 0-1.2l7.6-5.4a.7.7 0 0 1 1.1.6v4.8L18.9 6a.7.7 0 0 1 1.1.6z"/>',
+};
+function solid(name, size = 22) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${SOLID[name] || ''}</svg>`;
+}
 function icon(name, size = 18) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
 }

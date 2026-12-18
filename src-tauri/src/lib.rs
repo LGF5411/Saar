@@ -5,9 +5,10 @@ use base64::Engine;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::ShortcutState;
 
 /// Горячая клавиша «спрятать / показать».
@@ -24,6 +25,28 @@ struct Shared {
 #[tauri::command]
 fn set_hit_rect(state: State<Shared>, x: f64, y: f64, w: f64, h: f64) {
     *state.rect.lock().unwrap() = [x, y, w, h];
+}
+
+/// Проверочный режим (для сборки на GitHub): SAAR_SELFTEST=путь — писать туда, что видит программа.
+fn selftest(line: impl AsRef<str>) {
+    if let Ok(path) = std::env::var("SAAR_SELFTEST") {
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{}", line.as_ref());
+        }
+    }
+}
+
+/// Что интерфейсу нужно знать при запуске. SAAR_DEMO=1 — показать пример данных.
+#[tauri::command]
+fn boot() -> serde_json::Value {
+    serde_json::json!({ "demo": std::env::var("SAAR_DEMO").is_ok(), "version": env!("CARGO_PKG_VERSION") })
+}
+
+/// Сообщение из интерфейса в проверочный журнал.
+#[tauri::command]
+fn note(text: String) {
+    selftest(format!("ui: {text}"));
 }
 
 #[tauri::command]
@@ -47,12 +70,15 @@ fn focus_app(app: String) {
     });
 }
 
-/// Поставить окно по центру верхнего края главного экрана.
+/// Держать окно по центру верхнего края главного экрана
+/// (после смены разрешения, масштаба или монитора оно возвращается на место).
 fn place(window: &WebviewWindow) {
-    if let (Ok(Some(monitor)), Ok(size)) = (window.primary_monitor(), window.outer_size()) {
+    if let (Ok(Some(monitor)), Ok(size), Ok(now)) = (window.primary_monitor(), window.outer_size(), window.outer_position()) {
         let x = monitor.position().x + (monitor.size().width as i32 - size.width as i32) / 2;
         let y = monitor.position().y;
-        let _ = window.set_position(PhysicalPosition::new(x, y));
+        if now.x != x || now.y != y {
+            let _ = window.set_position(PhysicalPosition::new(x, y));
+        }
     }
 }
 
@@ -74,6 +100,7 @@ fn hit_loop(app: AppHandle) {
         if ignoring != Some(!inside) {
             if window.set_ignore_cursor_events(!inside).is_ok() {
                 ignoring = Some(!inside);
+                selftest(format!("hit: inside={inside} cursor=({cx},{cy}) rect=({left:.0},{top:.0},{:.0},{:.0})", w * scale, h * scale));
             }
         }
     }
@@ -88,6 +115,10 @@ fn poll_loop(app: AppHandle) {
     let mut last_media_none = false;
     let mut was_fullscreen = false;
     let mut tick: u64 = 0;
+    selftest(format!("probe audio={:?}", saar_sys::audio()));
+    selftest(format!("probe power={:?}", saar_sys::power()));
+    selftest(format!("probe media={:?}", saar_sys::media()));
+    selftest(format!("probe fullscreen={} cursor={:?}", saar_sys::fullscreen(), saar_sys::cursor()));
     loop {
         std::thread::sleep(Duration::from_millis(500));
         tick += 1;
@@ -113,15 +144,19 @@ fn poll_loop(app: AppHandle) {
         }
 
         let fullscreen = saar_sys::fullscreen();
-        if fullscreen != was_fullscreen {
-            was_fullscreen = fullscreen;
-            if let Some(window) = app.get_webview_window("main") {
+        if let Some(window) = app.get_webview_window("main") {
+            if fullscreen != was_fullscreen {
+                was_fullscreen = fullscreen;
+                selftest(format!("fullscreen={fullscreen}"));
                 if fullscreen {
                     let _ = window.hide();
                 } else {
-                    place(&window);
                     let _ = window.show();
+                    let _ = window.set_always_on_top(true);
                 }
+            }
+            if !fullscreen {
+                place(&window);
             }
         }
 
@@ -154,14 +189,22 @@ fn poll_loop(app: AppHandle) {
 
 fn tray(app: &tauri::App) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", "Спрятать / показать  (Ctrl+Shift+Пробел)", true, None::<&str>)?;
+    let auto_on = app.autolaunch().is_enabled().unwrap_or(false);
+    let auto = CheckMenuItem::with_id(app, "auto", "Запускать вместе с Windows", true, auto_on, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Выйти из Saar", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle, &quit])?;
+    let menu = Menu::with_items(app, &[&toggle, &auto, &quit])?;
     let mut builder = TrayIconBuilder::new()
         .tooltip("Saar")
         .menu(&menu)
-        .on_menu_event(|app, event| match event.id.as_ref() {
+        .on_menu_event(move |app, event| match event.id.as_ref() {
             "toggle" => {
                 let _ = app.emit("toggle-hide", ());
+            }
+            "auto" => {
+                let manager = app.autolaunch();
+                let on = manager.is_enabled().unwrap_or(false);
+                let _ = if on { manager.disable() } else { manager.enable() };
+                let _ = auto.set_checked(manager.is_enabled().unwrap_or(!on));
             }
             "quit" => app.exit(0),
             _ => {}
@@ -176,9 +219,24 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Второй запуск не создаёт второй островок.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let _ = app.emit("show", ());
+        }))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .manage(Shared::default())
-        .invoke_handler(tauri::generate_handler![set_hit_rect, ready, media_control, focus_app])
+        .invoke_handler(tauri::generate_handler![set_hit_rect, ready, boot, note, media_control, focus_app])
         .setup(|app| {
+            // При самом первом запуске включить автозапуск; дальше решает галочка в трее.
+            if let Ok(dir) = app.path().app_config_dir() {
+                let marker = dir.join("first-run-done");
+                if !marker.exists() && std::env::var("SAAR_SELFTEST").is_err() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::fs::write(&marker, "1");
+                    let _ = app.autolaunch().enable();
+                }
+            }
+
             // Если клавиша занята другой программой, островок всё равно запускается.
             if let Ok(builder) = tauri_plugin_global_shortcut::Builder::new().with_shortcuts([HOTKEY]) {
                 let plugin = builder

@@ -7,12 +7,15 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<!-- Островок: «выступ» из верхнего края экрана. Состояния: hidden · compact · open -->
+<!-- Островок: чёрная капсула у верхнего края. Состояния: hidden · compact · open -->
 <div id="island" data-mode="compact" data-kind="idle">
   <div id="compact"></div>
   <div id="card"></div>
-  <div id="line"><i></i></div>
+  <!-- Прогресс по контуру капсулы (только в свёрнутом виде) -->
+  <svg id="ring" aria-hidden="true"><rect class="val" pathLength="100"/></svg>
 </div>
+<!-- Вторая задача из стопки — отдельным кружком рядом, как на iPhone -->
+<button id="bubble" data-a="next" aria-label="Следующая задача"></button>
 <script src="icons.js"></script>
 <script src="app.js"></script>
 </body>
