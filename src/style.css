@@ -164,6 +164,11 @@ img { display: block; }
 @media (prefers-reduced-motion: reduce) {
   #island, #card, #compact, #bubble, .track i, #ring rect { transition-duration: 0.01s; }
   .eq i, #island[data-kind="alarm"] .c-ic, #island[data-kind="alarm"] .art { animation: none; }
+  .eq:not(.off) i:nth-child(1) { transform: scaleY(0.45); }
+  .eq:not(.off) i:nth-child(2) { transform: scaleY(0.9); }
+  .eq:not(.off) i:nth-child(3) { transform: scaleY(0.6); }
+  .eq:not(.off) i:nth-child(4) { transform: scaleY(1); }
+  .eq:not(.off) i:nth-child(5) { transform: scaleY(0.5); }
 }
 
 /* Только для просмотра в браузере, без программы */

@@ -59,6 +59,14 @@ Shot "7-real-media"
 [M]::SetCursorPos($cx, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 2; Shot "8-real-media-open"
 [M]::SetCursorPos($cx, 146) | Out-Null; Start-Sleep 1; Click; Start-Sleep 4; Shot "9-real-media-paused"
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 2
+# --- Часть 3: полноэкранный режим — островок должен спрятаться и вернуться ---
+"--- fullscreen ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+$k = Start-Process $edge -PassThru -ArgumentList "--kiosk", "--no-first-run", "--user-data-dir=$env:TEMP\saar-edge-kiosk", $page
+Start-Sleep 8
+Shot "10-fullscreen"
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep 5
+Shot "11-after-fullscreen"
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Get-Content shots\selftest.log -ErrorAction SilentlyContinue
