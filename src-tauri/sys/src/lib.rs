@@ -154,6 +154,12 @@ mod stub {
     pub fn running_apps() -> Vec<App> { Vec::new() }
     pub fn app_icon(_path: &str) -> Option<Vec<u8>> { None }
     pub fn launch_app(_path: &str) {}
+    pub fn clipboard_seq() -> u32 { 0 }
+    pub fn clipboard_text() -> Option<String> { None }
+    pub fn set_clipboard_text(_text: &str) -> bool { false }
+    pub fn mic_in_use() -> Option<String> { None }
+    pub fn mic_muted() -> Option<bool> { None }
+    pub fn mic_toggle() -> Option<bool> { None }
 }
 #[cfg(not(windows))]
 pub use stub::*;

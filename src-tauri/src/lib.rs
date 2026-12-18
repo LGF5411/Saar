@@ -246,6 +246,19 @@ fn launch_app(path: String) {
     std::thread::spawn(move || saar_sys::launch_app(&path));
 }
 
+/// Положить текст обратно в буфер обмена (из истории).
+#[tauri::command]
+fn copy_text(text: String) -> bool {
+    saar_sys::set_clipboard_text(&text)
+}
+
+/// Выключить или включить микрофон; возвращает «выключен ли теперь».
+#[tauri::command]
+fn mic_toggle() -> Option<bool> {
+    saar_sys::init_thread();
+    saar_sys::mic_toggle()
+}
+
 /// Разрешить окну островка принимать ввод с клавиатуры (для полей) и вернуть обратно.
 #[tauri::command]
 fn typing(app: AppHandle, on: bool) {
@@ -302,6 +315,9 @@ fn poll_loop(app: AppHandle) {
     let mut last_media_none = false;
     let mut last_playing = false;
     let mut last_fg = String::new();
+    let mut last_clip = saar_sys::clipboard_seq();
+    let mut last_mic: Option<(Option<String>, Option<bool>)> = None;
+    selftest(format!("probe mic={:?} muted={:?} clip_seq={}", saar_sys::mic_in_use(), saar_sys::mic_muted(), last_clip));
     let mut was_fullscreen = false;
     let mut tick: u64 = 0;
     let mut monitor = saar_sys::Monitor::new();
@@ -319,6 +335,7 @@ fn poll_loop(app: AppHandle) {
             last_power = None;
             last_track = (String::new(), String::new());
             last_media_none = false;
+            last_mic = None;
         }
 
         if tick % 4 == 0 {
@@ -327,6 +344,27 @@ fn poll_loop(app: AppHandle) {
                 selftest(format!("probe stats={stats:?}"));
             }
             let _ = app.emit("stats", &stats);
+        }
+
+        // Буфер обмена: новый текст — в историю островка (хранится только в памяти программы).
+        let seq = saar_sys::clipboard_seq();
+        if seq != last_clip {
+            last_clip = seq;
+            if let Some(text) = saar_sys::clipboard_text() {
+                let text: String = text.chars().take(4000).collect();
+                if !text.trim().is_empty() {
+                    selftest(format!("clip len={}", text.chars().count()));
+                    let _ = app.emit("clip", text);
+                }
+            }
+        }
+
+        if tick % 4 == 1 {
+            let mic = (saar_sys::mic_in_use(), saar_sys::mic_muted());
+            if last_mic.as_ref() != Some(&mic) {
+                let _ = app.emit("mic", serde_json::json!({ "app": mic.0, "muted": mic.1, "initial": last_mic.is_none() }));
+                last_mic = Some(mic);
+            }
         }
 
         let audio = saar_sys::audio();
@@ -444,7 +482,7 @@ pub fn run() {
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_state,
-            running_apps, launch_app, typing
+            running_apps, launch_app, typing, copy_text, mic_toggle
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

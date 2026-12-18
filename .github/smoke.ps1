@@ -113,6 +113,24 @@ Tap "#city" 2
 [System.Windows.Forms.SendKeys]::SendWait("Riga"); Start-Sleep 1; Shot "23-city-typing"
 [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep 6; Shot "24-weather-riga"
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
+
+# --- Часть 6: буфер обмена, заметка, таймер с названием ---
+"--- tools ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+Set-Clipboard "saar first"; Start-Sleep 2
+Set-Clipboard "saar second"; Start-Sleep 2
+Tap "open" 3
+Tap "page:home" 2; Shot "25-home-tools"
+Tap "page:clip" 3; Shot "26-clipboard"
+Tap "clip:1" 3
+"clipboard now=$(Get-Clipboard)" | Out-File -Append shots\info.txt
+Tap "page:home" 2
+Tap "page:note" 2
+Tap "#note" 2
+[System.Windows.Forms.SendKeys]::SendWait("Buy milk"); Start-Sleep 1; Shot "27-note"
+Tap "page:new" 2
+Tap "#tname" 2
+[System.Windows.Forms.SendKeys]::SendWait("Tea{ENTER}"); Start-Sleep 3; Shot "28-named-timer"
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6; Shot "29-compact-named-timer"
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Get-Content shots\selftest.log -ErrorAction SilentlyContinue

@@ -8,14 +8,18 @@ use windows::Media::Control::{
 };
 use windows::Storage::Streams::DataReader;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{BOOL, CloseHandle, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
+};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER,
     BI_RGB, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
@@ -387,4 +391,116 @@ pub fn app_icon(path: &str) -> Option<Vec<u8>> {
         writer.write_image_data(&rgba).ok()?;
     }
     Some(out)
+}
+
+/* ---------- буфер обмена ---------- */
+const CF_UNICODETEXT: u32 = 13;
+
+/// Номер меняется при каждом новом копировании — дешёвый способ заметить изменение.
+pub fn clipboard_seq() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+/// Текст из буфера обмена (если там текст).
+pub fn clipboard_text() -> Option<String> {
+    unsafe {
+        OpenClipboard(None).ok()?;
+        let mut text = None;
+        if let Ok(handle) = GetClipboardData(CF_UNICODETEXT) {
+            let global = HGLOBAL(handle.0);
+            let ptr = GlobalLock(global) as *const u16;
+            if !ptr.is_null() {
+                let mut len = 0usize;
+                while len < 100_000 && *ptr.add(len) != 0 {
+                    len += 1;
+                }
+                text = Some(String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len)));
+                let _ = GlobalUnlock(global);
+            }
+        }
+        let _ = CloseClipboard();
+        text
+    }
+}
+
+/// Положить текст в буфер обмена.
+pub fn set_clipboard_text(text: &str) -> bool {
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return false;
+        }
+        let mut ok = false;
+        if EmptyClipboard().is_ok() {
+            if let Ok(global) = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2) {
+                let ptr = GlobalLock(global) as *mut u16;
+                if !ptr.is_null() {
+                    std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+                    let _ = GlobalUnlock(global);
+                    ok = SetClipboardData(CF_UNICODETEXT, HANDLE(global.0)).is_ok();
+                }
+            }
+        }
+        let _ = CloseClipboard();
+        ok
+    }
+}
+
+/* ---------- микрофон ---------- */
+
+/// Какая программа сейчас пользуется микрофоном (Windows ведёт этот учёт в реестре).
+pub fn mic_in_use() -> Option<String> {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+    const STORE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone";
+    let active = |key: &RegKey| -> Option<String> {
+        key.enum_keys().flatten().find(|name| {
+            key.open_subkey(name)
+                .ok()
+                .and_then(|sub| sub.get_value::<u64, _>("LastUsedTimeStop").ok())
+                .map(|stop| stop == 0)
+                .unwrap_or(false)
+        })
+    };
+    let root = RegKey::predef(HKEY_CURRENT_USER).open_subkey(STORE).ok()?;
+    // Обычные программы записаны путём к exe, где «\» заменён на «#».
+    if let Some(name) = root.open_subkey("NonPackaged").ok().and_then(|key| active(&key)) {
+        let exe = name.rsplit('#').next().unwrap_or(&name);
+        return Some(pretty(exe.trim_end_matches(".exe").trim_end_matches(".EXE")));
+    }
+    // Программы из магазина — именем пакета: «Издатель.Программа_код».
+    let name = active(&root)?;
+    let short = name.split('_').next().unwrap_or(&name);
+    Some(pretty(short.rsplit('.').next().unwrap_or(short)))
+}
+
+fn pretty(name: &str) -> String {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+fn mic_endpoint() -> Option<IAudioEndpointVolume> {
+    unsafe {
+        let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok()?;
+        device.Activate(CLSCTX_ALL, None).ok()
+    }
+}
+
+/// Выключен ли микрофон по умолчанию (None — микрофона нет).
+pub fn mic_muted() -> Option<bool> {
+    unsafe { mic_endpoint()?.GetMute().ok().map(|m| m.as_bool()) }
+}
+
+/// Переключить «выключен / включён» у микрофона; возвращает новое состояние.
+pub fn mic_toggle() -> Option<bool> {
+    unsafe {
+        let endpoint = mic_endpoint()?;
+        let muted = endpoint.GetMute().ok()?.as_bool();
+        endpoint.SetMute(!muted, std::ptr::null()).ok()?;
+        Some(!muted)
+    }
 }

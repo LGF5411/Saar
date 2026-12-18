@@ -49,6 +49,10 @@ const S = {
   weather: null,     // {stamp, t, feels, code, day, wind, hours[], days[], rainIn}
   cityError: '',
   stats: null, cpuHist: [], gpuHist: [],
+  clips: [],         // история буфера обмена: только в памяти, после перезапуска пусто
+  copied: -1,        // какой элемент истории только что скопирован
+  mic: { app: null, muted: null },
+  note: store.get('note', ''),
 };
 
 /* ---------- мелочи ---------- */
@@ -187,9 +191,9 @@ const iconOf = (a, size) => (a.kind === 'media' ? (S.art ? `<img src="${S.art}" 
 const nameOf = (a) => (a.kind === 'media' ? 'Музыка' : a.kind === 'notice' ? a.n.title : a.t.name);
 
 /* ---------- таймеры ---------- */
-function addTimer(min) {
+function addTimer(min, name) {
   const total = min * 60000;
-  const t = { id: 't' + Date.now(), name: `Таймер на ${min} мин`, total, end: Date.now() + total, left: null, done: false };
+  const t = { id: 't' + Date.now(), name: name || `Таймер на ${min} мин`, total, end: Date.now() + total, left: null, done: false };
   S.timers.push(t); S.current = t.id; S.page = null; saveTimers();
 }
 function tickTimers() {
@@ -276,6 +280,7 @@ function signature(list, cur) {
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
+    S.clips.length, S.clips[0], S.copied, S.mic,
   ]);
 }
 
@@ -295,9 +300,14 @@ function render() {
     island.dataset.app = S.kind === 'mini' ? S.mini.id : '';
     const keep = card.querySelector('.scroll');
     const scrollTop = keep ? keep.scrollTop : 0;
+    // Поле, в котором сейчас печатают, переживает пересборку: текст, курсор и фокус возвращаются.
+    const field = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) ? document.activeElement : null;
+    const typed = field && { id: field.id, value: field.value, at: field.selectionStart };
     compact.innerHTML = compactHTML(cur);
     card.innerHTML = cardHTML(list, cur, page);
     const area = card.querySelector('.scroll'); if (area) area.scrollTop = scrollTop;
+    const again = typed && typed.id && document.getElementById(typed.id);
+    if (again) { again.value = typed.value; again.focus(); try { again.setSelectionRange(typed.at, typed.at); } catch {} }
     bubble.innerHTML = bubbleHTML(S.side);
     bubble.dataset.a = S.kind === 'mini' ? 'open' : 'next';
     buddy.classList.toggle('lit', S.mini.id === 'claude');
@@ -337,7 +347,9 @@ function compactHTML(cur) {
     label = esc(m.title) + (m.artist ? ` <span>— ${esc(m.artist)}</span>` : '');
     val = eq(m.playing);
   }
-  return `<button class="c-main" data-a="open" aria-label="Раскрыть островок"><span class="c-ic">${ic}</span><span class="c-label">${label}</span><span class="c-val">${val}</span></button>`;
+  // Оранжевая точка — микрофоном сейчас кто-то пользуется (как на iPhone).
+  const dot = S.mic.app && !S.toast ? `<i class="micdot ${S.mic.muted ? 'off' : ''}" title="Микрофон: ${esc(S.mic.app)}"></i>` : '';
+  return `<button class="c-main" data-a="open" aria-label="Раскрыть островок"><span class="c-ic">${ic}</span><span class="c-label">${label}</span><span class="c-val">${val}</span>${dot}</button>`;
 }
 
 function bubbleHTML(next) {
@@ -405,7 +417,10 @@ function pageNew() {
       <button class="round" data-a="plus" aria-label="Больше на минуту">${icon('plus')}</button>
     </div>
     <div class="presets">${PRESETS.map((n) => `<button class="cap ${n === S.newMin ? 'on' : ''}" data-a="preset" data-v="${n}" aria-label="${n} минут">${n}</button>`).join('')}</div>
-    <div class="buttons"><button class="cap fill grow" data-a="start">${solid('play', 16)}Запустить таймер</button></div>`;
+    <div class="buttons">
+      <input class="field grow" id="tname" type="text" maxlength="24" placeholder="Название (необязательно)" autocomplete="off" spellcheck="false" aria-label="Название таймера">
+      <button class="cap fill" data-a="start">${solid('play', 16)}Запустить</button>
+    </div>`;
 }
 
 function dockHTML() {
@@ -437,7 +452,23 @@ function pageHome() {
       <button class="tile" data-a="page" data-v="${S.city || !T ? 'weather' : 'city'}" aria-label="Погода подробно">${weather}</button>
       <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
     </div>
-    ${dockHTML()}`;
+    ${S.mic.app ? `<div class="microw">${icon(S.mic.muted ? 'micoff' : 'mic', 16)}<span class="grow">Микрофон: <b>${esc(S.mic.app)}</b>${S.mic.muted ? ' · выключен' : ''}</span><button class="cap small" data-a="mic-toggle">${icon(S.mic.muted ? 'mic' : 'micoff', 14)}${S.mic.muted ? 'Включить' : 'Выключить'}</button></div>` : ''}
+    ${dockHTML()}
+    <div class="tools">
+      <button class="tool" data-a="page" data-v="clip">${icon('clip', 16)}<span>Буфер обмена</span><b>${S.clips.length || ''}</b></button>
+      <button class="tool" data-a="page" data-v="note">${icon('edit', 16)}<span>Заметка</span><b>${S.note.trim() ? '•' : ''}</b></button>
+    </div>`;
+}
+
+function pageClip() {
+  if (!S.clips.length) return `<div class="row"><div class="art">${icon('clip', 26)}</div><div class="grow"><div class="title">Буфер обмена</div><div class="sub wrap">Скопируй текст где угодно — он появится здесь. История живёт только до выключения Saar.</div></div></div>`;
+  const items = S.clips.map((text, i) => `<button class="clipitem" data-a="clip" data-v="${i}">${icon(S.copied === i ? 'check' : 'clip', 15)}<span>${esc(text.slice(0, 160))}</span></button>`).join('');
+  return `<div class="scroll">${items}</div>
+    <div class="buttons"><span class="hint grow">${icon('info', 13)}Клик — скопировать снова</span><button class="cap small" data-a="clip-clear">${icon('trash', 14)}Очистить</button></div>`;
+}
+
+function pageNote() {
+  return `<textarea class="field area" id="note" placeholder="Быстрая заметка — сохраняется сама" spellcheck="false" aria-label="Заметка">${esc(S.note)}</textarea>`;
 }
 
 function pageWeather() {
@@ -507,7 +538,8 @@ function pageAdd() {
 
 function cardHTML(list, cur, page) {
   const body = page === 'act' ? pageAct(cur) : page === 'new' ? pageNew() : page === 'weather' ? pageWeather()
-    : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd() : pageHome();
+    : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
+    : page === 'clip' ? pageClip() : page === 'note' ? pageNote() : pageHome();
   const homeOn = page !== 'act' && page !== 'new';
   const home = `<button class="tab ${homeOn ? 'on' : ''}" data-a="page" data-v="home" aria-label="Главная: погода, компьютер, приложения">${icon('grid')}</button>`;
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
@@ -598,7 +630,8 @@ function go(page) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
-  if (page !== 'city' && page !== 'add') typing(false);
+  if (!['city', 'add', 'note', 'new'].includes(page)) typing(false);
+  S.copied = -1;
   render();
   invoke('note', { text: `page=${page}` });
 }
@@ -614,9 +647,13 @@ function typing(on) {
   if (!on && document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
 document.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('input')) typing(true);
+  if (e.target.closest('input, textarea')) typing(true);
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'note') { S.note = e.target.value; store.set('note', S.note); }
 });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'tname') actions.start();
   if (e.key === 'Enter' && e.target.id === 'city') actions['city-save']();
   if (e.key === 'Enter' && e.target.id === 'url') actions['pin-url']();
   if (e.key === 'Escape') { typing(false); setMode('compact'); }
@@ -658,7 +695,7 @@ const actions = {
   minus: () => { S.newMin = Math.max(1, S.newMin - 1); render(); },
   plus: () => { S.newMin = Math.min(180, S.newMin + 1); render(); },
   preset: (v) => { S.newMin = Number(v); render(); },
-  start: () => { addTimer(S.newMin); render(); },
+  start: () => { const el = $('#tname'); addTimer(S.newMin, el && el.value.trim()); typing(false); render(); },
   pause: (v) => {
     const t = S.timers.find((x) => x.id === v); if (!t) return;
     if (t.end) { t.left = t.end - Date.now(); t.end = null; } else { t.end = Date.now() + t.left; t.left = null; }
@@ -696,6 +733,13 @@ const actions = {
     if (d.type === 'web') return openMini(d);
     invoke('launch_app', { path: d.path }); setMode('compact');
   },
+  clip: (v) => {
+    const text = S.clips[Number(v)]; if (text == null) return;
+    ownCopy = text; invoke('copy_text', { text }).then((ok) => invoke('note', { text: `copied ok=${ok} len=${text.length}` }));
+    S.copied = Number(v); render();
+  },
+  'clip-clear': () => { S.clips = []; S.copied = -1; render(); },
+  'mic-toggle': () => { invoke('mic_toggle').then((muted) => { if (muted != null) { S.mic = { ...S.mic, muted }; render(); } }); },
   'pin-app': (v) => { const a = S.running && S.running[Number(v)]; if (a) togglePin({ type: 'app', path: a.path, name: a.name, icon: a.icon }); },
   'pin-web': (v) => { const w = WEB_PRESETS[Number(v)]; if (w) togglePin({ type: 'web', ...w }); },
   unpin: (v) => { S.dock = S.dock.filter((d) => d.id !== v); saveDock(); render(); },
@@ -780,6 +824,19 @@ listen('power', (e) => {
   if (initial || !value || !prev || !value.has_battery || value.plugged === prev.plugged) return;
   toast(value.plugged ? 'bolt' : 'battery', value.plugged ? 'Зарядка подключена' : 'Работа от батареи', value.percent + '%', value.percent / 100);
 });
+let ownCopy = null;
+listen('clip', (e) => {
+  const text = e.payload; if (!text) return;
+  if (text === ownCopy) { ownCopy = null; return; }      // это мы сами вернули текст из истории
+  S.clips = [text, ...S.clips.filter((t) => t !== text)].slice(0, 12); S.copied = -1;
+  render();
+});
+listen('mic', (e) => {
+  const was = S.mic.app;
+  S.mic = { app: e.payload.app || null, muted: e.payload.muted };
+  if (!e.payload.initial && S.mic.app && S.mic.app !== was) toast('mic', 'Микрофон включён', S.mic.app, null);
+  render();
+});
 listen('stats', (e) => { S.stats = e.payload; watchStats(S.stats); render(); });
 listen('mini', (e) => { S.mini = e.payload || { id: null, title: null, full: false }; render(); });
 listen('toggle-hide', () => setMode(S.mode === 'hidden' ? 'compact' : 'hidden'));
@@ -807,6 +864,8 @@ function demo() {
   setInterval(() => { if (S.media && S.media.playing) S.media.position_ms = Math.min(S.media.duration_ms, S.media.position_ms + 500); }, 500);
   if (!T) {
     S.dock = [{ type: 'web', ...WEB_PRESETS[0] }, { type: 'web', ...WEB_PRESETS[1] }, { type: 'app', path: 'figma.exe', name: 'Figma' }];
+    S.clips = ['https://github.com/LGF5411/saar', 'Привет! Это вторая строка из истории буфера обмена — длинный текст обрезается, чтобы список оставался аккуратным.', '#ffb340'];
+    S.mic = { app: 'Lobby', muted: false };
     S.running = [{ name: 'Figma', path: 'figma.exe' }, { name: 'Chrome', path: 'chrome.exe' }, { name: 'Code', path: 'code.exe' }];
     setInterval(() => {
       const wave = (base, k) => Math.round(base + 18 * Math.sin(Date.now() / k) + 6 * Math.random());
