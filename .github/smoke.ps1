@@ -17,11 +17,12 @@ $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $cx = [int]($b.Width / 2)
 "screen $($b.Width)x$($b.Height)" | Out-File shots\info.txt
 
+$script:shotH = 420
 function Shot($name) {
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
-  $w = [Math]::Min(640, $b.Width); $h = [Math]::Min(420, $b.Height)
+  $w = [Math]::Min(640, $b.Width); $h = [Math]::Min($script:shotH, $b.Height)
   $crop = $bmp.Clone((New-Object System.Drawing.Rectangle ([int](($b.Width - $w) / 2)), 0, $w, $h), $bmp.PixelFormat)
   $crop.Save("$PWD\shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose(); $crop.Dispose()
@@ -67,6 +68,15 @@ Shot "10-fullscreen"
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep 5
 Shot "11-after-fullscreen"
+# --- Часть 4: мини-окно Claude — открыть, развернуть, вернуть, закрыть ---
+"--- claude ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+$script:shotH = 740
+[M]::SetCursorPos($cx - 92, 26) | Out-Null; Start-Sleep 1; Shot "12-buddy-hover"
+Click; Start-Sleep 14; Shot "13-claude-mini"
+[M]::SetCursorPos($cx + 97, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 5; Shot "14-claude-full"
+Click; Start-Sleep 4; Shot "15-claude-mini-again"
+[M]::SetCursorPos($cx + 133, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 3; Shot "16-claude-closed"
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Get-Content shots\selftest.log -ErrorAction SilentlyContinue

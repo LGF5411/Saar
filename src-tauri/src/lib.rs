@@ -7,12 +7,20 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as _;
-use tauri_plugin_global_shortcut::ShortcutState;
+use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 
 /// Горячая клавиша «спрятать / показать».
 const HOTKEY: &str = "ctrl+shift+space";
+/// Горячая клавиша «открыть / закрыть мини-окно Claude».
+const HOTKEY_CLAUDE: &str = "ctrl+alt+space";
+/// Те же параметры браузера, что у окна островка (см. tauri.conf.json): окна с разными параметрами
+/// не могут делить одну папку данных.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+/// Мини-окно Claude: размер в логических пикселях и отступ от верха экрана (ниже капсулы).
+const CLAUDE_SIZE: (f64, f64) = (420.0, 640.0);
+const CLAUDE_TOP: f64 = 56.0;
 
 #[derive(Default)]
 struct Shared {
@@ -20,6 +28,8 @@ struct Shared {
     rect: Mutex<[f64; 4]>,
     /// Интерфейс попросил прислать всё состояние заново.
     resend: AtomicBool,
+    /// Окно Claude развёрнуто на весь экран.
+    claude_full: AtomicBool,
 }
 
 #[tauri::command]
@@ -68,6 +78,111 @@ fn focus_app(app: String) {
         saar_sys::init_thread();
         saar_sys::focus_app(&app);
     });
+}
+
+/* ---------- мини-окно Claude ---------- */
+// В окне открыт настоящий claude.ai: вход и подписка — пользователя, программа ничего не хранит и не видит.
+
+fn claude_emit(app: &AppHandle) {
+    let open = app.get_webview_window("claude").map(|w| w.is_visible().unwrap_or(false)).unwrap_or(false);
+    let full = open && app.state::<Shared>().claude_full.load(Ordering::Relaxed);
+    selftest(format!("claude open={open} full={full}"));
+    let _ = app.emit("claude", serde_json::json!({ "open": open, "full": full }));
+}
+
+/// Маленькое окно под островком, по центру главного экрана.
+fn claude_mini(window: &WebviewWindow) {
+    let _ = window.unmaximize();
+    let _ = window.set_decorations(false);
+    let _ = window.set_skip_taskbar(true);
+    let _ = window.set_always_on_top(true);
+    if let Ok(Some(monitor)) = window.primary_monitor() {
+        let scale = monitor.scale_factor();
+        let screen_h = monitor.size().height as f64 / scale;
+        let (w, h) = (CLAUDE_SIZE.0, CLAUDE_SIZE.1.min(screen_h - CLAUDE_TOP - 60.0).max(320.0));
+        let _ = window.set_size(LogicalSize::new(w, h));
+        let x = monitor.position().x as f64 + (monitor.size().width as f64 - w * scale) / 2.0;
+        let y = monitor.position().y as f64 + CLAUDE_TOP * scale;
+        let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
+    }
+}
+
+fn claude_hide(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("claude") {
+        let _ = window.hide();
+        // В следующий раз снова открыться маленьким.
+        if app.state::<Shared>().claude_full.swap(false, Ordering::Relaxed) {
+            claude_mini(&window);
+        }
+    }
+    claude_emit(app);
+}
+
+fn claude_toggle_now(app: &AppHandle) {
+    match app.get_webview_window("claude") {
+        Some(window) if window.is_visible().unwrap_or(false) => return claude_hide(app),
+        Some(window) => {
+            claude_mini(&window);
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        None => {
+            let url = "https://claude.ai/new".parse().expect("адрес claude.ai");
+            let built = WebviewWindowBuilder::new(app, "claude", WebviewUrl::External(url))
+                .title("Claude")
+                .inner_size(CLAUDE_SIZE.0, CLAUDE_SIZE.1)
+                .min_inner_size(360.0, 320.0)
+                .decorations(false)
+                .shadow(true)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .additional_browser_args(BROWSER_ARGS)
+                .build();
+            match built {
+                Ok(window) => {
+                    claude_mini(&window);
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+                Err(error) => selftest(format!("claude build error: {error}")),
+            }
+        }
+    }
+    claude_emit(app);
+}
+
+fn claude_full_now(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("claude") else { return };
+    let full = !app.state::<Shared>().claude_full.load(Ordering::Relaxed);
+    app.state::<Shared>().claude_full.store(full, Ordering::Relaxed);
+    if full {
+        let _ = window.set_always_on_top(false);
+        let _ = window.set_skip_taskbar(false);
+        let _ = window.set_decorations(true);
+        let _ = window.maximize();
+    } else {
+        claude_mini(&window);
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+    claude_emit(app);
+}
+
+// Окна создаются не в потоке команды (на Windows это зависает), а в отдельном.
+#[tauri::command]
+fn claude_toggle(app: AppHandle) {
+    std::thread::spawn(move || claude_toggle_now(&app));
+}
+
+#[tauri::command]
+fn claude_full(app: AppHandle) {
+    std::thread::spawn(move || claude_full_now(&app));
+}
+
+#[tauri::command]
+fn claude_state(app: AppHandle) {
+    claude_emit(&app);
 }
 
 /// Держать окно по центру верхнего края главного экрана
@@ -204,16 +319,21 @@ fn poll_loop(app: AppHandle) {
 
 fn tray(app: &tauri::App) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", "Спрятать / показать  (Ctrl+Shift+Пробел)", true, None::<&str>)?;
+    let claude = MenuItem::with_id(app, "claude", "Claude: открыть / закрыть  (Ctrl+Alt+Пробел)", true, None::<&str>)?;
     let auto_on = app.autolaunch().is_enabled().unwrap_or(false);
     let auto = CheckMenuItem::with_id(app, "auto", "Запускать вместе с Windows", true, auto_on, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Выйти из Saar", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle, &auto, &quit])?;
+    let menu = Menu::with_items(app, &[&toggle, &claude, &auto, &quit])?;
     let mut builder = TrayIconBuilder::new()
         .tooltip("Saar")
         .menu(&menu)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "toggle" => {
                 let _ = app.emit("toggle-hide", ());
+            }
+            "claude" => {
+                let app = app.clone();
+                std::thread::spawn(move || claude_toggle_now(&app));
             }
             "auto" => {
                 let manager = app.autolaunch();
@@ -240,7 +360,18 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .manage(Shared::default())
-        .invoke_handler(tauri::generate_handler![set_hit_rect, ready, boot, note, media_control, focus_app])
+        .invoke_handler(tauri::generate_handler![
+            set_hit_rect, ready, boot, note, media_control, focus_app, claude_toggle, claude_full, claude_state
+        ])
+        // Крестик у развёрнутого окна Claude не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
+        .on_window_event(|window, event| {
+            if window.label() == "claude" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    claude_hide(window.app_handle());
+                }
+            }
+        })
         .setup(|app| {
             // При самом первом запуске включить автозапуск; дальше решает галочка в трее.
             if let Ok(dir) = app.path().app_config_dir() {
@@ -253,10 +384,16 @@ pub fn run() {
             }
 
             // Если клавиша занята другой программой, островок всё равно запускается.
-            if let Ok(builder) = tauri_plugin_global_shortcut::Builder::new().with_shortcuts([HOTKEY]) {
+            if let Ok(builder) = tauri_plugin_global_shortcut::Builder::new().with_shortcuts([HOTKEY, HOTKEY_CLAUDE]) {
                 let plugin = builder
-                    .with_handler(|app, _shortcut, event| {
-                        if event.state == ShortcutState::Pressed {
+                    .with_handler(|app, shortcut, event| {
+                        if event.state != ShortcutState::Pressed {
+                            return;
+                        }
+                        if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {
+                            let app = app.clone();
+                            std::thread::spawn(move || claude_toggle_now(&app));
+                        } else {
                             let _ = app.emit("toggle-hide", ());
                         }
                     })

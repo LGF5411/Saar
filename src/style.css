@@ -9,6 +9,7 @@
   --media: #7ee0b5;
   --system: #9ec0ff;
   --alarm: #ff8f7e;
+  --claude: #f0a07c;
   --accent: var(--muted);
   --top: 8px;
   /* Пружина с лёгким перелётом ~5 % */
@@ -41,7 +42,9 @@ img { display: block; }
 #island[data-kind="media"] { --accent: var(--media); }
 #island[data-kind="system"] { --accent: var(--system); }
 #island[data-kind="alarm"] { --accent: var(--alarm); }
-#island[data-mode="compact"]:hover { scale: 1.035; }
+#island[data-kind="claude"] { --accent: var(--claude); }
+#island[data-mode="compact"]:hover { scale: 1.02; }
+#island[data-kind="claude"][data-mode="compact"]:hover, #island[data-kind="claude"][data-mode="compact"]:active { scale: 1; }
 #island[data-mode="compact"]:active { scale: 0.97; }
 #island[data-mode="open"] { border-radius: 34px; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 22px 48px rgba(0, 0, 0, 0.38); }
 #island[data-mode="hidden"] { top: 4px; width: 56px !important; height: 6px; border-radius: 3px; opacity: 0.5; cursor: pointer; box-shadow: none; }
@@ -68,6 +71,12 @@ img { display: block; }
 .lvl { width: 44px; height: 4px; border-radius: 2px; background: var(--fill-hover); overflow: hidden; }
 .lvl i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.25s ease; }
 
+.c-main.bar { padding-right: 4px; gap: 6px; }
+.c-main.bar .c-ic { margin-right: 2px; }
+.c-btn { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--muted); transition: background 0.15s ease, color 0.15s ease, scale 0.2s ease; }
+.c-btn:hover { background: var(--fill-hover); color: var(--text); }
+.c-btn:active { scale: 0.9; }
+
 /* Эквалайзер — музыка «дышит», на паузе замирает */
 .eq { display: flex; align-items: center; gap: 2px; height: 16px; color: var(--accent); }
 .eq i { width: 3px; height: 100%; border-radius: 1.5px; background: currentColor; transform-origin: center; animation: eq 0.9s ease-in-out infinite alternate; }
@@ -86,7 +95,7 @@ img { display: block; }
 #island:not([data-mode="compact"]) #ring { opacity: 0; }
 
 /* Вторая задача — кружок рядом */
-#bubble {
+#bubble, #buddy {
   position: absolute; top: var(--top); left: 50%; width: 36px; height: 36px; margin-left: 0;
   border-radius: 50%; background: var(--bg); color: var(--timer);
   display: flex; align-items: center; justify-content: center;
@@ -94,7 +103,11 @@ img { display: block; }
   opacity: 0; scale: 0.4; pointer-events: none;
   transition: transform var(--move), opacity 0.25s ease, scale 0.45s var(--spring);
 }
-#bubble.on { opacity: 1; scale: 1; pointer-events: auto; }
+#bubble.on, #buddy.on { opacity: 1; scale: 1; pointer-events: auto; }
+#buddy { color: var(--claude); }
+#buddy.on:hover { scale: 1.08; }
+#buddy.on:active { scale: 0.94; }
+#buddy.lit { background: var(--claude); color: #2a1408; }
 #bubble.on:hover { scale: 1.08; }
 #bubble.on:active { scale: 0.94; }
 #bubble img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
@@ -162,7 +175,7 @@ img { display: block; }
 #island[data-kind="alarm"] .c-ic, #island[data-kind="alarm"] .art { animation: pulse 1.1s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  #island, #card, #compact, #bubble, .track i, #ring rect { transition-duration: 0.01s; }
+  #island, #card, #compact, #bubble, #buddy, .track i, #ring rect { transition-duration: 0.01s; }
   .eq i, #island[data-kind="alarm"] .c-ic, #island[data-kind="alarm"] .art { animation: none; }
   .eq:not(.off) i:nth-child(1) { transform: scaleY(0.45); }
   .eq:not(.off) i:nth-child(2) { transform: scaleY(0.9); }
