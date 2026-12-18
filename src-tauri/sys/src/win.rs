@@ -1,4 +1,4 @@
-use super::{Audio, Media, Power};
+use super::{App, Audio, Media, Power};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::{w, HSTRING, PCWSTR, PWSTR};
 use windows::Media::Control::{
@@ -9,7 +9,11 @@ use windows::Media::Control::{
 use windows::Storage::Streams::DataReader;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, POINT, RECT};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Gdi::{
+    DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER,
+    BI_RGB, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{
@@ -25,9 +29,10 @@ use windows::Win32::UI::Shell::{
     QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
-    ShowWindow, GWL_STYLE, SW_RESTORE, SW_SHOWNORMAL, WS_CAPTION,
+    DestroyIcon, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetIconInfo, GetWindow,
+    GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    PrivateExtractIconsW, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HICON, ICONINFO,
+    SW_RESTORE, SW_SHOWNORMAL, WS_CAPTION, WS_EX_TOOLWINDOW,
 };
 
 /// Вызвать один раз в каждом потоке, который обращается к системе.
@@ -210,36 +215,66 @@ pub fn cursor() -> Option<(i32, i32)> {
     }
 }
 
-struct Find {
-    exe: String,
-    found: Option<HWND>,
-}
-
-unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    let find = &mut *(lparam.0 as *mut Find);
-    if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) == 0 {
-        return BOOL(1);
-    }
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    if pid == 0 {
-        return BOOL(1);
-    }
-    if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-        let mut buf = [0u16; 520];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(handle, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
-        let _ = CloseHandle(handle);
-        if ok {
-            let path = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
-            let name = path.rsplit('\\').next().unwrap_or("");
-            if name == find.exe {
-                find.found = Some(hwnd);
-                return BOOL(0);
+/// Обычные окна программ на экране: (окно, полный путь к exe в нижнем регистре).
+/// Служебные, скрытые и «призрачные» окна отброшены.
+fn app_windows() -> Vec<(HWND, String)> {
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let list = &mut *(lparam.0 as *mut Vec<(HWND, String)>);
+        if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) == 0 {
+            return BOOL(1);
+        }
+        if GetWindow(hwnd, GW_OWNER).map(|owner| !owner.0.is_null()).unwrap_or(false) {
+            return BOOL(1);
+        }
+        if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 {
+            return BOOL(1);
+        }
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+        if cloaked != 0 {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return BOOL(1);
+        }
+        if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut buf = [0u16; 520];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(handle, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+            let _ = CloseHandle(handle);
+            if ok {
+                list.push((hwnd, String::from_utf16_lossy(&buf[..len as usize])));
             }
         }
+        BOOL(1)
     }
-    BOOL(1)
+    let mut list: Vec<(HWND, String)> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut list as *mut Vec<(HWND, String)> as isize));
+    }
+    list
+}
+
+fn exe_name(path: &str) -> String {
+    path.rsplit('\\').next().unwrap_or("").to_lowercase()
+}
+
+fn bring_forward(hwnd: HWND) {
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+fn shell_open(target: &str) {
+    let target = HSTRING::from(target);
+    unsafe {
+        ShellExecuteW(None, w!("open"), PCWSTR(target.as_ptr()), None, None, SW_SHOWNORMAL);
+    }
 }
 
 /// Вывести вперёд окно плеера. aumid — то, что вернул media().app:
@@ -253,18 +288,103 @@ pub fn focus_app(aumid: &str) {
     if !exe.ends_with(".exe") {
         exe.push_str(".exe");
     }
-    let mut find = Find { exe, found: None };
-    unsafe {
-        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut find as *mut Find as isize));
-        if let Some(hwnd) = find.found {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            }
-            let _ = SetForegroundWindow(hwnd);
-            return;
-        }
+    match app_windows().into_iter().find(|(_, path)| exe_name(path) == exe) {
+        Some((hwnd, _)) => bring_forward(hwnd),
         // Программа из магазина: открыть её через список приложений Windows.
-        let target = HSTRING::from(format!("shell:AppsFolder\\{aumid}"));
-        ShellExecuteW(None, w!("open"), PCWSTR(target.as_ptr()), None, None, SW_SHOWNORMAL);
+        None => shell_open(&format!("shell:AppsFolder\\{aumid}")),
     }
+}
+
+/// Открытые сейчас программы — из них выбирают, что закрепить в доке.
+pub fn running_apps() -> Vec<App> {
+    const SKIP: [&str; 7] = [
+        "applicationframehost.exe", "textinputhost.exe", "shellexperiencehost.exe", "searchhost.exe",
+        "startmenuexperiencehost.exe", "systemsettings.exe", "lockapp.exe",
+    ];
+    let mut apps: Vec<App> = Vec::new();
+    for (_, path) in app_windows() {
+        let exe = exe_name(&path);
+        if SKIP.contains(&exe.as_str()) || apps.iter().any(|a| a.path.eq_ignore_ascii_case(&path)) {
+            continue;
+        }
+        let stem = exe.trim_end_matches(".exe");
+        let mut name = stem.to_string();
+        if let Some(first) = name.get(0..1) {
+            name = first.to_uppercase() + &name[1..];
+        }
+        apps.push(App { name, path });
+    }
+    apps
+}
+
+/// Запустить программу из дока, а если она уже открыта — вывести её окно вперёд.
+pub fn launch_app(path: &str) {
+    if path.is_empty() {
+        return;
+    }
+    match app_windows().into_iter().find(|(_, p)| p.eq_ignore_ascii_case(path)) {
+        Some((hwnd, _)) => bring_forward(hwnd),
+        None => shell_open(path),
+    }
+}
+
+/// Значок программы 64×64 в виде PNG.
+pub fn app_icon(path: &str) -> Option<Vec<u8>> {
+    const N: i32 = 64;
+    let wide: Vec<u16> = path.encode_utf16().collect();
+    if wide.is_empty() || wide.len() >= 260 {
+        return None;
+    }
+    let mut file = [0u16; 260];
+    file[..wide.len()].copy_from_slice(&wide);
+    let mut rgba = vec![0u8; (N * N * 4) as usize];
+    unsafe {
+        let mut icons = [HICON::default(); 1];
+        if PrivateExtractIconsW(&file, 0, N, N, Some(&mut icons), None, 0) == 0 || icons[0].is_invalid() {
+            return None;
+        }
+        let mut info = ICONINFO::default();
+        if GetIconInfo(icons[0], &mut info).is_err() {
+            let _ = DestroyIcon(icons[0]);
+            return None;
+        }
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: N,
+                biHeight: -N, // сверху вниз
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let hdc = GetDC(None);
+        let lines = GetDIBits(hdc, info.hbmColor, 0, N as u32, Some(rgba.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
+        ReleaseDC(None, hdc);
+        let _ = DeleteObject(info.hbmColor);
+        let _ = DeleteObject(info.hbmMask);
+        let _ = DestroyIcon(icons[0]);
+        if lines == 0 {
+            return None;
+        }
+    }
+    // Windows отдаёт BGRA; у старых значков без прозрачности альфа пустая.
+    let no_alpha = rgba.chunks_exact(4).all(|p| p[3] == 0);
+    for p in rgba.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        if no_alpha {
+            p[3] = 255;
+        }
+    }
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, N as u32, N as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().ok()?;
+        writer.write_image_data(&rgba).ok()?;
+    }
+    Some(out)
 }

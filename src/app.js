@@ -12,20 +12,43 @@ const ring = $('#ring rect'), bubble = $('#bubble'), buddy = $('#buddy');
 const WIN_W = 480;      // ширина окна из tauri.conf.json — менять вместе
 const TOP = 8;          // отступ капсулы от края экрана (--top в style.css)
 const CARD_W = 384;
-const WIDTH = { idle: 178, timer: 272, alarm: 304, media: 316, system: 292, claude: 262 };
+const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
+const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
+// Сервисы, которые удобно держать в мини-окне (предлагаются при добавлении в док).
+const WEB_PRESETS = [
+  { id: 'telegram', name: 'Telegram', url: 'https://web.telegram.org/a/' },
+  { id: 'ytmusic', name: 'YouTube Music', url: 'https://music.youtube.com/' },
+  { id: 'spotify', name: 'Spotify', url: 'https://open.spotify.com/' },
+  { id: 'gcal', name: 'Календарь', url: 'https://calendar.google.com/' },
+  { id: 'gmail', name: 'Gmail', url: 'https://mail.google.com/' },
+  { id: 'github', name: 'GitHub', url: 'https://github.com/' },
+];
+
+const store = {
+  get(key, fallback) { try { const v = localStorage.getItem('saar.' + key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
+  set(key, value) { if (persist) { try { localStorage.setItem('saar.' + key, JSON.stringify(value)); } catch {} } },
+};
+let persist = true;
 
 const S = {
   mode: 'compact',   // hidden · compact · open
-  kind: 'idle',      // что сейчас показано: idle · timer · alarm · media · system
-  timers: loadTimers(),
+  kind: 'idle',      // что показано в капсуле: idle · timer · alarm · media · system · mini · notice
+  page: null,        // страница карточки: null (текущая задача или «дом») · home · new · weather · pc · add · city
+  timers: store.get('timers', []),
+  notices: [],       // важные сообщения (дождь, перегрев): висят, пока не закроешь или не истекут
   media: null, art: null,
-  current: null,     // id задачи сверху стопки: id таймера или 'media'
-  panel: null,       // 'new' — панель нового таймера
+  current: null,     // id задачи сверху стопки
   newMin: 15,
   toast: null,       // короткое системное событие в свёрнутом виде
   audio: null, power: null,
-  claude: { open: false, full: false },   // мини-окно Claude
+  mini: { id: null, title: null, full: false },   // открытое мини-окно (Claude или сервис из дока)
+  dock: store.get('dock', []),                    // закреплённые: {type:'app',path,name,icon} | {type:'web',id,url,name}
+  running: null,     // открытые сейчас программы (для страницы «Закрепить»)
+  city: store.get('city', null),                  // {name, lat, lon}
+  weather: null,     // {stamp, t, feels, code, day, wind, hours[], days[], rainIn}
+  cityError: '',
+  stats: null, cpuHist: [], gpuHist: [],
 };
 
 /* ---------- мелочи ---------- */
@@ -42,21 +65,106 @@ function today() {
   const s = new Date().toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short' }).replace('.', '');
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-function loadTimers() {
-  try { return JSON.parse(localStorage.getItem('saar.timers') || '[]'); } catch { return []; }
-}
-let persist = true;
-function saveTimers() {
-  if (!persist) return;
-  try { localStorage.setItem('saar.timers', JSON.stringify(S.timers)); } catch {}
-}
+const deg = (t) => `${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(Math.round(t))}°`;
+const speed = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} МБ/с` : `${Math.round(b / 1024)} КБ/с`);
+const saveTimers = () => store.set('timers', S.timers);
 const leftOf = (t) => (t.done ? 0 : t.end ? t.end - Date.now() : t.left);
 const eq = (on, big) => `<span class="eq ${on ? '' : 'off'} ${big ? 'big' : ''}"><i></i><i></i><i></i><i></i><i></i></span>`;
+const favicon = (url) => { try { return `https://www.google.com/s2/favicons?domain=${new URL(url).hostname}&sz=64`; } catch { return ''; } };
+
+/* ---------- погода ---------- */
+// Коды погоды WMO → значок и слова.
+function sky(code, day = 1) {
+  if (code === 0) return [day ? 'sun' : 'moon', 'ясно'];
+  if (code <= 2) return [day ? 'cloudsun' : 'moon', 'малооблачно'];
+  if (code === 3) return ['cloud', 'пасмурно'];
+  if (code <= 48) return ['fog', 'туман'];
+  if (code <= 57) return ['rain', 'морось'];
+  if (code <= 67) return ['rain', 'дождь'];
+  if (code <= 77) return ['snow', 'снег'];
+  if (code <= 82) return ['rain', 'ливень'];
+  if (code <= 86) return ['snow', 'снегопад'];
+  return ['storm', 'гроза'];
+}
+async function findCity(name) {
+  const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=ru`);
+  const hit = ((await r.json()).results || [])[0];
+  return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude } : null;
+}
+let weatherBusy = false, rainTold = 0;
+async function loadWeather() {
+  if (weatherBusy) return;
+  weatherBusy = true;
+  try {
+    if (!T) {            // просмотр в браузере: пример
+      S.city = S.city || { name: 'Таллинн' };
+      S.weather = { stamp: Date.now(), t: -2, feels: -6, code: 71, day: 0, wind: 5,
+        hours: [-2, -2, -3, -3, -4, -4, -3, -2].map((t, i) => ({ h: (new Date().getHours() + i) % 24, t, code: i < 3 ? 71 : 3, pp: i < 3 ? 70 : 20, day: 0 })),
+        days: [[71, -5, -1], [3, -6, -2], [0, -9, -4], [73, -4, 0]].map(([code, min, max], i) => ({ d: Date.now() + i * 864e5, code, min, max })), rainIn: null };
+      return;
+    }
+    if (!S.city) {
+      // Город по умолчанию — из часового пояса Windows (Europe/Tallinn → Tallinn); меняется на странице погоды.
+      const guess = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/').pop().replace(/_/g, ' ');
+      S.city = (guess && await findCity(guess)) || null;
+      if (S.city) store.set('city', S.city);
+    }
+    if (!S.city) return;
+    const q = `latitude=${S.city.lat}&longitude=${S.city.lon}&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m`
+      + '&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min'
+      + '&minutely_15=precipitation&timezone=auto&forecast_days=4&forecast_hours=8&forecast_minutely_15=6&wind_speed_unit=ms';
+    const j = await (await fetch('https://api.open-meteo.com/v1/forecast?' + q)).json();
+    if (!j.current) throw new Error(j.reason || 'нет данных');
+    const H = j.hourly || { time: [] }, D = j.daily || { time: [] }, M = j.minutely_15 || { time: [] };
+    let rainIn = null;
+    const wet = (M.precipitation || []).findIndex((p) => p >= 0.1);
+    if (wet > 0) rainIn = Math.max(5, Math.round((new Date(M.time[wet]) - Date.now()) / 60000));
+    S.weather = {
+      stamp: Date.now(), t: j.current.temperature_2m, feels: j.current.apparent_temperature, code: j.current.weather_code,
+      day: j.current.is_day, wind: j.current.wind_speed_10m, rainIn,
+      hours: H.time.map((t, i) => ({ h: new Date(t).getHours(), t: H.temperature_2m[i], code: H.weather_code[i], pp: (H.precipitation_probability || [])[i] || 0, day: (H.is_day || [])[i] ?? 1 })),
+      days: D.time.map((t, i) => ({ d: new Date(t).getTime(), code: D.weather_code[i], min: D.temperature_2m_min[i], max: D.temperature_2m_max[i] })),
+    };
+    invoke('note', { text: `weather ok city=${S.city.name} t=${S.weather.t} code=${S.weather.code} hours=${S.weather.hours.length} days=${S.weather.days.length} rainIn=${rainIn}` });
+    // Осадки начнутся в ближайшие полчаса — предупредить (не чаще раза в два часа).
+    if (rainIn != null && rainIn <= 30 && Date.now() - rainTold > 2 * 3600e3) {
+      rainTold = Date.now();
+      notify('rain', S.weather.t <= 0 ? 'snow' : 'rain', `${S.weather.t <= 0 ? 'Снег' : 'Дождь'} через ~${rainIn} мин`, S.city.name, 20 * 60e3);
+    }
+  } catch (e) {
+    invoke('note', { text: 'weather error ' + e });
+  } finally {
+    weatherBusy = false; render();
+  }
+}
+
+/* ---------- важные сообщения ---------- */
+const told = {};
+function notify(key, ic, title, text, ttl = 10 * 60e3) {
+  S.notices = S.notices.filter((n) => n.key !== key);
+  const n = { id: 'n' + Date.now(), key, ic, title, text, until: Date.now() + ttl };
+  S.notices.push(n); S.current = n.id; S.page = null;
+  if (S.mode === 'hidden') setMode('compact');
+  render();
+}
+function watchStats(s) {
+  S.cpuHist.push(s.cpu); if (S.cpuHist.length > 60) S.cpuHist.shift();
+  S.gpuHist.push(s.gpu ? s.gpu.load : 0); if (S.gpuHist.length > 60) S.gpuHist.shift();
+  const once = (key, cond, make) => {      // условие держится 20 с → одно сообщение в 15 минут
+    told[key] = told[key] || { n: 0, at: 0 };
+    told[key].n = cond ? told[key].n + 1 : 0;
+    if (told[key].n >= 10 && Date.now() - told[key].at > 15 * 60e3) { told[key].at = Date.now(); make(); }
+  };
+  once('ram', s.ram >= 92, () => notify('ram', 'ram', `Память почти заполнена · ${s.ram}%`, `${s.ram_used_gb.toFixed(1)} из ${Math.round(s.ram_total_gb)} ГБ занято`));
+  once('gpu', s.gpu && s.gpu.temp >= 87, () => notify('gpu', 'temp', `Видеокарта нагрелась · ${s.gpu.temp}°`, s.gpu.name));
+  once('cpu', s.cpu >= 97, () => notify('cpu', 'cpu', `Процессор загружен · ${s.cpu}%`, 'Уже больше 20 секунд'));
+}
 
 /* ---------- стопка задач ---------- */
 function stack() {
+  const notices = S.notices.map((n) => ({ id: n.id, kind: 'notice', n }));
   const timers = [...S.timers].sort((a, b) => (b.done - a.done) || (leftOf(a) - leftOf(b)));
-  const list = timers.map((t) => ({ id: t.id, kind: t.done ? 'alarm' : 'timer', t }));
+  const list = [...notices, ...timers.map((t) => ({ id: t.id, kind: t.done ? 'alarm' : 'timer', t }))];
   if (S.media) list.push({ id: 'media', kind: 'media' });
   return list;
 }
@@ -70,15 +178,19 @@ function nextOf(list, cur) {
 function progressOf(a) {
   if (!a) return 0;
   if (a.kind === 'alarm') return 1;
+  if (a.kind === 'notice') return 0;
   if (a.kind === 'timer') return 1 - leftOf(a.t) / a.t.total;
   return S.media && S.media.duration_ms ? S.media.position_ms / S.media.duration_ms : 0;
 }
+const colorOf = (kind) => (kind === 'media' ? 'var(--media)' : kind === 'alarm' ? 'var(--alarm)' : kind === 'notice' ? 'var(--system)' : 'var(--timer)');
+const iconOf = (a, size) => (a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size)) : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : 'timer', size));
+const nameOf = (a) => (a.kind === 'media' ? 'Музыка' : a.kind === 'notice' ? a.n.title : a.t.name);
 
 /* ---------- таймеры ---------- */
 function addTimer(min) {
   const total = min * 60000;
   const t = { id: 't' + Date.now(), name: `Таймер на ${min} мин`, total, end: Date.now() + total, left: null, done: false };
-  S.timers.push(t); S.current = t.id; S.panel = null; saveTimers();
+  S.timers.push(t); S.current = t.id; S.page = null; saveTimers();
 }
 function tickTimers() {
   let changed = false;
@@ -87,13 +199,16 @@ function tickTimers() {
     const left = t.end - Date.now();
     if (left <= 0) {
       // Закончился: пробивается наверх, даже если островок спрятан.
-      t.done = true; t.end = null; S.current = t.id; S.panel = null; changed = true;
+      t.done = true; t.end = null; S.current = t.id; S.page = null; changed = true;
       beep(); render(); setMode('open');
     } else if (left <= 10000 && S.current !== t.id && S.mode !== 'open') {
       S.current = t.id; changed = true;
     }
   }
   if (changed) saveTimers();
+  const before = S.notices.length;
+  S.notices = S.notices.filter((n) => n.until > Date.now());
+  if (before !== S.notices.length && !S.notices.length && S.mode === 'open' && !stack().length) S.page = null;
 }
 let audioCtx;
 function beep() {
@@ -114,7 +229,7 @@ function beep() {
 
 /* ---------- цвет музыки — из обложки ---------- */
 function tintFromArt(src) {
-  if (!src) return island.style.removeProperty('--media');
+  if (!src) { island.style.removeProperty('--media'); bubble.style.removeProperty('--media'); return; }
   const img = new Image();
   img.onload = () => {
     try {
@@ -128,12 +243,11 @@ function tintFromArt(src) {
         R += d[i] * w; G += d[i + 1] * w; B += d[i + 2] * w; W += w;
       }
       R /= W; G /= W; B /= W;
-      // В HSL: держим цвет светлым и не блёклым, чтобы читался на чёрном.
       const r = R / 255, gg = G / 255, b = B / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), dd = mx - mn;
       let h = 0;
       if (dd > 0.001) h = mx === r ? ((gg - b) / dd) % 6 : mx === gg ? (b - r) / dd + 2 : (r - gg) / dd + 4;
       h = Math.round((h * 60 + 360) % 360);
-      const color = dd < 0.06 ? '#d6d6dc' : `hsl(${h} 62% 72%)`;
+      const color = dd < 0.06 ? '#d6d6dc' : `hsl(${h} 62% 72%)`;   // светлый и не блёклый — читается на чёрном
       island.style.setProperty('--media', color);
       bubble.style.setProperty('--media', color);
     } catch {}
@@ -150,12 +264,18 @@ function toast(icon, label, value, level) {
 
 /* ---------- отрисовка ---------- */
 let lastSig = '';
+function pageOf(cur) {
+  // Какая страница карточки показана: выбранная, иначе текущая задача, иначе «дом».
+  if (S.page) return S.page;
+  return cur ? 'act' : 'home';
+}
 function signature(list, cur) {
   return JSON.stringify([
-    list.map((a) => a.id + a.kind), cur && cur.id, S.panel, S.newMin, S.mode,
+    list.map((a) => a.id + a.kind), cur && cur.id, S.page, S.newMin, S.mode,
     S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length,
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
-    today(), S.claude,
+    today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
+    S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
   ]);
 }
 
@@ -164,35 +284,49 @@ function render() {
   const sig = signature(list, cur);
   if (sig !== lastSig) {
     lastSig = sig;
-    const showNew = S.panel === 'new' || !cur;
-    // Пока открыто окно Claude, капсула служит ему шапкой: развернуть и закрыть.
-    const claudeBar = S.claude.open && S.mode === 'compact' && !S.toast;
-    S.kind = S.toast && S.mode === 'compact' ? 'system' : claudeBar ? 'claude' : S.mode === 'open' && showNew ? 'timer' : cur ? cur.kind : 'idle';
-    S.side = claudeBar ? cur : nextOf(list, cur);    // кто сидит в кружке справа
-    island.dataset.kind = S.kind;
+    const page = pageOf(cur);
+    // Пока открыто мини-окно, капсула служит ему шапкой: развернуть и закрыть.
+    const miniBar = S.mini.id && S.mode === 'compact' && !S.toast;
+    S.kind = S.toast && S.mode === 'compact' ? 'system' : miniBar ? 'mini'
+      : S.mode === 'open' ? (page === 'act' ? cur.kind : page === 'new' ? 'timer' : 'idle')
+      : cur ? cur.kind : 'idle';
+    S.side = miniBar ? cur : nextOf(list, cur);    // кто сидит в кружке справа
+    island.dataset.kind = S.kind === 'notice' ? 'system' : S.kind;
+    island.dataset.app = S.kind === 'mini' ? S.mini.id : '';
+    const keep = card.querySelector('.scroll');
+    const scrollTop = keep ? keep.scrollTop : 0;
     compact.innerHTML = compactHTML(cur);
-    card.innerHTML = cardHTML(list, cur);
+    card.innerHTML = cardHTML(list, cur, page);
+    const area = card.querySelector('.scroll'); if (area) area.scrollTop = scrollTop;
     bubble.innerHTML = bubbleHTML(S.side);
-    bubble.dataset.a = S.kind === 'claude' ? 'open' : 'next';
-    buddy.classList.toggle('lit', S.claude.open);
+    bubble.dataset.a = S.kind === 'mini' ? 'open' : 'next';
+    buddy.classList.toggle('lit', S.mini.id === 'claude');
     update(list, cur);        // сначала цифры, потом замер размеров
     layout(list);
+    if (selftest) { clearTimeout(mapTimer); mapTimer = setTimeout(writeMap, 700); }
   }
   update(list, cur);
 }
 
 function compactHTML(cur) {
   let ic, label, val;
-  if (S.kind === 'claude') {
-    return `<div class="c-main bar"><span class="c-ic">${icon('spark')}</span><span class="c-label">Claude <span>· ${S.claude.full ? 'весь экран' : 'мини-окно'}</span></span>
-      <button class="c-btn" data-a="c-full" aria-label="${S.claude.full ? 'Вернуть мини-окно' : 'На весь экран'}">${icon(S.claude.full ? 'shrink' : 'expand', 16)}</button>
-      <button class="c-btn" data-a="c-toggle" aria-label="Закрыть Claude">${icon('x', 16)}</button></div>`;
+  if (S.kind === 'mini') {
+    const web = S.dock.find((d) => d.id === S.mini.id);
+    const pic = S.mini.id === 'claude' ? icon('spark') : web ? `<img class="c-art" src="${favicon(web.url)}" alt="">` : icon('globe');
+    return `<div class="c-main bar"><span class="c-ic">${pic}</span><span class="c-label">${esc(S.mini.title || '')} <span>· ${S.mini.full ? 'весь экран' : 'мини-окно'}</span></span>
+      <button class="c-btn" data-a="mini-full" aria-label="${S.mini.full ? 'Вернуть мини-окно' : 'На весь экран'}">${icon(S.mini.full ? 'shrink' : 'expand', 16)}</button>
+      <button class="c-btn" data-a="mini-close" aria-label="Закрыть окно">${icon('x', 16)}</button></div>`;
   }
   if (S.toast) {
     ic = icon(S.toast.icon); label = esc(S.toast.label);
     val = (S.toast.level == null ? '' : `<span class="lvl"><i style="width:${clamp(S.toast.level) * 100}%"></i></span>`) + esc(S.toast.value);
   } else if (!cur) {
-    ic = icon('calendar'); label = esc(today()); val = '<span data-b="now"></span>';
+    const w = S.weather;
+    ic = w ? icon(sky(w.code, w.day)[0]) : icon('calendar');
+    label = (w ? `<b>${deg(w.t)}</b> <span>· ` : '<span>') + esc(today()) + '</span>';
+    val = '<span data-b="now"></span>';
+  } else if (cur.kind === 'notice') {
+    ic = icon(cur.n.ic); label = esc(cur.n.title); val = icon('info', 16);
   } else if (cur.kind === 'alarm') {
     ic = icon('bell'); label = 'Время вышло <span>· ' + esc(cur.t.name) + '</span>'; val = icon('check', 16);
   } else if (cur.kind === 'timer') {
@@ -208,25 +342,23 @@ function compactHTML(cur) {
 
 function bubbleHTML(next) {
   if (!next) return '';
-  const pic = next.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', 16)) : icon(next.kind === 'alarm' ? 'bell' : 'timer', 16);
-  bubble.style.color = next.kind === 'media' ? 'var(--media)' : next.kind === 'alarm' ? 'var(--alarm)' : 'var(--timer)';
-  bubble.setAttribute('aria-label', 'Показать: ' + (next.kind === 'media' ? 'музыка' : next.t.name));
-  return `${pic}<svg class="r" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="17.1" pathLength="100" data-b="bring"/></svg>`;
+  bubble.style.color = colorOf(next.kind);
+  bubble.setAttribute('aria-label', 'Показать: ' + nameOf(next));
+  return `${iconOf(next, 16)}<svg class="r" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="17.1" pathLength="100" data-b="bring"/></svg>`;
 }
 
-function cardHTML(list, cur) {
-  let body;
-  if (S.panel === 'new' || !cur) {
-    body = `
-      <div class="stepper">
-        <button class="round" data-a="minus" aria-label="Меньше на минуту">${icon('minus')}</button>
-        <div class="num"><div class="digits">${S.newMin}</div><small>минут</small></div>
-        <button class="round" data-a="plus" aria-label="Больше на минуту">${icon('plus')}</button>
+/* --- страницы карточки --- */
+function pageAct(cur) {
+  if (cur.kind === 'notice') {
+    return `
+      <div class="row">
+        <div class="art">${icon(cur.n.ic, 26)}</div>
+        <div class="grow"><div class="title">${esc(cur.n.title)}</div><div class="sub">${esc(cur.n.text || '')}</div></div>
       </div>
-      <div class="presets">${PRESETS.map((n) => `<button class="cap ${n === S.newMin ? 'on' : ''}" data-a="preset" data-v="${n}" aria-label="${n} минут">${n}</button>`).join('')}</div>
-      <div class="buttons"><button class="cap fill grow" data-a="start">${solid('play', 16)}Запустить таймер</button></div>`;
-  } else if (cur.kind === 'alarm') {
-    body = `
+      <div class="buttons"><button class="cap fill grow" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Понятно</button></div>`;
+  }
+  if (cur.kind === 'alarm') {
+    return `
       <div class="row">
         <div class="art">${icon('bell', 26)}</div>
         <div class="grow"><div class="title">Время вышло</div><div class="sub">${icon('timer', 14)}${esc(cur.t.name)}</div></div>
@@ -235,9 +367,10 @@ function cardHTML(list, cur) {
         <button class="cap fill grow" data-a="remove" data-v="${cur.id}">${icon('check', 16)}Готово</button>
         <button class="cap" data-a="again" data-v="${cur.id}">${icon('plus', 16)}Ещё 5 мин</button>
       </div>`;
-  } else if (cur.kind === 'timer') {
+  }
+  if (cur.kind === 'timer') {
     const t = cur.t;
-    body = `
+    return `
       <div class="row">
         <button class="round tint" data-a="pause" data-v="${t.id}" aria-label="${t.end ? 'Пауза' : 'Продолжить'}">${solid(t.end ? 'pause' : 'play', 20)}</button>
         <button class="round" data-a="more" data-v="${t.id}" aria-label="Добавить минуту">+1</button>
@@ -248,38 +381,145 @@ function cardHTML(list, cur) {
         </div>
       </div>
       <div class="track thin"><i data-b="tbar"></i></div>`;
-  } else {
-    const m = S.media;
-    body = `
-      <div class="row">
-        ${S.art ? `<img class="art" src="${S.art}" alt="">` : `<div class="art">${icon('note', 26)}</div>`}
-        <div class="grow"><div class="title">${esc(m.title)}</div><div class="sub">${esc(m.artist || 'Без исполнителя')}</div></div>
-        ${eq(m.playing, true)}
-      </div>
-      ${m.duration_ms ? '<div class="scrub"><span data-b="mpos"></span><div class="track"><i data-b="mbar"></i></div><span data-b="mleft"></span></div>' : ''}
-      <div class="transport">
-        <button class="glyph" data-a="m-prev" aria-label="Предыдущий трек">${solid('prev', 24)}</button>
-        <button class="glyph" data-a="m-toggle" aria-label="${m.playing ? 'Пауза' : 'Играть'}">${solid(m.playing ? 'pause' : 'play', 30)}</button>
-        <button class="glyph" data-a="m-next" aria-label="Следующий трек">${solid('next', 24)}</button>
-      </div>`;
   }
-  const tabs = list.map((a) => {
-    const on = S.panel !== 'new' && cur && a.id === cur.id;
-    const color = a.kind === 'media' ? 'var(--media)' : a.kind === 'alarm' ? 'var(--alarm)' : 'var(--timer)';
-    const pic = a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note')) : icon(a.kind === 'alarm' ? 'bell' : 'timer');
-    const name = a.kind === 'media' ? 'Музыка' : a.t.name;
-    return `<button class="tab ${on ? 'on' : ''}" style="--tab:${color}" data-a="tab" data-v="${a.id}" aria-label="${esc(name)}">${pic}</button>`;
+  const m = S.media;
+  return `
+    <div class="row">
+      ${S.art ? `<img class="art" src="${S.art}" alt="">` : `<div class="art">${icon('note', 26)}</div>`}
+      <div class="grow"><div class="title">${esc(m.title)}</div><div class="sub">${esc(m.artist || 'Без исполнителя')}</div></div>
+      ${eq(m.playing, true)}
+    </div>
+    ${m.duration_ms ? '<div class="scrub"><span data-b="mpos"></span><div class="track"><i data-b="mbar"></i></div><span data-b="mleft"></span></div>' : ''}
+    <div class="transport">
+      <button class="glyph" data-a="m-prev" aria-label="Предыдущий трек">${solid('prev', 24)}</button>
+      <button class="glyph" data-a="m-toggle" aria-label="${m.playing ? 'Пауза' : 'Играть'}">${solid(m.playing ? 'pause' : 'play', 30)}</button>
+      <button class="glyph" data-a="m-next" aria-label="Следующий трек">${solid('next', 24)}</button>
+    </div>`;
+}
+
+function pageNew() {
+  return `
+    <div class="stepper">
+      <button class="round" data-a="minus" aria-label="Меньше на минуту">${icon('minus')}</button>
+      <div class="num"><div class="digits">${S.newMin}</div><small>минут</small></div>
+      <button class="round" data-a="plus" aria-label="Больше на минуту">${icon('plus')}</button>
+    </div>
+    <div class="presets">${PRESETS.map((n) => `<button class="cap ${n === S.newMin ? 'on' : ''}" data-a="preset" data-v="${n}" aria-label="${n} минут">${n}</button>`).join('')}</div>
+    <div class="buttons"><button class="cap fill grow" data-a="start">${solid('play', 16)}Запустить таймер</button></div>`;
+}
+
+function dockHTML() {
+  const items = S.dock.map((d, i) => {
+    const pic = d.type === 'web' ? `<img src="${favicon(d.url)}" alt="">` : d.icon ? `<img src="${d.icon}" alt="">` : `<span class="mono">${esc(d.name.slice(0, 1))}</span>`;
+    const on = d.type === 'web' && S.mini.id === d.id;
+    return `<button class="app ${on ? 'on' : ''}" data-a="dock" data-v="${i}" aria-label="${esc(d.name)}" title="${esc(d.name)}">${pic}</button>`;
   }).join('');
-  const plus = list.length ? `<button class="tab ${S.panel === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="new" aria-label="Новый таймер">${icon('plus')}</button>` : '';
-  const player = S.panel !== 'new' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
-  const claude = `<button class="tab ${S.claude.open ? 'on' : ''}" style="--tab:var(--claude)" data-a="c-toggle" aria-label="Claude">${icon('spark')}</button>`;
-  return `${body}<div class="foot">${tabs}${plus}${claude}<span class="grow"></span>${player}<button class="cap small" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
+  return `<div class="dock">
+    <button class="app spark ${S.mini.id === 'claude' ? 'on' : ''}" data-a="claude" aria-label="Claude" title="Claude">${icon('spark', 22)}</button>
+    ${items}
+    <button class="app add" data-a="page" data-v="add" aria-label="Закрепить приложение" title="Закрепить приложение">${icon('plus', 20)}</button>
+  </div>`;
+}
+
+function pageHome() {
+  const w = S.weather, s = S.stats;
+  const weather = w
+    ? `<div class="t-top">${icon(sky(w.code, w.day)[0], 26)}<span class="t-big">${deg(w.t)}</span></div>
+       <div class="t-name">${esc(S.city ? S.city.name : '')} · ${sky(w.code, w.day)[1]}</div>
+       <div class="t-sub">${w.rainIn != null ? `${icon('drop', 13)}осадки через ~${w.rainIn} мин` : `${icon('temp', 13)}ощущается ${deg(w.feels)}`}</div>`
+    : `<div class="t-top">${icon('cloud', 26)}<span class="t-big">—</span></div><div class="t-name">Погода</div><div class="t-sub">${icon('pin', 13)}${S.city ? 'загружаю…' : 'выбрать город'}</div>`;
+  const line = (ic, name, key) => `<div class="m-row">${icon(ic, 15)}<span class="m-name">${name}</span><span class="m-bar"><i data-b="${key}bar"></i></span><span class="m-val" data-b="${key}"></span></div>`;
+  const pc = s
+    ? line('cpu', 'ЦП', 'cpu') + line('ram', 'ОЗУ', 'ram') + (s.gpu ? line('gpu', 'ГП', 'gpu') : line('down', 'Сеть', 'net'))
+    : `<div class="t-name">Компьютер</div><div class="t-sub">${icon('cpu', 13)}собираю данные…</div>`;
+  return `
+    <div class="tiles">
+      <button class="tile" data-a="page" data-v="${S.city || !T ? 'weather' : 'city'}" aria-label="Погода подробно">${weather}</button>
+      <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
+    </div>
+    ${dockHTML()}`;
+}
+
+function pageWeather() {
+  const w = S.weather;
+  if (!w) return `<div class="row"><div class="art">${icon('cloud', 26)}</div><div class="grow"><div class="title">Погода</div><div class="sub">Нет данных — проверь интернет или город</div></div></div>
+    <div class="buttons"><button class="cap grow" data-a="page" data-v="city">${icon('pin', 16)}Выбрать город</button></div>`;
+  const [ic, word] = sky(w.code, w.day);
+  const hours = w.hours.slice(0, 8).map((h, i) => `<div class="hour"><span>${i ? pad(h.h) : 'сейчас'}</span>${icon(sky(h.code, h.day)[0], 18)}<b>${deg(h.t)}</b><small>${h.pp >= 30 ? h.pp + '%' : '&nbsp;'}</small></div>`).join('');
+  const days = w.days.slice(0, 4).map((d, i) => `<div class="day"><span>${i ? new Date(d.d).toLocaleDateString('ru-RU', { weekday: 'long' }) : 'сегодня'}</span>${icon(sky(d.code)[0], 18)}<i>${sky(d.code)[1]}</i><b>${deg(d.min)}</b><b>${deg(d.max)}</b></div>`).join('');
+  return `
+    <div class="row">
+      <div class="art">${icon(ic, 30)}</div>
+      <div class="grow"><div class="title">${esc(S.city.name)} · ${word}</div>
+        <div class="sub">${icon('temp', 14)}ощущается ${deg(w.feels)}<span class="dot"></span>${icon('wind', 14)}${Math.round(w.wind)} м/с</div></div>
+      <div class="digits small">${deg(w.t)}</div>
+    </div>
+    <div class="hours">${hours}</div>
+    <div class="days">${days}</div>
+    <div class="buttons"><button class="cap small" data-a="page" data-v="city">${icon('pin', 14)}Сменить город</button><span class="grow"></span><span class="hint">${icon('drop', 13)}% — вероятность осадков</span></div>`;
+}
+
+function pageCity() {
+  return `
+    <div class="row"><div class="art">${icon('pin', 26)}</div><div class="grow"><div class="title">Город для погоды</div><div class="sub">${S.cityError ? esc(S.cityError) : 'Напиши название и нажми «Сохранить»'}</div></div></div>
+    <div class="buttons">
+      <input class="field grow" id="city" type="text" placeholder="Например, Таллинн" value="${esc(S.city ? S.city.name : '')}" autocomplete="off" spellcheck="false" aria-label="Название города">
+      <button class="cap fill" data-a="city-save">${icon('check', 16)}Сохранить</button>
+    </div>`;
+}
+
+function spark(values, color) {
+  if (values.length < 2) return '';
+  const pts = values.map((v, i) => `${(i / 59 * 100).toFixed(1)},${(22 - clamp(v / 100) * 20).toFixed(1)}`).join(' ');
+  return `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+}
+function pagePc() {
+  const s = S.stats;
+  if (!s) return `<div class="row"><div class="art">${icon('cpu', 26)}</div><div class="grow"><div class="title">Компьютер</div><div class="sub">Собираю данные…</div></div></div>`;
+  const row = (ic, name, key, extra) => `<div class="p-row">${icon(ic, 18)}<div class="p-main"><div class="p-head"><span>${name}</span><b data-b="${key}"></b></div><div class="track"><i data-b="${key}bar"></i></div>${extra || ''}</div></div>`;
+  return `
+    <div class="p-chart"><svg viewBox="0 0 100 24" preserveAspectRatio="none" data-b="chart" aria-hidden="true"></svg><span>${icon('cpu', 13)}ЦП${s.gpu ? ` <i></i>${icon('gpu', 13)}ГП` : ''} · последние 2 минуты</span></div>
+    ${row('cpu', 'Процессор', 'cpu')}
+    ${row('ram', 'Память', 'ram', '<small data-b="ramgb"></small>')}
+    ${s.gpu ? row('gpu', esc(s.gpu.name || 'Видеокарта'), 'gpu', '<small data-b="gpuinfo"></small>') : ''}
+    <div class="p-net">${icon('down', 16)}<span>Загрузка</span><b data-b="netdown"></b><span class="dot"></span>${icon('upload', 16)}<span>Отдача</span><b data-b="netup"></b></div>`;
+}
+
+function pageAdd() {
+  const pinned = (key) => S.dock.some((d) => (d.path || d.id) === key);
+  const mark = (on) => `<span class="tick ${on ? 'on' : ''}">${on ? icon('check', 14) : icon('plus', 14)}</span>`;
+  const apps = S.running === null ? `<div class="hint pad">${icon('grid', 13)}Смотрю, что открыто…</div>`
+    : !S.running.length ? `<div class="hint pad">${icon('info', 13)}Открой нужную программу — она появится здесь</div>`
+    : S.running.map((a, i) => `<button class="pick" data-a="pin-app" data-v="${i}">${a.icon ? `<img src="${a.icon}" alt="">` : `<span class="mono">${esc(a.name.slice(0, 1))}</span>`}<span>${esc(a.name)}</span>${mark(pinned(a.path))}</button>`).join('');
+  const webs = WEB_PRESETS.map((w, i) => `<button class="pick" data-a="pin-web" data-v="${i}"><img src="${favicon(w.url)}" alt=""><span>${esc(w.name)}</span>${mark(pinned(w.id))}</button>`).join('');
+  const custom = S.dock.filter((d) => d.type === 'web' && !WEB_PRESETS.some((w) => w.id === d.id))
+    .map((d) => `<button class="pick" data-a="unpin" data-v="${esc(d.id)}"><img src="${favicon(d.url)}" alt=""><span>${esc(d.name)}</span>${mark(true)}</button>`).join('');
+  return `
+    <div class="scroll">
+      <div class="sec">${icon('grid', 13)}Открытые программы</div>${apps}
+      <div class="sec">${icon('globe', 13)}Сервисы в мини-окне</div>${webs}${custom}
+    </div>
+    <div class="buttons">
+      <input class="field grow" id="url" type="text" placeholder="Свой сайт: example.com" autocomplete="off" spellcheck="false" aria-label="Адрес сайта">
+      <button class="cap" data-a="pin-url">${icon('plus', 16)}Добавить</button>
+    </div>`;
+}
+
+function cardHTML(list, cur, page) {
+  const body = page === 'act' ? pageAct(cur) : page === 'new' ? pageNew() : page === 'weather' ? pageWeather()
+    : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd() : pageHome();
+  const homeOn = page !== 'act' && page !== 'new';
+  const home = `<button class="tab ${homeOn ? 'on' : ''}" data-a="page" data-v="home" aria-label="Главная: погода, компьютер, приложения">${icon('grid')}</button>`;
+  const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
+  const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="Новый таймер">${icon('timer')}<sup>+</sup></button>`;
+  const player = page === 'act' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
+  return `${body}<div class="foot">${home}${tabs}${plus}<span class="grow"></span>${player}<button class="cap small" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
 }
 
 // Меняющиеся цифры и полоски — без пересборки разметки, чтобы не терять нажатия.
 function update(list = stack(), cur = topOf(list)) {
   const set = (key, text) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { if (el.textContent !== text) el.textContent = text; });
-  const width = (key, p) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { el.style.width = `${clamp(p) * 100}%`; });
+  const width = (key, p) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { el.style.width = `${clamp(p) * 100}%`; el.classList.toggle('hot', p >= 0.9); });
   set('now', clock(new Date()));
   if (cur && cur.kind === 'timer') {
     const t = cur.t;
@@ -291,7 +531,21 @@ function update(list = stack(), cur = topOf(list)) {
     set('mpos', fmt(m.position_ms)); set('mleft', '−' + fmt(m.duration_ms - m.position_ms));
     width('mbar', progressOf(cur));
   }
-  const p = S.toast || S.kind === 'claude' ? 0 : clamp(progressOf(cur));
+  const s = S.stats;
+  if (s && S.mode === 'open') {
+    set('cpu', s.cpu + '%'); width('cpubar', s.cpu / 100);
+    set('ram', s.ram + '%'); width('rambar', s.ram / 100);
+    set('ramgb', `${s.ram_used_gb.toFixed(1)} из ${Math.round(s.ram_total_gb)} ГБ`);
+    if (s.gpu) {
+      set('gpu', s.gpu.load + '%'); width('gpubar', s.gpu.load / 100);
+      set('gpuinfo', `${s.gpu.temp}° · память ${s.gpu.vram}%`);
+    }
+    set('net', speed(s.down)); width('netbar', Math.min(1, s.down / 12.5e6));
+    set('netdown', speed(s.down)); set('netup', speed(s.up));
+    const chart = $('[data-b="chart"]');
+    if (chart) chart.innerHTML = spark(S.cpuHist, 'var(--system)') + (s.gpu ? spark(S.gpuHist, 'var(--media-base)') : '');
+  }
+  const p = S.toast || S.kind === 'mini' ? 0 : clamp(progressOf(cur));
   ring.style.strokeDasharray = `${p * 100} 100`;
   ring.style.opacity = p > 0.012 ? 1 : 0;
   const b = $('[data-b="bring"]');
@@ -312,9 +566,8 @@ function layout(list = stack()) {
     island.style.width = ''; island.style.height = '';
     rect = [(WIN_W - 120) / 2, 0, 120, 16];
   } else {
-    w = WIDTH[S.kind] || WIDTH.idle;
+    w = S.kind === 'idle' && S.weather ? WIDTH.idleWeather : WIDTH[S.kind] || WIDTH.idle;
     island.style.width = w + 'px'; island.style.height = '';
-    // Кружок стоит справа от капсулы; вся группа остаётся по центру.
     // Слева — значок Claude, справа — кружок задачи; вся группа остаётся по центру.
     const shift = 21 - (hasBubble ? 21 : 0);
     island.style.marginLeft = shift + 'px';
@@ -336,26 +589,72 @@ function setMode(mode) {
   if (mode === S.mode) return;
   S.mode = mode;
   if (mode !== 'compact') S.toast = null;
-  if (mode !== 'open') S.panel = null;
+  if (mode !== 'open') { S.page = null; typing(false); }
   island.dataset.mode = mode;
   render();
   invoke('note', { text: `mode=${mode} kind=${S.kind}` });
 }
+function go(page) {
+  S.page = page; S.cityError = '';
+  if (page === 'add' && !T) { render(); return; }
+  if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
+  if (page !== 'city' && page !== 'add') typing(false);
+  render();
+  invoke('note', { text: `page=${page}` });
+}
+
+/* ---------- ввод с клавиатуры ---------- */
+// Обычно окно островка не забирает фокус у программы, в которой работаешь.
+// Пока курсор стоит в поле ввода — забирает, потом отдаёт обратно.
+let typingOn = false;
+function typing(on) {
+  if (on === typingOn) return;
+  typingOn = on;
+  invoke('typing', { on });
+  if (!on && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+}
+document.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('input')) typing(true);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'city') actions['city-save']();
+  if (e.key === 'Enter' && e.target.id === 'url') actions['pin-url']();
+  if (e.key === 'Escape') { typing(false); setMode('compact'); }
+});
+
+// Картинка не загрузилась (нет сети, у сайта нет значка) — показать нейтральный значок.
+document.addEventListener('error', (e) => {
+  const el = e.target;
+  if (el && el.tagName === 'IMG' && !el.dataset.failed) { el.dataset.failed = '1'; el.outerHTML = `<span class="mono">${icon('globe', 16)}</span>`; }
+}, true);
 
 /* ---------- действия ---------- */
 function cycle(step) {
   const list = stack();
   if (list.length < 2) return;
   const i = Math.max(0, list.findIndex((a) => a.id === (topOf(list) || {}).id));
-  S.current = list[(i + step + list.length) % list.length].id; S.panel = null;
+  S.current = list[(i + step + list.length) % list.length].id; S.page = null;
   render();
+}
+function openMini(app) {
+  if (!T) S.mini = S.mini.id === app.id ? { id: null, title: null, full: false } : { id: app.id, title: app.name, full: false };   // просмотр в браузере
+  invoke('mini_toggle', { id: app.id, url: app.url, title: app.name });
+  if (S.mode === 'open') setMode('compact');
+  render();
+}
+function saveDock() { store.set('dock', S.dock); }
+function togglePin(item) {
+  const key = item.path || item.id;
+  const i = S.dock.findIndex((d) => (d.path || d.id) === key);
+  if (i >= 0) S.dock.splice(i, 1); else if (S.dock.length < 13) S.dock.push(item);
+  saveDock(); render();
 }
 const actions = {
   open: () => setMode('open'),
   hide: () => setMode('hidden'),
   next: () => cycle(1),
-  tab: (v) => { S.current = v; S.panel = null; render(); },
-  new: () => { S.panel = 'new'; render(); },
+  page: (v) => go(v === 'home' ? (topOf() ? 'home' : null) : v),
+  tab: (v) => { S.current = v; S.page = null; typing(false); render(); },
   minus: () => { S.newMin = Math.max(1, S.newMin - 1); render(); },
   plus: () => { S.newMin = Math.min(180, S.newMin + 1); render(); },
   preset: (v) => { S.newMin = Number(v); render(); },
@@ -380,15 +679,47 @@ const actions = {
     if (!stack().length) setMode('compact');
     render();
   },
-  'c-toggle': () => {
-    if (!T) { S.claude = { open: !S.claude.open, full: false }; }   // просмотр в браузере
-    invoke('claude_toggle'); if (S.mode === 'open') setMode('compact'); render();
+  dismiss: (v) => {
+    S.notices = S.notices.filter((n) => n.id !== v);
+    if (S.current === v) S.current = null;
+    setMode('compact'); render();
   },
-  'c-full': () => { if (!T) S.claude.full = !S.claude.full; invoke('claude_full'); render(); },
   'm-prev': () => invoke('media_control', { action: 'prev' }),
   'm-next': () => invoke('media_control', { action: 'next' }),
   'm-toggle': () => { if (S.media) { S.media.playing = !S.media.playing; render(); } invoke('media_control', { action: 'toggle' }); },
   'm-open': () => { invoke('focus_app', { app: S.media ? S.media.app : '' }); setMode('compact'); },
+  claude: () => openMini(CLAUDE),
+  'mini-full': () => { if (!T) S.mini.full = !S.mini.full; invoke('mini_full'); render(); },
+  'mini-close': () => { if (!T) S.mini = { id: null, title: null, full: false }; invoke('mini_close'); render(); },
+  dock: (v) => {
+    const d = S.dock[Number(v)]; if (!d) return;
+    if (d.type === 'web') return openMini(d);
+    invoke('launch_app', { path: d.path }); setMode('compact');
+  },
+  'pin-app': (v) => { const a = S.running && S.running[Number(v)]; if (a) togglePin({ type: 'app', path: a.path, name: a.name, icon: a.icon }); },
+  'pin-web': (v) => { const w = WEB_PRESETS[Number(v)]; if (w) togglePin({ type: 'web', ...w }); },
+  unpin: (v) => { S.dock = S.dock.filter((d) => d.id !== v); saveDock(); render(); },
+  'pin-url': () => {
+    const el = $('#url'); let url = (el && el.value || '').trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, '');
+      if (!host.includes('.')) return;
+      const name = host.split('.')[0];
+      togglePin({ type: 'web', id: 'w-' + host.replace(/[^a-z0-9]/gi, '-'), url, name: name.charAt(0).toUpperCase() + name.slice(1) });
+      el.value = '';
+    } catch {}
+  },
+  'city-save': async () => {
+    const el = $('#city'); const name = (el && el.value || '').trim();
+    if (!name) return;
+    try {
+      const hit = await findCity(name);
+      if (!hit) { S.cityError = `Не нашёл «${name}» — попробуй иначе`; return render(); }
+      S.city = hit; store.set('city', hit); S.weather = null; typing(false); S.page = 'weather'; render(); loadWeather();
+    } catch { S.cityError = 'Нет связи с сервисом погоды'; render(); }
+  },
 };
 
 document.addEventListener('click', (e) => {
@@ -402,6 +733,8 @@ document.addEventListener('click', (e) => {
 // Колесо: вверх — свернуть и спрятать, вниз — показать и раскрыть, вбок — листать стопку.
 let wheelAt = 0;
 document.addEventListener('wheel', (e) => {
+  const area = e.target.closest && e.target.closest('.scroll');
+  if (area && area.scrollHeight > area.clientHeight + 1) return;      // внутри списка колесо прокручивает список
   e.preventDefault();
   if (Date.now() - wheelAt < 320) return;
   const dx = e.deltaX, dy = e.deltaY;
@@ -412,14 +745,15 @@ document.addEventListener('wheel', (e) => {
   else setMode(S.mode === 'hidden' ? 'compact' : 'open');
 }, { passive: false });
 
-// Ушёл с карточки — она сама сворачивается (кроме сработавшего таймера).
+// Ушёл с карточки — она сама сворачивается (кроме сработавшего таймера и набора текста).
 let leaveTimer, graceUntil = 0;
 island.addEventListener('mouseleave', () => {
   clearTimeout(leaveTimer);
   if (S.mode !== 'open') return;
   leaveTimer = setTimeout(() => {
     const cur = topOf();
-    if (S.mode === 'open' && !(cur && cur.kind === 'alarm')) setMode('compact');
+    const busy = typingOn || (pageOf(cur) === 'act' && cur && cur.kind === 'alarm');
+    if (S.mode === 'open' && !busy) setMode('compact');
   }, Math.max(900, graceUntil - Date.now()));
 });
 island.addEventListener('mouseenter', () => clearTimeout(leaveTimer));
@@ -446,37 +780,60 @@ listen('power', (e) => {
   if (initial || !value || !prev || !value.has_battery || value.plugged === prev.plugged) return;
   toast(value.plugged ? 'bolt' : 'battery', value.plugged ? 'Зарядка подключена' : 'Работа от батареи', value.percent + '%', value.percent / 100);
 });
-listen('claude', (e) => { S.claude = e.payload || { open: false, full: false }; render(); });
+listen('stats', (e) => { S.stats = e.payload; watchStats(S.stats); render(); });
+listen('mini', (e) => { S.mini = e.payload || { id: null, title: null, full: false }; render(); });
 listen('toggle-hide', () => setMode(S.mode === 'hidden' ? 'compact' : 'hidden'));
 listen('show', () => { if (S.mode === 'hidden') setMode('compact'); });
 
 /* ---------- запуск ---------- */
+// Проверочный запуск: записать, где на экране какие кнопки, чтобы сценарий проверки мог по ним нажимать.
+let selftest = false, mapTimer;
+function writeMap() {
+  const map = {};
+  document.querySelectorAll('[data-a], input').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || getComputedStyle(el).pointerEvents === 'none' || el.closest('#compact, #card') && getComputedStyle(el.closest('#compact, #card')).pointerEvents === 'none') return;
+    const key = el.id && el.tagName === 'INPUT' ? '#' + el.id : el.dataset.a + (el.dataset.v ? ':' + el.dataset.v : '');
+    if (!(key in map)) map[key] = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+  });
+  invoke('note', { text: 'map ' + JSON.stringify(map) });
+}
 let isDemo = false;
 function demo() {
-  isDemo = true;
   // Пример данных: просмотр в браузере и проверочный запуск. Ничего не сохраняет.
-  persist = false; S.timers = [];
+  isDemo = true; persist = false; S.timers = [];
   S.media = { title: 'Midnight City', artist: 'M83', app: 'Spotify.exe', playing: true, position_ms: 84000, duration_ms: 243000 };
   addTimer(25);
   setInterval(() => { if (S.media && S.media.playing) S.media.position_ms = Math.min(S.media.duration_ms, S.media.position_ms + 500); }, 500);
+  if (!T) {
+    S.dock = [{ type: 'web', ...WEB_PRESETS[0] }, { type: 'web', ...WEB_PRESETS[1] }, { type: 'app', path: 'figma.exe', name: 'Figma' }];
+    S.running = [{ name: 'Figma', path: 'figma.exe' }, { name: 'Chrome', path: 'chrome.exe' }, { name: 'Code', path: 'code.exe' }];
+    setInterval(() => {
+      const wave = (base, k) => Math.round(base + 18 * Math.sin(Date.now() / k) + 6 * Math.random());
+      S.stats = { cpu: wave(34, 4000), ram: 61, ram_used_gb: 9.8, ram_total_gb: 16, gpu: { name: 'RTX 4050 Laptop GPU', load: wave(22, 2600), temp: 54, vram: 31 }, down: 2.4e6, up: 1.2e5 };
+      watchStats(S.stats); render();
+    }, 2000);
+  }
 }
 
+buddy.innerHTML = icon('spark', 18);
 setInterval(() => {
   tickTimers();
   if (S.toast && Date.now() > S.toast.until) S.toast = null;
   render();
 }, 500);
-
-buddy.innerHTML = icon('spark', 18);
+setInterval(loadWeather, 15 * 60e3);
 
 (async () => {
   let boot = null;
   try { boot = await invoke('boot'); } catch {}
   if (!T) document.documentElement.classList.add('demo');
+  selftest = !!(boot && boot.selftest);
   if (!T || (boot && boot.demo)) demo();
   render();
   layout();
   invoke('ready');
-  invoke('claude_state');
+  invoke('mini_state');
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
+  loadWeather();
 })();

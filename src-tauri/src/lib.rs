@@ -19,8 +19,9 @@ const HOTKEY_CLAUDE: &str = "ctrl+alt+space";
 /// не могут делить одну папку данных.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 /// Мини-окно Claude: размер в логических пикселях и отступ от верха экрана (ниже капсулы).
-const CLAUDE_SIZE: (f64, f64) = (420.0, 640.0);
-const CLAUDE_TOP: f64 = 56.0;
+const MINI_SIZE: (f64, f64) = (420.0, 640.0);
+const MINI_TOP: f64 = 56.0;
+const CLAUDE_URL: &str = "https://claude.ai/new";
 
 #[derive(Default)]
 struct Shared {
@@ -28,8 +29,10 @@ struct Shared {
     rect: Mutex<[f64; 4]>,
     /// Интерфейс попросил прислать всё состояние заново.
     resend: AtomicBool,
-    /// Окно Claude развёрнуто на весь экран.
-    claude_full: AtomicBool,
+    /// Какое мини-окно сейчас показано: (id, название).
+    mini: Mutex<Option<(String, String)>>,
+    /// Мини-окно развёрнуто на весь экран.
+    mini_full: AtomicBool,
 }
 
 #[tauri::command]
@@ -50,7 +53,11 @@ fn selftest(line: impl AsRef<str>) {
 /// Что интерфейсу нужно знать при запуске. SAAR_DEMO=1 — показать пример данных.
 #[tauri::command]
 fn boot() -> serde_json::Value {
-    serde_json::json!({ "demo": std::env::var("SAAR_DEMO").is_ok(), "version": env!("CARGO_PKG_VERSION") })
+    serde_json::json!({
+        "demo": std::env::var("SAAR_DEMO").is_ok(),
+        "selftest": std::env::var("SAAR_SELFTEST").is_ok(),
+        "version": env!("CARGO_PKG_VERSION"),
+    })
 }
 
 /// Сообщение из интерфейса в проверочный журнал.
@@ -80,18 +87,31 @@ fn focus_app(app: String) {
     });
 }
 
-/* ---------- мини-окно Claude ---------- */
-// В окне открыт настоящий claude.ai: вход и подписка — пользователя, программа ничего не хранит и не видит.
+/* ---------- мини-окна: Claude и веб-приложения из дока ---------- */
+// В окне открыт настоящий сайт (claude.ai и т. п.): вход и подписка — пользователя, программа ничего не хранит и не видит.
+// У каждого сервиса своё окно (страница не теряется), но показано одновременно только одно.
 
-fn claude_emit(app: &AppHandle) {
-    let open = app.get_webview_window("claude").map(|w| w.is_visible().unwrap_or(false)).unwrap_or(false);
-    let full = open && app.state::<Shared>().claude_full.load(Ordering::Relaxed);
-    selftest(format!("claude open={open} full={full}"));
-    let _ = app.emit("claude", serde_json::json!({ "open": open, "full": full }));
+fn mini_label(id: &str) -> String {
+    let clean: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(40).collect();
+    format!("mini-{clean}")
+}
+
+fn mini_current(app: &AppHandle) -> Option<(String, String)> {
+    app.state::<Shared>().mini.lock().unwrap().clone()
+}
+
+fn mini_emit(app: &AppHandle) {
+    let current = mini_current(app);
+    let full = current.is_some() && app.state::<Shared>().mini_full.load(Ordering::Relaxed);
+    selftest(format!("mini open={:?} full={full}", current.as_ref().map(|c| &c.0)));
+    let _ = app.emit(
+        "mini",
+        serde_json::json!({ "id": current.as_ref().map(|c| &c.0), "title": current.as_ref().map(|c| &c.1), "full": full }),
+    );
 }
 
 /// Маленькое окно под островком, по центру главного экрана.
-fn claude_mini(window: &WebviewWindow) {
+fn mini_small(window: &WebviewWindow) {
     let _ = window.unmaximize();
     let _ = window.set_decorations(false);
     let _ = window.set_skip_taskbar(true);
@@ -99,90 +119,142 @@ fn claude_mini(window: &WebviewWindow) {
     if let Ok(Some(monitor)) = window.primary_monitor() {
         let scale = monitor.scale_factor();
         let screen_h = monitor.size().height as f64 / scale;
-        let (w, h) = (CLAUDE_SIZE.0, CLAUDE_SIZE.1.min(screen_h - CLAUDE_TOP - 60.0).max(320.0));
+        let (w, h) = (MINI_SIZE.0, MINI_SIZE.1.min(screen_h - MINI_TOP - 60.0).max(320.0));
         let _ = window.set_size(LogicalSize::new(w, h));
         let x = monitor.position().x as f64 + (monitor.size().width as f64 - w * scale) / 2.0;
-        let y = monitor.position().y as f64 + CLAUDE_TOP * scale;
+        let y = monitor.position().y as f64 + MINI_TOP * scale;
         let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
     }
 }
 
-fn claude_hide(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("claude") {
-        let _ = window.hide();
-        // В следующий раз снова открыться маленьким.
-        if app.state::<Shared>().claude_full.swap(false, Ordering::Relaxed) {
-            claude_mini(&window);
-        }
-    }
-    claude_emit(app);
-}
-
-fn claude_toggle_now(app: &AppHandle) {
-    match app.get_webview_window("claude") {
-        Some(window) if window.is_visible().unwrap_or(false) => return claude_hide(app),
-        Some(window) => {
-            claude_mini(&window);
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
-        None => {
-            let url = "https://claude.ai/new".parse().expect("адрес claude.ai");
-            let built = WebviewWindowBuilder::new(app, "claude", WebviewUrl::External(url))
-                .title("Claude")
-                .inner_size(CLAUDE_SIZE.0, CLAUDE_SIZE.1)
-                .min_inner_size(360.0, 320.0)
-                .decorations(false)
-                .shadow(true)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .visible(false)
-                .additional_browser_args(BROWSER_ARGS)
-                .build();
-            match built {
-                Ok(window) => {
-                    claude_mini(&window);
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-                Err(error) => selftest(format!("claude build error: {error}")),
+fn mini_hide(app: &AppHandle) {
+    let current = app.state::<Shared>().mini.lock().unwrap().take();
+    if let Some((id, _)) = current {
+        if let Some(window) = app.get_webview_window(&mini_label(&id)) {
+            let _ = window.hide();
+            // В следующий раз снова открыться маленьким.
+            if app.state::<Shared>().mini_full.swap(false, Ordering::Relaxed) {
+                mini_small(&window);
             }
         }
     }
-    claude_emit(app);
+    mini_emit(app);
 }
 
-fn claude_full_now(app: &AppHandle) {
-    let Some(window) = app.get_webview_window("claude") else { return };
-    let full = !app.state::<Shared>().claude_full.load(Ordering::Relaxed);
-    app.state::<Shared>().claude_full.store(full, Ordering::Relaxed);
+/// Открыть мини-окно сервиса; если оно уже открыто — закрыть.
+fn mini_toggle_now(app: &AppHandle, id: &str, url: &str, title: &str) {
+    if mini_current(app).map(|c| c.0 == id).unwrap_or(false) {
+        return mini_hide(app);
+    }
+    if mini_current(app).is_some() {
+        mini_hide(app); // показано другое — убрать его
+    }
+    let label = mini_label(id);
+    let window = match app.get_webview_window(&label) {
+        Some(window) => Some(window),
+        None => match url.parse() {
+            Ok(parsed) if url.starts_with("https://") || url.starts_with("http://") => {
+                WebviewWindowBuilder::new(app, &label, WebviewUrl::External(parsed))
+                    .title(title)
+                    .inner_size(MINI_SIZE.0, MINI_SIZE.1)
+                    .min_inner_size(360.0, 320.0)
+                    .decorations(false)
+                    .shadow(true)
+                    .always_on_top(true)
+                    .skip_taskbar(true)
+                    .visible(false)
+                    .additional_browser_args(BROWSER_ARGS)
+                    .build()
+                    .map_err(|error| selftest(format!("mini build error: {error}")))
+                    .ok()
+            }
+            _ => {
+                selftest(format!("mini bad url: {url}"));
+                None
+            }
+        },
+    };
+    if let Some(window) = window {
+        mini_small(&window);
+        let _ = window.show();
+        let _ = window.set_focus();
+        *app.state::<Shared>().mini.lock().unwrap() = Some((id.to_string(), title.to_string()));
+    }
+    mini_emit(app);
+}
+
+fn mini_full_now(app: &AppHandle) {
+    let Some((id, _)) = mini_current(app) else { return };
+    let Some(window) = app.get_webview_window(&mini_label(&id)) else { return };
+    let full = !app.state::<Shared>().mini_full.load(Ordering::Relaxed);
+    app.state::<Shared>().mini_full.store(full, Ordering::Relaxed);
     if full {
         let _ = window.set_always_on_top(false);
         let _ = window.set_skip_taskbar(false);
         let _ = window.set_decorations(true);
         let _ = window.maximize();
     } else {
-        claude_mini(&window);
+        mini_small(&window);
     }
     let _ = window.show();
     let _ = window.set_focus();
-    claude_emit(app);
+    mini_emit(app);
+}
+
+fn claude_toggle_now(app: &AppHandle) {
+    mini_toggle_now(app, "claude", CLAUDE_URL, "Claude");
 }
 
 // Окна создаются не в потоке команды (на Windows это зависает), а в отдельном.
 #[tauri::command]
-fn claude_toggle(app: AppHandle) {
-    std::thread::spawn(move || claude_toggle_now(&app));
+fn mini_toggle(app: AppHandle, id: String, url: String, title: String) {
+    std::thread::spawn(move || mini_toggle_now(&app, &id, &url, &title));
 }
 
 #[tauri::command]
-fn claude_full(app: AppHandle) {
-    std::thread::spawn(move || claude_full_now(&app));
+fn mini_full(app: AppHandle) {
+    std::thread::spawn(move || mini_full_now(&app));
 }
 
 #[tauri::command]
-fn claude_state(app: AppHandle) {
-    claude_emit(&app);
+fn mini_close(app: AppHandle) {
+    std::thread::spawn(move || mini_hide(&app));
+}
+
+#[tauri::command]
+fn mini_state(app: AppHandle) {
+    mini_emit(&app);
+}
+
+/* ---------- док приложений ---------- */
+
+/// Открытые сейчас программы со значками — чтобы закрепить нужные в доке.
+#[tauri::command]
+async fn running_apps() -> Vec<serde_json::Value> {
+    saar_sys::running_apps()
+        .into_iter()
+        .map(|app| {
+            let icon = saar_sys::app_icon(&app.path)
+                .map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)));
+            serde_json::json!({ "name": app.name, "path": app.path, "icon": icon })
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn launch_app(path: String) {
+    std::thread::spawn(move || saar_sys::launch_app(&path));
+}
+
+/// Разрешить окну островка принимать ввод с клавиатуры (для полей) и вернуть обратно.
+#[tauri::command]
+fn typing(app: AppHandle, on: bool) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_focusable(on);
+        if on {
+            let _ = window.set_focus();
+        }
+    }
 }
 
 /// Держать окно по центру верхнего края главного экрана
@@ -232,6 +304,8 @@ fn poll_loop(app: AppHandle) {
     let mut last_fg = String::new();
     let mut was_fullscreen = false;
     let mut tick: u64 = 0;
+    let mut monitor = saar_sys::Monitor::new();
+    selftest(format!("probe apps={:?}", saar_sys::running_apps().iter().map(|a| (&a.name, saar_sys::app_icon(&a.path).map(|i| i.len()))).collect::<Vec<_>>()));
     selftest(format!("probe audio={:?}", saar_sys::audio()));
     selftest(format!("probe power={:?}", saar_sys::power()));
     selftest(format!("probe media={:?}", saar_sys::media()));
@@ -245,6 +319,14 @@ fn poll_loop(app: AppHandle) {
             last_power = None;
             last_track = (String::new(), String::new());
             last_media_none = false;
+        }
+
+        if tick % 4 == 0 {
+            let stats = monitor.sample();
+            if tick == 8 {
+                selftest(format!("probe stats={stats:?}"));
+            }
+            let _ = app.emit("stats", &stats);
         }
 
         let audio = saar_sys::audio();
@@ -361,14 +443,15 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            set_hit_rect, ready, boot, note, media_control, focus_app, claude_toggle, claude_full, claude_state
+            set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_state,
+            running_apps, launch_app, typing
         ])
-        // Крестик у развёрнутого окна Claude не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
+        // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
-            if window.label() == "claude" {
+            if window.label().starts_with("mini-") {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
-                    claude_hide(window.app_handle());
+                    mini_hide(window.app_handle());
                 }
             }
         })

@@ -7,6 +7,7 @@ public class M {
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, int d, UIntPtr e);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 }
 "@
 [M]::SetProcessDPIAware() | Out-Null
@@ -28,6 +29,22 @@ function Shot($name) {
   $g.Dispose(); $bmp.Dispose(); $crop.Dispose()
 }
 function Click { [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+# Нажать на кнопку островка по её имени: программа сама пишет в журнал, где какие кнопки (строка «ui: map»).
+function Tap($key, $wait = 2) {
+  $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
+  if (-not $line) { "tap $key : no map" | Out-File -Append shots\info.txt; return }
+  $map = $line.Substring(8) | ConvertFrom-Json
+  $pt = $map.$key
+  if (-not $pt) { "tap $key : not found in $($line.Substring(8))" | Out-File -Append shots\info.txt; return }
+  [M]::SetCursorPos([int](($b.Width - 480) / 2) + $pt[0], $pt[1]) | Out-Null
+  Start-Sleep -Milliseconds 700; Click; Start-Sleep $wait
+  "tap $key ok" | Out-File -Append shots\info.txt
+}
+function Hotkey($vk) {   # Ctrl+Alt+клавиша
+  [M]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [M]::keybd_event($vk, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 80
+  [M]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+}
 function Wheel($d) { [M]::mouse_event(0x0800, 0, 0, $d, [UIntPtr]::Zero) }
 
 Start-Process notepad -WindowStyle Maximized
@@ -68,15 +85,34 @@ Shot "10-fullscreen"
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep 5
 Shot "11-after-fullscreen"
-# --- Часть 4: мини-окно Claude — открыть, развернуть, вернуть, закрыть ---
+# --- Часть 4: мини-окно Claude — горячая клавиша, развернуть, вернуть, закрыть ---
 "--- claude ---" | Out-File -Append -Encoding utf8 shots\selftest.log
 $script:shotH = 740
-[M]::SetCursorPos($cx - 92, 26) | Out-Null; Start-Sleep 1; Shot "12-buddy-hover"
-Click; Start-Sleep 14; Shot "13-claude-mini"
-[M]::SetCursorPos($cx + 97, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 5; Shot "14-claude-full"
-Click; Start-Sleep 4; Shot "15-claude-mini-again"
-[M]::SetCursorPos($cx + 133, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 3; Shot "16-claude-closed"
-[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
+Hotkey 0x20; Start-Sleep 14; Shot "13-claude-mini"
+Tap "mini-full" 5; Shot "14-claude-full"
+Tap "mini-full" 4
+Tap "mini-close" 3; Shot "16-claude-closed"
+
+# --- Часть 5: главная, погода, город (ввод с клавиатуры), компьютер, док ---
+"--- home ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+$script:shotH = 560
+Tap "open" 3; Shot "17-home"
+Tap "page:pc" 5; Shot "18-pc"
+Tap "page:home" 2
+Tap "page:add" 5; Shot "19-add"
+Tap "pin-app:0" 2
+Tap "pin-web:0" 2
+Tap "page:home" 2; Shot "20-home-with-dock"
+Tap "dock:1" 12; $script:shotH = 740; Shot "21-web-mini"; $script:shotH = 560
+Tap "mini-close" 3
+Tap "open" 3
+Tap "page:weather" 3; Shot "22-weather"
+Tap "page:city" 2
+Tap "#city" 2
+[System.Windows.Forms.SendKeys]::SendWait("^a"); Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("Riga"); Start-Sleep 1; Shot "23-city-typing"
+[System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep 6; Shot "24-weather-riga"
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Get-Content shots\selftest.log -ErrorAction SilentlyContinue
