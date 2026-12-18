@@ -13,7 +13,7 @@ const goo = $('#goo'), twins = [[island, $('#g-island')], [bubble, $('#g-bubble'
 const WIN_W = 640;      // ширина окна из tauri.conf.json — менять вместе
 const TOP = 8;          // отступ капсулы от края экрана (--top в style.css)
 const CARD_W = 560;
-const NAV = [['home', 'grid', 'Главная'], ['clip', 'clip', 'Буфер'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['settings', 'gear', 'Настройки']];
+const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['settings', 'gear', 'Настройки']];
 const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
@@ -108,7 +108,7 @@ async function loadWeather() {
       S.city = S.city || { name: 'Таллинн' };
       S.weather = { stamp: Date.now(), t: -2, feels: -6, code: 71, day: 0, wind: 5, hum: 86, press: 1012, rise: '2026-12-18T09:15', set: '2026-12-18T15:20', uv: 0.4, rain: 2.6,
         hours: [-2, -2, -3, -3, -4, -4, -3, -2].map((t, i) => ({ h: (new Date().getHours() + i) % 24, t, code: i < 3 ? 71 : 3, pp: i < 3 ? 70 : 20, day: 0 })),
-        days: [[71, -5, -1], [3, -6, -2], [0, -9, -4], [73, -4, 0]].map(([code, min, max], i) => ({ d: Date.now() + i * 864e5, code, min, max })), rainIn: null };
+        days: [[71, -5, -1], [3, -6, -2], [0, -9, -4], [73, -4, 0], [3, -2, 1], [61, 0, 3], [2, -3, 1]].map(([code, min, max], i) => ({ d: Date.now() + i * 864e5, code, min, max })), rainIn: null };
       return;
     }
     if (!S.city) {
@@ -120,7 +120,7 @@ async function loadWeather() {
     if (!S.city) return;
     const q = `latitude=${S.city.lat}&longitude=${S.city.lon}&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m,surface_pressure`
       + '&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum'
-      + '&minutely_15=precipitation&timezone=auto&forecast_days=4&forecast_hours=8&forecast_minutely_15=6&wind_speed_unit=ms';
+      + '&minutely_15=precipitation&timezone=auto&forecast_days=7&forecast_hours=8&forecast_minutely_15=6&wind_speed_unit=ms';
     const j = await (await fetch('https://api.open-meteo.com/v1/forecast?' + q)).json();
     if (!j.current) throw new Error(j.reason || 'нет данных');
     const H = j.hourly || { time: [] }, D = j.daily || { time: [] }, M = j.minutely_15 || { time: [] };
@@ -146,6 +146,76 @@ async function loadWeather() {
   } finally {
     weatherBusy = false; render();
   }
+}
+
+/* ---------- экран: снимки, текст с экрана, QR-код, пипетка ---------- */
+const SNIPS = [['area', 'crop', 'Область'], ['full', 'monitor', 'Весь экран'], ['text', 'text', 'Текст с экрана'], ['qr', 'qr', 'QR-код'], ['color', 'pipette', 'Пипетка']];
+const isLink = (t) => /^https?:\/\/\S+$/i.test(String(t).trim());
+function pageScreen() {
+  const r = S.snip;
+  const btn = (a, ic, label) => `<button class="cap small" data-a="${a}">${icon(ic, 14)}${label}</button>`;
+  let res = `<div class="hint pad">${icon('info', 13)}Снимок сразу попадает в буфер обмена и в папку «Изображения → Saar». Текст, QR-код и цвет — в буфер.</div>`;
+  if (r && !r.ok) {
+    const why = r.kind === 'text' ? 'Текст не найден. Выдели область крупнее; язык распознавания берётся из языков Windows.'
+      : r.kind === 'qr' ? 'В выделенной области QR-код не найден.' : r.kind === 'color' ? 'Цвет прочитать не удалось.' : 'Снимок сохранить не удалось.';
+    res = `<div class="res"><div class="res-head bad">${icon('info', 16)}<b>${why}</b></div></div>`;
+  } else if (r && (r.kind === 'area' || r.kind === 'full')) {
+    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>Снимок сохранён и лежит в буфере</b><span>${r.w} × ${r.h}</span></div>
+      <div class="res-sub">${icon('folder', 13)}${esc(r.path.split(/[\\/]/).slice(-2).join(' → '))}</div>
+      <div class="buttons">${btn('snip-open', 'open', 'Открыть')}${btn('snip-folder', 'folder', 'Папка')}</div></div>`;
+  } else if (r && r.kind === 'color') {
+    const n = parseInt(r.text.slice(1), 16);
+    res = `<div class="res"><div class="res-head"><i class="swatch" style="background:${esc(r.text)}"></i><b>${esc(r.text)}</b><span>rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})</span></div>
+      <div class="res-sub">${icon('check', 13)}код цвета уже в буфере</div></div>`;
+  } else if (r) {
+    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>${r.kind === 'qr' ? 'QR-код прочитан' : 'Текст с экрана'}</b><span>уже в буфере</span></div>
+      <div class="res-text">${esc(r.text)}</div>
+      <div class="buttons">${r.kind === 'qr' && isLink(r.text) ? btn('snip-link', 'globe', 'Открыть ссылку') : ''}${btn('snip-translate', 'translate', 'Перевести')}${btn('snip-to-text', 'text', 'Править в «Тексте»')}</div></div>`;
+  }
+  return `<div class="tiles five">${SNIPS.map(([v, ic, label]) => `<button class="tile small" data-a="snip" data-v="${v}">${icon(ic, 22)}<span>${label}</span></button>`).join('')}</div>${res}`;
+}
+listen('snip', (e) => {
+  S.snip = e.payload; S.page = 'screen'; lastSig = '';
+  const r = S.snip, image = r.kind === 'area' || r.kind === 'full';
+  if (image && r.ok) { if (S.mode !== 'compact') setMode('compact'); toast('check', 'Снимок', 'в буфере'); }
+  else if (S.mode !== 'open') setMode('open'); else render();
+});
+
+/* ---------- перевод ---------- */
+// Перевод через открытый сервис MyMemory (без ключа): кириллица → английский, всё остальное → русский.
+const LANG = { ru: 'русский', en: 'английский' };
+async function translate(text) {
+  const cyr = /[а-яёіїєґ]/i.test(text), from = cyr ? (/[іїєґ]/i.test(text) ? 'uk' : 'ru') : 'autodetect', to = cyr ? 'en' : 'ru';
+  // Сервис принимает до 500 символов за раз — режем по предложениям и строкам.
+  const parts = []; let cur = '';
+  text.split(/(?<=[.!?…\n])/).forEach((piece) => {
+    while (piece.length > 440) { if (cur) { parts.push(cur); cur = ''; } parts.push(piece.slice(0, 440)); piece = piece.slice(440); }
+    if ((cur + piece).length > 440) { parts.push(cur); cur = ''; }
+    cur += piece;
+  });
+  if (cur) parts.push(cur);
+  const out = [];
+  for (const part of parts) {
+    if (!part.trim()) { out.push(part); continue; }
+    const j = await (await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(part.trim())}&langpair=${from}|${to}`)).json();
+    if (Number(j.responseStatus) !== 200 || !j.responseData) throw new Error(j.responseDetails || 'нет ответа');
+    out.push(j.responseData.translatedText + (/\n$/.test(part) ? '\n' : ' '));
+  }
+  return [out.join('').trim(), to];
+}
+async function translateText() {
+  const text = S.text.trim(); if (!text || S.translating) return;
+  S.translating = true; S.textDone = 'Перевожу…'; render();
+  try {
+    const [done, to] = await translate(text);
+    S.text = done; store.set('text', S.text); S.textDone = `Переведено на ${LANG[to]}`;
+  } catch (e) {
+    S.textDone = 'Перевод не удался: нет связи или исчерпан дневной лимит сервиса';
+    invoke('note', { text: 'translate error ' + e });
+  }
+  S.translating = false;
+  const el = $('#text'); if (el) el.value = S.text;
+  render();
 }
 
 /* ---------- текст песни ---------- */
@@ -470,7 +540,7 @@ function pageOf(cur) {
 function signature(list, cur) {
   return JSON.stringify([
     list.map((a) => a.id + a.kind), cur && cur.id, S.page, S.newMin, S.mode,
-    S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state,
+    S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state, S.snip && [S.snip.kind, S.snip.ok, S.snip.text, S.snip.path],
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
@@ -727,7 +797,7 @@ function pageText() {
   return `<textarea class="field area short" id="text" placeholder="Вставь или напиши текст, потом выбери действие" spellcheck="false" aria-label="Текст">${esc(S.text)}</textarea>
     <div class="ops">${TEXT_OPS.map((op, i) => `<button class="cap" data-a="text-op" data-v="${i}">${esc(op[0])}</button>`).join('')}</div>
     <div class="buttons"><span class="hint grow">${icon(S.textDone ? 'check' : 'text', 13)}<span data-b="textstats">${esc(S.textDone || textStats())}</span></span>
-      <button class="cap small" data-a="text-paste">${icon('clip', 14)}Из буфера</button><button class="cap small" data-a="text-copy">${icon('check', 14)}Копировать</button></div>`;
+      <button class="cap small" data-a="translate">${icon('translate', 14)}Перевести</button><button class="cap small" data-a="text-paste">${icon('clip', 14)}Из буфера</button><button class="cap small" data-a="text-copy">${icon('check', 14)}Копировать</button></div>`;
 }
 
 function pageControl() {
@@ -760,26 +830,43 @@ function pageWeather() {
   if (!w) return `<div class="row"><div class="art">${icon('cloud', 26)}</div><div class="grow"><div class="title">Погода</div><div class="sub">Нет данных — проверь интернет или город</div></div></div>
     <div class="buttons"><button class="cap grow" data-a="page" data-v="city">${icon('pin', 16)}Выбрать город</button></div>`;
   const [ic, word] = sky(w.code, w.day);
-  const hours = w.hours.slice(0, 8).map((h, i) => `<div class="hour"><span>${i ? pad(h.h) : 'сейчас'}</span>${icon(sky(h.code, h.day)[0], 18)}<b>${deg(h.t)}</b><small>${h.pp >= 30 ? h.pp + '%' : '&nbsp;'}</small></div>`).join('');
-  const days = w.days.slice(0, 3).map((d, i) => `<div class="day"><span>${i ? new Date(d.d).toLocaleDateString('ru-RU', { weekday: 'long' }) : 'сегодня'}</span>${icon(sky(d.code)[0], 18)}<i>${sky(d.code)[1]}</i><b>${deg(d.min)}</b><b>${deg(d.max)}</b></div>`).join('');
+  const today = w.days[0] || { min: w.t, max: w.t };
+  // Ближайшие часы: линия температуры, над ней цифры, под ней небо и вероятность осадков.
+  const hs = w.hours.slice(0, 6), lo = Math.min(...hs.map((h) => h.t)), hi = Math.max(...hs.map((h) => h.t));
+  const yOf = (t) => 30 + (1 - (hi > lo ? (t - lo) / (hi - lo) : 0.5)) * 26;
+  const line = hs.map((h, i) => `${(i + 0.5) * 100},${yOf(h.t).toFixed(1)}`).join(' ');
+  const hours = `<div class="wx-hours">
+      <svg viewBox="0 0 ${hs.length * 100} 64" preserveAspectRatio="none" aria-hidden="true"><polygon points="50,64 ${line} ${hs.length * 100 - 50},64"/><polyline points="${line}"/></svg>
+      ${hs.map((h, i) => `<div class="wx-h" style="--y:${yOf(h.t).toFixed(1)}px"><b>${deg(h.t)}</b><i></i><span class="wx-sky">${icon(sky(h.code, h.day)[0], 17)}</span><span>${i ? pad(h.h) + ':00' : 'сейчас'}</span><small>${h.pp >= 20 ? icon('drop', 10) + h.pp + '%' : ''}</small></div>`).join('')}
+    </div>`;
+  // Неделя: полоска показывает, где диапазон дня лежит внутри диапазона всей недели.
+  const ds = w.days.slice(0, 7), wlo = Math.min(...ds.map((d) => d.min)), whi = Math.max(...ds.map((d) => d.max)), span = whi - wlo || 1;
+  const days = ds.map((d, i) => `<div class="wx-d ${i ? '' : 'now'}"><span>${new Date(d.d).toLocaleDateString('ru-RU', { weekday: 'short' })}</span>${icon(sky(d.code)[0], 16)}<em>${deg(d.min)}</em><u><i style="left:${((d.min - wlo) / span * 100).toFixed(1)}%;right:${((whi - d.max) / span * 100).toFixed(1)}%"></i></u><b>${deg(d.max)}</b></div>`).join('');
+  const uv = w.uv == null ? '—' : Math.round(w.uv) + (w.uv < 3 ? ' · низкий' : w.uv < 6 ? ' · средний' : w.uv < 8 ? ' · высокий' : ' · опасный');
+  const fact = (icn, label, value) => `<div class="wx-f"><span>${icon(icn, 13)}${label}</span><b>${value}</b></div>`;
+  const soon = w.rainIn != null ? `<span class="wx-soon wet">${icon(w.t <= 0 ? 'snow' : 'rain', 14)}${w.t <= 0 ? 'снег' : 'дождь'} через ~${w.rainIn} мин</span>` : `<span class="wx-soon">${icon('check', 14)}в ближайший час без осадков</span>`;
   return `
-    <div class="row">
-      <div class="art">${icon(ic, 30)}</div>
-      <div class="grow"><div class="title">${esc(S.city.name)} · ${word}</div>
-        <div class="sub">${icon('temp', 14)}ощущается ${deg(w.feels)}<span class="dot"></span>${icon('wind', 14)}${Math.round(w.wind)} м/с</div></div>
-      <div class="digits small">${deg(w.t)}</div>
+    <div class="wx-hero">
+      <div class="wx-now">${icon(ic, 40)}<b>${deg(w.t)}</b></div>
+      <div class="grow"><div class="title">${word.charAt(0).toUpperCase() + word.slice(1)}</div>
+        <div class="sub">${icon('temp', 14)}ощущается ${deg(w.feels)}<span class="dot"></span>${icon('up', 13)}${deg(today.max)}<span class="wx-low">${icon('down', 13)}${deg(today.min)}</span></div>
+        ${soon}</div>
+      <button class="cap small" data-a="page" data-v="city" aria-label="Сменить город">${icon('pin', 14)}${esc(S.city.name)}</button>
     </div>
-    <div class="hours">${hours}</div>
-    <div class="days">${days}</div>
-    <div class="facts">
-      <div>${icon('drop', 15)}<span>Влажность</span><b>${w.hum != null ? Math.round(w.hum) + '%' : '—'}</b></div>
-      <div>${icon('gauge', 15)}<span>Давление</span><b>${w.press != null ? Math.round(w.press * 0.75006) + ' мм' : '—'}</b></div>
-      <div>${icon('sun', 15)}<span>УФ-индекс</span><b>${w.uv != null ? Math.round(w.uv) : '—'}</b></div>
-      <div>${icon('rain', 15)}<span>Осадки</span><b>${w.rain != null ? w.rain.toFixed(1).replace('.', ',') + ' мм' : '—'}</b></div>
-      <div>${icon('sunrise', 15)}<span>Восход</span><b>${w.rise ? clock(new Date(w.rise)) : '—'}</b></div>
-      <div>${icon('sunset', 15)}<span>Закат</span><b>${w.set ? clock(new Date(w.set)) : '—'}</b></div>
-    </div>
-    <div class="buttons"><button class="cap small" data-a="page" data-v="city">${icon('pin', 14)}Сменить город</button><span class="grow"></span><span class="hint">${icon('drop', 13)}% — вероятность осадков</span></div>`;
+    <div class="wx-grid">
+      <div>
+        ${hours}
+        <div class="wx-facts">
+          ${fact('wind', 'Ветер', Math.round(w.wind) + ' м/с')}
+          ${fact('drop', 'Влажность', w.hum != null ? Math.round(w.hum) + '%' : '—')}
+          ${fact('gauge', 'Давление', w.press != null ? Math.round(w.press * 0.75006) + ' мм' : '—')}
+          ${fact('sun', 'УФ-индекс', uv)}
+          ${fact('rain', 'Осадки', w.rain != null ? w.rain.toFixed(1).replace('.', ',') + ' мм' : '—')}
+          ${fact('sunrise', 'Солнце', w.rise && w.set ? clock(new Date(w.rise)) + '–' + clock(new Date(w.set)) : '—')}
+        </div>
+      </div>
+      <div class="wx-week"><div class="wx-cap">${icon('calendar', 13)}Неделя<span class="grow"></span>мин · макс</div>${days}</div>
+    </div>`;
 }
 
 function pageCity() {
@@ -833,14 +920,14 @@ function cardHTML(list, cur, page) {
   const body = page === 'act' ? pageAct(cur) : page === 'new' ? pageNew() : page === 'weather' ? pageWeather()
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
-    : page === 'text' ? pageText() : page === 'control' ? pageControl() : pageHome();
+    : page === 'screen' ? pageScreen() : page === 'text' ? pageText() : page === 'control' ? pageControl() : pageHome();
   // Вкладки сверху: большие, с подписями — всё главное в одно нажатие.
   const at = page === 'city' ? 'weather' : page === 'add' ? 'home' : page;
   const nav = NAV.map(([v, ic, label]) => `<button class="nt ${at === v ? 'on' : ''}" data-a="page" data-v="${v === 'weather' && !S.city && T ? 'city' : v}">${icon(ic, 19)}<span>${label}</span></button>`).join('');
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
   const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="Новый таймер">${icon('timer')}<sup>+</sup></button>`;
   const player = page === 'act' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
-  return `<div class="nav">${nav}</div><div class="body">${body}</div><div class="foot">${tabs}${plus}<span class="grow"></span>${player}<button class="cap small" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
+  return `<div class="nav">${nav}</div><div class="body">${body}</div><div class="foot">${tabs}${plus}<span class="grow"></span>${player}<button class="cap small" data-a="collapse">${icon('up', 14)}Свернуть</button><button class="tab" data-a="hide" aria-label="Спрятать островок совсем" title="Спрятать совсем — вернуть: колесо вниз у края экрана или Ctrl+Shift+Пробел">${icon('eyeoff')}</button></div>`;
 }
 
 // Меняющиеся цифры и полоски — без пересборки разметки, чтобы не терять нажатия.
@@ -1000,6 +1087,14 @@ function togglePin(item) {
 const actions = {
   open: () => setMode('open'),
   hide: () => setMode('hidden'),
+  collapse: () => setMode('compact'),
+  snip: (v) => { setMode('compact'); invoke('snip_start', { mode: v }); if (!T) { S.snip = v === 'color' ? { kind: v, ok: true, text: '#F0A07C' } : v === 'text' || v === 'qr' ? { kind: v, ok: true, text: v === 'qr' ? 'https://github.com/LGF5411/Saar' : 'Пример распознанного текста.\nВторая строка с экрана.' } : { kind: v, ok: true, path: 'C:\\Users\\Andrii\\Pictures\\Saar\\Saar 2026-12-18 21-50-05.png', w: 1920, h: 1080 }; S.page = 'screen'; setMode('open'); } },
+  'snip-open': () => { if (S.snip && S.snip.path) invoke('launch_app', { path: S.snip.path }); },
+  'snip-folder': () => { if (S.snip && S.snip.path) invoke('launch_app', { path: S.snip.path.replace(/[\\/][^\\/]*$/, '') }); },
+  'snip-link': () => { if (S.snip && isLink(S.snip.text)) invoke('launch_app', { path: S.snip.text.trim() }); },
+  'snip-to-text': () => { if (S.snip) { S.text = S.snip.text; store.set('text', S.text); go('text'); } },
+  'snip-translate': () => { if (S.snip) { S.text = S.snip.text; store.set('text', S.text); go('text'); translateText(); } },
+  translate: () => translateText(),
   next: () => cycle(1),
   page: (v) => go(v === 'home' ? (topOf() ? 'home' : null) : v),
   tab: (v) => { S.current = v; S.page = null; typing(false); render(); },
@@ -1225,6 +1320,7 @@ setInterval(loadWeather, 15 * 60e3);
   invoke('ready');
   invoke('mini_state');
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
+  if (selftest && T) translate('Good morning. How are you?').then((r) => invoke('note', { text: `translate probe ok to=${r[1]} len=${r[0].length}` })).catch((e) => invoke('note', { text: 'translate probe error ' + e }));
   if (selftest && T) findLyrics('Yesterday', 'The Beatles', 0).then((l) => invoke('note', { text: `lyrics probe ok lines=${l ? l.length : 0}` })).catch((e) => invoke('note', { text: 'lyrics probe error ' + e }));
   loadWeather();
 })();

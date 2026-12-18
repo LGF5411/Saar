@@ -133,6 +133,72 @@ impl Default for Monitor {
     }
 }
 
+/* ---------- экран: снимки, QR ---------- */
+/// Картинка с экрана: пиксели RGBA, строки сверху вниз.
+pub struct Shot {
+    pub w: u32,
+    pub h: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl Shot {
+    /// Вырезать прямоугольник (обрезается по границам картинки).
+    pub fn crop(&self, x: i32, y: i32, w: i32, h: i32) -> Option<Shot> {
+        let x0 = x.clamp(0, self.w as i32) as u32;
+        let y0 = y.clamp(0, self.h as i32) as u32;
+        let x1 = (x + w).clamp(0, self.w as i32) as u32;
+        let y1 = (y + h).clamp(0, self.h as i32) as u32;
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        let (cw, ch) = (x1 - x0, y1 - y0);
+        let mut rgba = Vec::with_capacity((cw * ch * 4) as usize);
+        for row in y0..y1 {
+            let from = ((row * self.w + x0) * 4) as usize;
+            rgba.extend_from_slice(&self.rgba[from..from + (cw * 4) as usize]);
+        }
+        Some(Shot { w: cw, h: ch, rgba })
+    }
+
+    /// Увеличить вдвое (ближайший сосед) — мелкий текст так распознаётся увереннее.
+    pub fn doubled(&self) -> Shot {
+        let (w, h) = (self.w as usize, self.h as usize);
+        let mut rgba = vec![0u8; w * h * 16];
+        for y in 0..h * 2 {
+            for x in 0..w * 2 {
+                let from = ((y / 2) * w + x / 2) * 4;
+                let to = (y * w * 2 + x) * 4;
+                rgba[to..to + 4].copy_from_slice(&self.rgba[from..from + 4]);
+            }
+        }
+        Shot { w: self.w * 2, h: self.h * 2, rgba }
+    }
+
+    pub fn png(&self) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut out, self.w, self.h);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_compression(png::Compression::Fast);
+            let mut writer = encoder.write_header().ok()?;
+            writer.write_image_data(&self.rgba).ok()?;
+        }
+        Some(out)
+    }
+
+    /// Прочитать QR-код с картинки.
+    pub fn qr(&self) -> Option<String> {
+        let w = self.w as usize;
+        let rgba = &self.rgba;
+        let mut image = rqrr::PreparedImage::prepare_from_greyscale(w, self.h as usize, |x, y| {
+            let i = (y * w + x) * 4;
+            ((rgba[i] as u32 * 299 + rgba[i + 1] as u32 * 587 + rgba[i + 2] as u32 * 114) / 1000) as u8
+        });
+        image.detect_grids().into_iter().find_map(|grid| grid.decode().ok().map(|(_, text)| text))
+    }
+}
+
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
@@ -163,6 +229,10 @@ mod stub {
     pub fn round_corners(_hwnd: isize, _width: i32, _height: i32, _radius: i32) {}
     pub fn set_volume(_percent: u8) -> bool { false }
     pub fn power_action(_action: &str) {}
+    pub fn screen_grab() -> Option<Shot> { None }
+    pub fn pixel_at(_x: i32, _y: i32) -> Option<[u8; 3]> { None }
+    pub fn set_clipboard_image(_shot: &Shot) -> bool { false }
+    pub fn ocr(_shot: &Shot) -> Option<String> { None }
     pub struct Meter;
     impl Meter {
         pub fn open() -> Option<Self> { None }

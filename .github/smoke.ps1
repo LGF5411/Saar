@@ -147,6 +147,26 @@ Tap "power:lock" 2
 Tap "open" 3
 Tap "page:home" 2
 Tap "page:add" 4; Shot "31-add-names"
+# --- Часть 7: экран — снимок всего экрана, выделение области, текст с экрана ---
+"--- screen ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+function Drag($x0, $y0, $x1, $y1) {
+  [M]::SetCursorPos($x0, $y0) | Out-Null; Start-Sleep -Milliseconds 500
+  [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+  [M]::SetCursorPos([int](($x0 + $x1) / 2), [int](($y0 + $y1) / 2)) | Out-Null; Start-Sleep -Milliseconds 200
+  [M]::SetCursorPos($x1, $y1) | Out-Null; Start-Sleep -Milliseconds 300
+  [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
+Tap "page:screen" 3; Shot "34-screen"
+Tap "snip:full" 7
+Tap "open" 3; Shot "35-screen-full-result"
+Tap "snip:area" 5; Shot "36-snip-overlay"
+Drag 150 250 560 430; Start-Sleep 5
+Tap "open" 3; Shot "37-screen-area-result"
+Tap "snip:text" 5
+Drag 0 20 500 140; Start-Sleep 7; Shot "38-screen-text-result"
+Tap "open" 2
+Tap "page:weather" 3; Shot "39-weather-new"
+"pictures: $((Get-ChildItem "$env:USERPROFILE\Pictures\Saar" -ErrorAction SilentlyContinue | Measure-Object).Count) files" | Out-File -Append shots\info.txt
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue

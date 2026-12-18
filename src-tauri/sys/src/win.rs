@@ -1,4 +1,4 @@
-use super::{App, Audio, Media, Power};
+use super::{App, Audio, Media, Power, Shot};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::{w, HSTRING, PCWSTR, PWSTR};
 use windows::Media::Control::{
@@ -6,7 +6,9 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager as Manager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
-use windows::Storage::Streams::DataReader;
+use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
+use windows::Media::Ocr::OcrEngine;
+use windows::Storage::Streams::{DataReader, DataWriter};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{BOOL, CloseHandle, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT};
 use windows::Win32::System::DataExchange::{
@@ -15,8 +17,9 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
-    DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER,
-    BI_RGB, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, GetPixel,
+    MonitorFromWindow, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, ROP_CODE, SRCCOPY,
 };
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
@@ -34,10 +37,10 @@ use windows::Win32::UI::Shell::{
     QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetIconInfo, GetWindow,
+    DestroyIcon, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetIconInfo, GetSystemMetrics, GetWindow,
     GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     PrivateExtractIconsW, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HICON, ICONINFO,
-    SW_RESTORE, SW_SHOWNORMAL, WS_CAPTION, WS_EX_TOOLWINDOW,
+    SM_CXSCREEN, SM_CYSCREEN, SW_RESTORE, SW_SHOWNORMAL, WS_CAPTION, WS_EX_TOOLWINDOW,
 };
 
 /// Вызвать один раз в каждом потоке, который обращается к системе.
@@ -614,4 +617,133 @@ pub fn power_action(action: &str) {
             _ => {}
         }
     }
+}
+
+/* ---------- экран: снимок, цвет точки, картинка в буфер, текст с картинки ---------- */
+/// Снимок основного монитора (на нём живёт островок).
+pub fn screen_grab() -> Option<Shot> {
+    unsafe {
+        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(mem, bitmap);
+        let copied = BitBlt(mem, 0, 0, w, h, screen, 0, 0, ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0)).is_ok();
+        SelectObject(mem, old);
+        let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // сверху вниз
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let lines = if copied { GetDIBits(screen, bitmap, 0, h as u32, Some(rgba.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS) } else { 0 };
+        let _ = DeleteObject(bitmap);
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        if lines == 0 {
+            return None;
+        }
+        for p in rgba.chunks_exact_mut(4) {
+            p.swap(0, 2); // BGRA → RGBA
+            p[3] = 255;
+        }
+        Some(Shot { w: w as u32, h: h as u32, rgba })
+    }
+}
+
+/// Цвет точки экрана (координаты в пикселях экрана).
+pub fn pixel_at(x: i32, y: i32) -> Option<[u8; 3]> {
+    unsafe {
+        let screen = GetDC(None);
+        let color = GetPixel(screen, x, y).0;
+        ReleaseDC(None, screen);
+        if color == 0xFFFF_FFFF {
+            return None;
+        }
+        Some([(color & 0xFF) as u8, ((color >> 8) & 0xFF) as u8, ((color >> 16) & 0xFF) as u8])
+    }
+}
+
+const CF_DIB: u32 = 8;
+
+/// Положить картинку в буфер обмена — её можно сразу вставить в чат или редактор.
+pub fn set_clipboard_image(shot: &Shot) -> bool {
+    let header = BITMAPINFOHEADER {
+        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: shot.w as i32,
+        biHeight: shot.h as i32, // снизу вверх, как ждёт буфер
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB.0,
+        biSizeImage: (shot.w * shot.h * 4) as u32,
+        ..Default::default()
+    };
+    let head = std::mem::size_of::<BITMAPINFOHEADER>();
+    let mut data = vec![0u8; head + shot.rgba.len()];
+    unsafe {
+        std::ptr::copy_nonoverlapping(&header as *const BITMAPINFOHEADER as *const u8, data.as_mut_ptr(), head);
+    }
+    let row = (shot.w * 4) as usize;
+    for y in 0..shot.h as usize {
+        let from = &shot.rgba[y * row..(y + 1) * row];
+        let to = head + (shot.h as usize - 1 - y) * row;
+        for (i, p) in from.chunks_exact(4).enumerate() {
+            data[to + i * 4] = p[2];
+            data[to + i * 4 + 1] = p[1];
+            data[to + i * 4 + 2] = p[0];
+            data[to + i * 4 + 3] = 255;
+        }
+    }
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return false;
+        }
+        let mut ok = false;
+        if EmptyClipboard().is_ok() {
+            if let Ok(global) = GlobalAlloc(GMEM_MOVEABLE, data.len()) {
+                let ptr = GlobalLock(global) as *mut u8;
+                if !ptr.is_null() {
+                    std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
+                    let _ = GlobalUnlock(global);
+                    ok = SetClipboardData(CF_DIB, HANDLE(global.0)).is_ok();
+                }
+            }
+        }
+        let _ = CloseClipboard();
+        ok
+    }
+}
+
+/// Распознать текст на картинке встроенным в Windows распознавателем (языки — из настроек системы).
+pub fn ocr(shot: &Shot) -> Option<String> {
+    let mut bgra = shot.rgba.clone();
+    for p in bgra.chunks_exact_mut(4) {
+        p.swap(0, 2);
+    }
+    let writer = DataWriter::new().ok()?;
+    writer.WriteBytes(&bgra).ok()?;
+    let buffer = writer.DetachBuffer().ok()?;
+    let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&buffer, BitmapPixelFormat::Bgra8, shot.w as i32, shot.h as i32).ok()?;
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
+    let result = engine.RecognizeAsync(&bitmap).ok()?.get().ok()?;
+    let lines = result.Lines().ok()?;
+    let mut out = Vec::new();
+    for i in 0..lines.Size().ok()? {
+        if let Ok(line) = lines.GetAt(i) {
+            if let Ok(text) = line.Text() {
+                out.push(text.to_string());
+            }
+        }
+    }
+    Some(out.join("\n"))
 }

@@ -384,3 +384,54 @@ html.demo body { background: linear-gradient(160deg, #6d8fb3, #c9a5b8 60%, #e8c9
 .lyr .l-now.in { animation: surface 0.5s var(--spring) both; }
 .lyr.wait { min-height: 0; margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) { .lyr .l-now.in { animation: none; } }
+
+/* ---------- вкладок девять: подписи чуть плотнее ---------- */
+.nt { padding: 0 6px; }
+
+/* ---------- страница «Экран» ---------- */
+.tiles.five { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.hint.pad { margin-top: 12px; line-height: 1.4; align-items: flex-start; }
+.res { margin-top: 12px; padding: 12px 14px; border-radius: 20px; background: var(--fill); }
+.res-head { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--system); }
+.res-head b { color: var(--text); font-weight: 600; }
+.res-head span { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.res-head.bad { color: var(--alarm); align-items: flex-start; }
+.res-head.bad b { font-weight: 400; line-height: 1.4; }
+.res-sub { margin-top: 7px; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+.res-text { margin-top: 9px; max-height: 118px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.45; color: var(--text); user-select: text; -webkit-user-select: text; }
+.res .buttons { margin-top: 10px; }
+.swatch { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.3); }
+
+/* ---------- погода: всё с одного взгляда ---------- */
+.wx-hero { display: flex; align-items: center; gap: 16px; }
+.wx-now { display: flex; align-items: center; gap: 12px; color: var(--system); }
+.wx-now b { font-size: 52px; line-height: 1; font-weight: 300; letter-spacing: -1.5px; color: var(--text); font-variant-numeric: tabular-nums; }
+.wx-hero .sub { display: flex; align-items: center; gap: 5px; margin-top: 3px; }
+.wx-low { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
+.wx-soon { margin-top: 7px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.wx-soon.wet { color: var(--system); }
+.wx-grid { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr) 196px; gap: 18px; }
+.wx-hours { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 0 0 2px; }
+.wx-hours > svg { position: absolute; left: 0; top: 0; width: 100%; height: 64px; overflow: visible; }
+.wx-hours polyline { fill: none; stroke: var(--system); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.wx-hours polygon { fill: var(--system); opacity: 0.1; }
+.wx-h { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 70px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wx-h b { position: absolute; top: calc(var(--y) - 22px); font-size: 12.5px; font-weight: 600; color: var(--text); }
+.wx-h > i { position: absolute; top: calc(var(--y) - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: var(--system); box-shadow: 0 0 0 2.5px var(--bg); }
+.wx-sky { color: var(--system); }
+.wx-h small { height: 12px; display: flex; align-items: center; gap: 2px; font-size: 10.5px; color: var(--system); }
+.wx-facts { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.wx-f { padding: 9px 9px; border-radius: 15px; background: var(--fill); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.wx-f span { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.wx-f span svg { color: var(--system); flex: none; }
+.wx-f b { font-size: 12.5px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-week { padding: 10px 12px 6px; border-radius: 20px; background: var(--fill); }
+.wx-cap { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+.wx-d { display: grid; grid-template-columns: 24px 20px 30px 1fr 30px; align-items: center; gap: 4px; height: 29px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wx-d span { color: var(--muted); text-transform: capitalize; }
+.wx-d.now span { color: var(--text); font-weight: 600; }
+.wx-d svg { color: var(--system); }
+.wx-d em { font-style: normal; text-align: right; }
+.wx-d b { font-weight: 600; color: var(--text); text-align: right; }
+.wx-d u { position: relative; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); text-decoration: none; }
+.wx-d u i { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--system); min-width: 5px; }

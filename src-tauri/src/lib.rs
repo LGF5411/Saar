@@ -40,6 +40,8 @@ struct Shared {
     mini_full: AtomicBool,
     /// Островок сейчас «танцует» под музыку — нужно слать уровень звука.
     dancing: AtomicBool,
+    /// Режим окна выделения области: area · text · qr · color.
+    snip: Mutex<String>,
 }
 
 #[tauri::command]
@@ -265,6 +267,170 @@ fn mini_toggle(app: AppHandle, id: String, url: String, title: String) {
 #[tauri::command]
 fn mini_full(app: AppHandle) {
     std::thread::spawn(move || mini_full_now(&app));
+}
+
+/* ---------- экран: снимок, текст с экрана, QR-код, пипетка ---------- */
+/// Что получилось: картинка (путь к файлу), текст, содержимое QR-кода или цвет.
+#[derive(Clone, serde::Serialize)]
+struct SnipResult {
+    kind: String,
+    ok: bool,
+    text: String,
+    path: String,
+    w: u32,
+    h: u32,
+}
+
+/// Прозрачное окно поверх основного монитора: в нём выделяют область или выбирают точку.
+fn snip_window(app: &AppHandle) -> Option<WebviewWindow> {
+    if let Some(window) = app.get_webview_window("snip") {
+        return Some(window);
+    }
+    WebviewWindowBuilder::new(app, "snip", WebviewUrl::App("snip.html".into()))
+        .title("Saar")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .visible(false)
+        .additional_browser_args(BROWSER_ARGS)
+        .build()
+        .map_err(|error| selftest(format!("snip build error: {error}")))
+        .ok()
+}
+
+/// Режимы: full — весь экран сразу; area, text, qr — сначала выделить область; color — выбрать точку.
+#[tauri::command]
+fn snip_start(app: AppHandle, mode: String) {
+    *app.state::<Shared>().snip.lock().unwrap() = mode.clone();
+    std::thread::spawn(move || {
+        selftest(format!("snip start mode={mode}"));
+        if mode == "full" {
+            snip_finish(&app, "full", [0.0; 4]);
+            return;
+        }
+        let Some(window) = snip_window(&app) else { return };
+        if let Ok(Some(monitor)) = window.primary_monitor() {
+            let _ = window.set_position(*monitor.position());
+            let _ = window.set_size(*monitor.size());
+        }
+        let _ = window.emit("snip-mode", &mode);
+        let _ = window.show();
+        let _ = window.set_focus();
+    });
+}
+
+#[tauri::command]
+fn snip_mode(state: State<Shared>) -> String {
+    state.snip.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn snip_cancel(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("snip") {
+        let _ = window.hide();
+    }
+    selftest("snip cancel");
+}
+
+/// Цвет точки экрана для пипетки: «#rrggbb».
+#[tauri::command]
+fn pixel_at(x: i32, y: i32) -> Option<String> {
+    saar_sys::pixel_at(x, y).map(|c| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]))
+}
+
+/// Область выбрана (координаты в пикселях экрана от угла основного монитора).
+#[tauri::command]
+fn snip_done(app: AppHandle, mode: String, x: f64, y: f64, w: f64, h: f64) {
+    std::thread::spawn(move || snip_finish(&app, &mode, [x, y, w, h]));
+}
+
+/// Дата и время для имени файла (UTC): 2026-12-18 21-40-05.
+fn stamp() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
+    let z = days + 719_468;
+    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + if month <= 2 { 1 } else { 0 };
+    format!("{year:04}-{month:02}-{day:02} {:02}-{:02}-{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
+    saar_sys::init_thread();
+    if let Some(window) = app.get_webview_window("snip") {
+        let _ = window.hide();
+    }
+    let mut out = SnipResult { kind: mode.to_string(), ok: false, text: String::new(), path: String::new(), w: 0, h: 0 };
+    if mode == "color" {
+        std::thread::sleep(Duration::from_millis(140));
+        if let Some(c) = saar_sys::pixel_at(r[0] as i32, r[1] as i32) {
+            out.text = format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
+            out.ok = true;
+            saar_sys::set_clipboard_text(&out.text);
+        }
+    } else {
+        // Сам островок в кадр не попадает: на мгновение прячется.
+        let main = app.get_webview_window("main");
+        if let Some(main) = &main {
+            let _ = main.hide();
+        }
+        std::thread::sleep(Duration::from_millis(220));
+        let shot = saar_sys::screen_grab();
+        if let Some(main) = &main {
+            if !saar_sys::fullscreen() {
+                let _ = main.show();
+                let _ = main.set_always_on_top(true);
+            }
+        }
+        let part = shot.and_then(|s| if mode == "full" { Some(s) } else { s.crop(r[0] as i32, r[1] as i32, r[2] as i32, r[3] as i32) });
+        if let Some(part) = part {
+            out.w = part.w;
+            out.h = part.h;
+            match mode {
+                "text" => {
+                    let source = if part.w < 1400 && part.h < 900 { part.doubled() } else { part };
+                    if let Some(text) = saar_sys::ocr(&source) {
+                        out.ok = !text.trim().is_empty();
+                        out.text = text;
+                        if out.ok {
+                            saar_sys::set_clipboard_text(&out.text);
+                        }
+                    }
+                }
+                "qr" => {
+                    if let Some(text) = part.qr().or_else(|| part.doubled().qr()) {
+                        out.ok = true;
+                        out.text = text;
+                        saar_sys::set_clipboard_text(&out.text);
+                    }
+                }
+                _ => {
+                    if let (Some(png), Ok(dir)) = (part.png(), app.path().picture_dir()) {
+                        let dir = dir.join("Saar");
+                        let _ = std::fs::create_dir_all(&dir);
+                        let file = dir.join(format!("Saar {}.png", stamp()));
+                        if std::fs::write(&file, png).is_ok() {
+                            out.path = file.to_string_lossy().to_string();
+                            out.ok = true;
+                        }
+                    }
+                    saar_sys::set_clipboard_image(&part);
+                    if std::env::var("SAAR_SELFTEST").is_ok() {
+                        selftest(format!("ocr probe chars={:?} qr={:?}", saar_sys::ocr(&part).map(|t| t.chars().count()), part.qr().is_some()));
+                    }
+                }
+            }
+        }
+    }
+    selftest(format!("snip done mode={mode} ok={} size={}x{} path={} text_len={}", out.ok, out.w, out.h, out.path, out.text.chars().count()));
+    let _ = app.emit("snip", out);
 }
 
 #[tauri::command]
@@ -604,7 +770,8 @@ pub fn run() {
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
-            running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance
+            running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
+            snip_start, snip_mode, snip_cancel, snip_done, pixel_at
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
