@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Saar</title>
+<style>
+/* Оболочка мини-окна: чёрная скруглённая рамка в стиле островка. Сам сайт — отдельное окно внутри неё. */
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { font: 13px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #f5f5f7; user-select: none; -webkit-user-select: none; cursor: default; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; }
+#frame { position: absolute; left: 0; right: 0; top: 30px; bottom: 0; background: #000; border-radius: 24px; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12); animation: rise 0.5s cubic-bezier(0.2, 1.2, 0.3, 1) both; transform-origin: 50% 0; }
+@keyframes rise { from { opacity: 0; transform: translateY(-14px) scale(0.96); } to { opacity: 1; transform: none; } }
+#head { height: 46px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 18px; }
+#title { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#title span { color: #a1a1a8; font-weight: 400; }
+.b { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #a1a1a8; transition: background 0.15s ease, color 0.15s ease, scale 0.2s ease; }
+.b:hover { background: rgba(255, 255, 255, 0.16); color: #f5f5f7; }
+.b:active { scale: 0.9; }
+.b svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Жучок Claude сидит на верхней кромке окна и наблюдает */
+#bug { position: absolute; top: 3px; left: 40px; width: 50px; height: 30px; opacity: 0; transition: opacity 0.2s ease; }
+#bug.on { opacity: 1; animation: climb 0.7s cubic-bezier(0.2, 1.4, 0.3, 1) both 0.25s; }
+@keyframes climb { from { transform: translateY(26px); } to { transform: none; } }
+#bug .ant { transform-origin: 50% 100%; animation: sway 2.6s ease-in-out infinite; }
+#bug .ant.r { animation-delay: -1.3s; }
+@keyframes sway { 0%, 100% { rotate: -7deg; } 50% { rotate: 7deg; } }
+#bug .eye { animation: blink 4.2s infinite; transform-origin: 50% 62%; }
+@keyframes blink { 0%, 93%, 100% { scale: 1 1; } 96% { scale: 1 0.1; } }
+#bug .pupil { transition: translate 0.25s ease-out; }
+@media (prefers-reduced-motion: reduce) { #frame, #bug.on, #bug .ant, #bug .eye { animation: none; } }
+</style>
+</head>
+<body>
+<svg id="bug" viewBox="0 0 50 30" aria-hidden="true">
+  <g class="ant"><path d="M19 12 14.5 3.5" stroke="#f0a07c" stroke-width="2" stroke-linecap="round" fill="none"/><circle cx="14.2" cy="3.2" r="2.2" fill="#f0a07c"/></g>
+  <g class="ant r"><path d="M31 12 35.5 3.5" stroke="#f0a07c" stroke-width="2" stroke-linecap="round" fill="none"/><circle cx="35.8" cy="3.2" r="2.2" fill="#f0a07c"/></g>
+  <path d="M8 30a17 17 0 0 1 34 0z" fill="#f0a07c"/>
+  <path d="M25 13.200V30" stroke="#d98a66" stroke-width="1.2"/>
+  <g class="eye"><circle cx="18.5" cy="21.5" r="4.3" fill="#fff"/><circle class="pupil" cx="18.5" cy="22.8" r="2.1" fill="#17120f"/></g>
+  <g class="eye"><circle cx="31.5" cy="21.5" r="4.3" fill="#fff"/><circle class="pupil" cx="31.5" cy="22.8" r="2.1" fill="#17120f"/></g>
+  <path d="M5.5 30h5M39.5 30h5" stroke="#f0a07c" stroke-width="2.4" stroke-linecap="round"/>
+</svg>
+<div id="frame">
+  <div id="head">
+    <div id="title"></div>
+    <button class="b" data-a="back" aria-label="Назад" title="Назад"><svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+    <button class="b" data-a="reload" aria-label="Обновить страницу" title="Обновить"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4.500V8h-3.5"/></svg></button>
+    <button class="b" data-a="full" id="full" aria-label="На весь экран" title="На весь экран"><svg viewBox="0 0 24 24"><path d="M14 5h5v5M10 19H5v-5M19 5l-6 6M5 19l6-6"/></svg></button>
+    <button class="b" data-a="close" aria-label="Закрыть окно" title="Закрыть"><svg viewBox="0 0 24 24"><path d="M6.5 6.500l11 11M17.5 6.500l-11 11"/></svg></button>
+  </div>
+</div>
+<script>
+const T = window.__TAURI__;
+const invoke = T ? T.core.invoke : async () => null;
+const title = document.getElementById('title'), bug = document.getElementById('bug'), full = document.getElementById('full');
+function show(state) {
+  if (!state || !state.id) { bug.classList.remove('on'); return; }
+  title.innerHTML = '';
+  title.append(state.title || '');
+  const mode = document.createElement('span'); mode.textContent = state.full ? ' · весь экран' : ' · мини-окно'; title.append(mode);
+  bug.classList.toggle('on', state.id === 'claude');
+  full.title = state.full ? 'Вернуть мини-окно' : 'На весь экран'; full.setAttribute('aria-label', full.title);
+  full.firstElementChild.innerHTML = state.full ? '<path d="M19 10h-5V5M5 14h5v5M14 10l6-6M10 14l-6 6"/>' : '<path d="M14 5h5v5M10 19H5v-5M19 5l-6 6M5 19l6-6"/>';
+}
+if (T) T.event.listen('mini', (e) => show(e.payload));
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-a]'); if (!el) return;
+  const a = el.dataset.a;
+  if (a === 'close') invoke('mini_close');
+  else if (a === 'full') invoke('mini_full');
+  else invoke('mini_nav', { action: a });
+});
+// Зрачки следят за курсором.
+document.addEventListener('mousemove', (e) => {
+  const dx = Math.max(-1.6, Math.min(1.6, (e.clientX - 65) / 90)), dy = Math.max(-1.2, Math.min(1.2, (e.clientY - 24) / 160));
+  bug.querySelectorAll('.pupil').forEach((p) => { p.style.translate = `${dx}px ${dy}px`; });
+});
+invoke('mini_state');
+if (!T) show({ id: 'claude', title: 'Claude', full: false });
+</script>
+</body>
+</html>

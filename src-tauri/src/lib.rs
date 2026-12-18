@@ -19,8 +19,13 @@ const HOTKEY_CLAUDE: &str = "ctrl+alt+space";
 /// не могут делить одну папку данных.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 /// Мини-окно Claude: размер в логических пикселях и отступ от верха экрана (ниже капсулы).
-const MINI_SIZE: (f64, f64) = (420.0, 640.0);
-const MINI_TOP: f64 = 56.0;
+const MINI_SIZE: (f64, f64) = (440.0, 680.0);
+/// Верх рамки мини-окна от верха экрана: ниже островка и с местом для жучка над рамкой.
+const MINI_TOP: f64 = 78.0;
+/// Оболочка: высота зоны жучка над рамкой, высота шапки, толщина рамки.
+const SHELL_BUG: f64 = 30.0;
+const SHELL_HEAD: f64 = 46.0;
+const SHELL_PAD: f64 = 8.0;
 const CLAUDE_URL: &str = "https://claude.ai/new";
 
 #[derive(Default)]
@@ -91,7 +96,10 @@ fn focus_app(app: String) {
 
 /* ---------- мини-окна: Claude и веб-приложения из дока ---------- */
 // В окне открыт настоящий сайт (claude.ai и т. п.): вход и подписка — пользователя, программа ничего не хранит и не видит.
-// У каждого сервиса своё окно (страница не теряется), но показано одновременно только одно.
+// Мини-окно состоит из двух окон:
+//   «shell» — наша оболочка (src/shell.html): чёрная скруглённая рамка, шапка с кнопками и жучок сверху;
+//   «mini-<id>» — сам сайт, окно-владелец у него shell, поэтому сайт всегда лежит поверх рамки, внутри неё.
+// У каждого сервиса своё окно сайта (страница не теряется), но показано одновременно только одно.
 
 fn mini_label(id: &str) -> String {
     let clean: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(40).collect();
@@ -112,34 +120,68 @@ fn mini_emit(app: &AppHandle) {
     );
 }
 
-/// Маленькое окно под островком, по центру главного экрана.
-fn mini_small(window: &WebviewWindow) {
-    let _ = window.unmaximize();
-    let _ = window.set_decorations(false);
-    let _ = window.set_skip_taskbar(true);
-    let _ = window.set_always_on_top(true);
-    if let Ok(Some(monitor)) = window.primary_monitor() {
-        let scale = monitor.scale_factor();
-        let screen_h = monitor.size().height as f64 / scale;
-        let (w, h) = (MINI_SIZE.0, MINI_SIZE.1.min(screen_h - MINI_TOP - 60.0).max(320.0));
+/// Оболочка мини-окна: создаётся один раз и переиспользуется.
+fn mini_shell(app: &AppHandle) -> Option<WebviewWindow> {
+    if let Some(shell) = app.get_webview_window("shell") {
+        return Some(shell);
+    }
+    WebviewWindowBuilder::new(app, "shell", WebviewUrl::App("shell.html".into()))
+        .title("Saar")
+        .inner_size(MINI_SIZE.0, MINI_SIZE.1)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .visible(false)
+        .additional_browser_args(BROWSER_ARGS)
+        .build()
+        .map_err(|error| selftest(format!("shell build error: {error}")))
+        .ok()
+}
+
+/// Расставить оболочку и окно сайта: маленькими под островком или на весь экран.
+fn mini_layout(app: &AppHandle, site: &WebviewWindow) {
+    let Some(shell) = mini_shell(app) else { return };
+    let Ok(Some(monitor)) = shell.primary_monitor() else { return };
+    let full = app.state::<Shared>().mini_full.load(Ordering::Relaxed);
+    let scale = monitor.scale_factor();
+    let work = monitor.work_area();
+    let (wx, wy) = (work.position.x as f64, work.position.y as f64);
+    let (ww, wh) = (work.size.width as f64 / scale, work.size.height as f64 / scale);
+    // Рамка в логических пикселях относительно рабочей области экрана.
+    let (fx, fy, fw, fh) = if full {
+        (10.0, MINI_TOP, ww - 20.0, wh - MINI_TOP - 10.0)
+    } else {
+        let w = MINI_SIZE.0.min(ww - 20.0);
+        let h = MINI_SIZE.1.min(wh - MINI_TOP - 30.0).max(320.0);
+        ((ww - w) / 2.0, MINI_TOP, w, h)
+    };
+    let place = |window: &WebviewWindow, x: f64, y: f64, w: f64, h: f64| {
         let _ = window.set_size(LogicalSize::new(w, h));
-        let x = monitor.position().x as f64 + (monitor.size().width as f64 - w * scale) / 2.0;
-        let y = monitor.position().y as f64 + MINI_TOP * scale;
-        let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
+        let _ = window.set_position(PhysicalPosition::new((wx + x * scale).round() as i32, (wy + y * scale).round() as i32));
+    };
+    // Оболочка выше рамки на высоту жучка; сайт — внутри рамки под шапкой.
+    place(&shell, fx, fy - SHELL_BUG, fw, fh + SHELL_BUG);
+    let (sw, sh) = (fw - SHELL_PAD * 2.0, fh - SHELL_HEAD - SHELL_PAD);
+    place(site, fx + SHELL_PAD, fy + SHELL_HEAD, sw, sh);
+    if let Ok(hwnd) = site.hwnd() {
+        saar_sys::round_corners(hwnd.0 as isize, (sw * scale) as i32, (sh * scale) as i32, (16.0 * scale) as i32);
     }
 }
 
 fn mini_hide(app: &AppHandle) {
     let current = app.state::<Shared>().mini.lock().unwrap().take();
     if let Some((id, _)) = current {
-        if let Some(window) = app.get_webview_window(&mini_label(&id)) {
-            let _ = window.hide();
-            // В следующий раз снова открыться маленьким.
-            if app.state::<Shared>().mini_full.swap(false, Ordering::Relaxed) {
-                mini_small(&window);
-            }
+        if let Some(site) = app.get_webview_window(&mini_label(&id)) {
+            let _ = site.hide();
         }
     }
+    if let Some(shell) = app.get_webview_window("shell") {
+        let _ = shell.hide();
+    }
+    app.state::<Shared>().mini_full.store(false, Ordering::Relaxed);
     mini_emit(app);
 }
 
@@ -148,25 +190,30 @@ fn mini_toggle_now(app: &AppHandle, id: &str, url: &str, title: &str) {
     if mini_current(app).map(|c| c.0 == id).unwrap_or(false) {
         return mini_hide(app);
     }
-    if mini_current(app).is_some() {
-        mini_hide(app); // показано другое — убрать его
+    if let Some((other, _)) = mini_current(app) {
+        // Показано другое — убрать только его сайт, оболочка остаётся.
+        if let Some(site) = app.get_webview_window(&mini_label(&other)) {
+            let _ = site.hide();
+        }
     }
+    let Some(shell) = mini_shell(app) else { return };
     let label = mini_label(id);
-    let window = match app.get_webview_window(&label) {
-        Some(window) => Some(window),
+    let site = match app.get_webview_window(&label) {
+        Some(site) => Some(site),
         None => match url.parse() {
             Ok(parsed) if url.starts_with("https://") || url.starts_with("http://") => {
                 WebviewWindowBuilder::new(app, &label, WebviewUrl::External(parsed))
                     .title(title)
-                    .inner_size(MINI_SIZE.0, MINI_SIZE.1)
-                    .min_inner_size(360.0, 320.0)
+                    .inner_size(MINI_SIZE.0 - SHELL_PAD * 2.0, MINI_SIZE.1 - SHELL_HEAD - SHELL_PAD)
                     .decorations(false)
-                    .shadow(true)
+                    .shadow(false)
                     .always_on_top(true)
                     .skip_taskbar(true)
+                    .resizable(false)
                     .visible(false)
                     .additional_browser_args(BROWSER_ARGS)
-                    .build()
+                    .owner(&shell)
+                    .and_then(|builder| builder.build())
                     .map_err(|error| selftest(format!("mini build error: {error}")))
                     .ok()
             }
@@ -176,30 +223,32 @@ fn mini_toggle_now(app: &AppHandle, id: &str, url: &str, title: &str) {
             }
         },
     };
-    if let Some(window) = window {
-        mini_small(&window);
-        let _ = window.show();
-        let _ = window.set_focus();
-        *app.state::<Shared>().mini.lock().unwrap() = Some((id.to_string(), title.to_string()));
+    match site {
+        Some(site) => {
+            *app.state::<Shared>().mini.lock().unwrap() = Some((id.to_string(), title.to_string()));
+            mini_layout(app, &site);
+            let _ = shell.show();
+            let _ = site.show();
+            let _ = site.set_focus();
+        }
+        None => {
+            *app.state::<Shared>().mini.lock().unwrap() = None;
+            let _ = shell.hide();
+        }
     }
     mini_emit(app);
 }
 
+fn mini_site(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(&mini_label(&mini_current(app)?.0))
+}
+
 fn mini_full_now(app: &AppHandle) {
-    let Some((id, _)) = mini_current(app) else { return };
-    let Some(window) = app.get_webview_window(&mini_label(&id)) else { return };
+    let Some(site) = mini_site(app) else { return };
     let full = !app.state::<Shared>().mini_full.load(Ordering::Relaxed);
     app.state::<Shared>().mini_full.store(full, Ordering::Relaxed);
-    if full {
-        let _ = window.set_always_on_top(false);
-        let _ = window.set_skip_taskbar(false);
-        let _ = window.set_decorations(true);
-        let _ = window.maximize();
-    } else {
-        mini_small(&window);
-    }
-    let _ = window.show();
-    let _ = window.set_focus();
+    mini_layout(app, &site);
+    let _ = site.set_focus();
     mini_emit(app);
 }
 
@@ -223,9 +272,35 @@ fn mini_close(app: AppHandle) {
     std::thread::spawn(move || mini_hide(&app));
 }
 
+/// Кнопки шапки: назад по истории сайта и обновить страницу.
+#[tauri::command]
+fn mini_nav(app: AppHandle, action: String) {
+    if let Some(site) = mini_site(&app) {
+        let _ = site.eval(if action == "back" { "history.back()" } else { "location.reload()" });
+    }
+}
+
 #[tauri::command]
 fn mini_state(app: AppHandle) {
     mini_emit(&app);
+}
+
+/// Громкость с ползунка островка.
+#[tauri::command]
+fn set_volume(percent: u8) {
+    std::thread::spawn(move || {
+        saar_sys::init_thread();
+        saar_sys::set_volume(percent);
+    });
+}
+
+/// Блокировка, сон, перезагрузка, выключение — по кнопкам страницы «Управление».
+#[tauri::command]
+fn power_action(action: String) {
+    selftest(format!("power_action {action}"));
+    if std::env::var("SAAR_SELFTEST").is_err() {
+        saar_sys::power_action(&action);
+    }
 }
 
 /* ---------- док приложений ---------- */
@@ -528,12 +603,12 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_state,
+            set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
-            if window.label().starts_with("mini-") {
+            if window.label().starts_with("mini-") || window.label() == "shell" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     mini_hide(window.app_handle());

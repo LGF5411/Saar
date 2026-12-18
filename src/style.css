@@ -310,6 +310,28 @@ kbd { font: inherit; font-size: 11.5px; padding: 3px 7px; border-radius: 7px; ba
 .switch.on { background: #34c759; }
 .switch.on i { transform: translateX(18px); }
 
+.tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.field.area.short { height: 96px; }
+.ops { margin-top: 10px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ops .cap { height: 36px; padding: 0 6px; font-size: 12px; white-space: nowrap; }
+.vol { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-radius: 22px; background: var(--fill); color: var(--system); }
+.vol b { min-width: 26px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+.vol input { flex: 1; min-width: 0; height: 28px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.vol input::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: var(--fill-hover); }
+.vol input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); transition: scale 0.2s var(--spring); }
+.vol input:active::-webkit-slider-thumb { scale: 1.25; }
+.tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tile.small { min-height: 76px; padding: 10px 6px; align-items: center; justify-content: center; gap: 8px; text-align: center; font-size: 11.5px; color: var(--system); border-radius: 20px; }
+.tile.small span { color: var(--text); line-height: 1.2; }
+.tile.small.ask { background: color-mix(in srgb, var(--alarm) 26%, transparent); color: var(--alarm); }
+.facts { margin-top: 10px; padding-top: 8px; border-top: 0.5px solid rgba(255, 255, 255, 0.12); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 18px; }
+.facts div { display: flex; align-items: center; gap: 8px; height: 26px; font-size: 12.5px; color: var(--muted); }
+.facts svg { color: var(--system); }
+.facts span { flex: 1; white-space: nowrap; }
+.facts b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#buddy svg, .app.spark svg { color: var(--claude); }
+#buddy.lit svg { color: #2a1408; }
+
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 #island[data-kind="alarm"] .c-ic, #island[data-kind="alarm"] .art { animation: pulse 1.1s ease-in-out infinite; }
 

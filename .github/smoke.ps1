@@ -88,10 +88,12 @@ Shot "11-after-fullscreen"
 # --- Часть 4: мини-окно Claude — горячая клавиша, развернуть, вернуть, закрыть ---
 "--- claude ---" | Out-File -Append -Encoding utf8 shots\selftest.log
 $script:shotH = 740
+# Кнопки шапки оболочки: рамка 440 px по центру, верх рамки на 78 px, шапка 46 px.
+function ShellBtn($n, $wait = 3) { [M]::SetCursorPos($cx + 196 - 36 * $n, 101) | Out-Null; Start-Sleep -Milliseconds 700; Click; Start-Sleep $wait }
 Hotkey 0x20; Start-Sleep 14; Shot "13-claude-mini"
-Tap "mini-full" 5; Shot "14-claude-full"
-Tap "mini-full" 4
-Tap "mini-close" 3; Shot "16-claude-closed"
+ShellBtn 1 5; Shot "14-claude-full"
+[M]::SetCursorPos($b.Width - 10 - 8 - 16 - 36, 101) | Out-Null; Start-Sleep -Milliseconds 700; Click; Start-Sleep 4; Shot "15-claude-mini-again"
+ShellBtn 0 3; Shot "16-claude-closed"
 
 # --- Часть 5: главная, погода, город (ввод с клавиатуры), компьютер, док ---
 "--- home ---" | Out-File -Append -Encoding utf8 shots\selftest.log
@@ -104,7 +106,7 @@ Tap "pin-app:0" 2
 Tap "pin-web:0" 2
 Tap "page:home" 2; Shot "20-home-with-dock"
 Tap "dock:1" 12; $script:shotH = 740; Shot "21-web-mini"; $script:shotH = 560
-Tap "mini-close" 3
+ShellBtn 0 3
 Tap "open" 3
 Tap "page:weather" 3; Shot "22-weather"
 Tap "page:city" 2
@@ -134,6 +136,16 @@ Tap "#tname" 2
 Tap "open" 3
 Tap "page:home" 2
 Tap "page:settings" 3; Shot "30-settings"
+Tap "page:home" 2
+Tap "page:text" 2
+Tap "#text" 2
+[System.Windows.Forms.SendKeys]::SendWait("hello world"); Start-Sleep 1
+Tap "text-op:1" 2; Shot "32-text-upper"
+Tap "page:home" 2
+Tap "page:control" 3; Shot "33-control"
+Tap "power:lock" 2
+Tap "open" 3
+Tap "page:home" 2
 Tap "page:add" 4; Shot "31-add-names"
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt

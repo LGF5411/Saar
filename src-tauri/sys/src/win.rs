@@ -554,3 +554,64 @@ impl Meter {
         unsafe { self.0.GetPeakValue().ok() }
     }
 }
+
+/* ---------- вид окна, громкость, питание ---------- */
+
+/// Скруглить углы окна (мини-окна сайтов). На Windows 11 это делает сама система — гладко;
+/// на Windows 10 такого нет, там окно обрезается по скруглённой области.
+pub fn round_corners(hwnd: isize, width: i32, height: i32, radius: i32) {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    unsafe {
+        let round: u32 = 2; // DWMWCP_ROUND
+        let by_system = DwmSetWindowAttribute(hwnd, DWMWINDOWATTRIBUTE(33), &round as *const u32 as *const _, 4).is_ok();
+        if !by_system && width > 0 && height > 0 {
+            let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+            SetWindowRgn(hwnd, region, true);
+        }
+    }
+}
+
+/// Поставить общую громкость, 0–100.
+pub fn set_volume(percent: u8) -> bool {
+    unsafe {
+        let endpoint: Option<IAudioEndpointVolume> = (|| {
+            let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.Activate(CLSCTX_ALL, None).ok()
+        })();
+        match endpoint {
+            Some(endpoint) => {
+                let _ = endpoint.SetMute(false, std::ptr::null());
+                endpoint.SetMasterVolumeLevelScalar(percent.min(100) as f32 / 100.0, std::ptr::null()).is_ok()
+            }
+            None => false,
+        }
+    }
+}
+
+/// Действия с питанием: "lock" · "sleep" · "restart" · "shutdown".
+pub fn power_action(action: &str) {
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::Power::SetSuspendState;
+    use windows::Win32::System::Shutdown::LockWorkStation;
+    const NO_WINDOW: u32 = 0x0800_0000;
+    unsafe {
+        match action {
+            "lock" => {
+                let _ = LockWorkStation();
+            }
+            "sleep" => {
+                use windows::Win32::Foundation::BOOLEAN;
+                let _ = SetSuspendState(BOOLEAN(0), BOOLEAN(0), BOOLEAN(0));
+            }
+            "restart" => {
+                let _ = std::process::Command::new("shutdown").args(["/r", "/t", "0"]).creation_flags(NO_WINDOW).spawn();
+            }
+            "shutdown" => {
+                let _ = std::process::Command::new("shutdown").args(["/s", "/t", "0"]).creation_flags(NO_WINDOW).spawn();
+            }
+            _ => {}
+        }
+    }
+}

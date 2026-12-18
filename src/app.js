@@ -55,6 +55,7 @@ const S = {
   mic: { app: null, muted: null },
   note: store.get('note', ''),
   auto: null, version: '',
+  clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
 };
 
 /* ---------- мелочи ---------- */
@@ -104,7 +105,7 @@ async function loadWeather() {
   try {
     if (!T) {            // просмотр в браузере: пример
       S.city = S.city || { name: 'Таллинн' };
-      S.weather = { stamp: Date.now(), t: -2, feels: -6, code: 71, day: 0, wind: 5,
+      S.weather = { stamp: Date.now(), t: -2, feels: -6, code: 71, day: 0, wind: 5, hum: 86, press: 1012, rise: '2026-12-18T09:15', set: '2026-12-18T15:20', uv: 0.4, rain: 2.6,
         hours: [-2, -2, -3, -3, -4, -4, -3, -2].map((t, i) => ({ h: (new Date().getHours() + i) % 24, t, code: i < 3 ? 71 : 3, pp: i < 3 ? 70 : 20, day: 0 })),
         days: [[71, -5, -1], [3, -6, -2], [0, -9, -4], [73, -4, 0]].map(([code, min, max], i) => ({ d: Date.now() + i * 864e5, code, min, max })), rainIn: null };
       return;
@@ -116,8 +117,8 @@ async function loadWeather() {
       if (S.city) store.set('city', S.city);
     }
     if (!S.city) return;
-    const q = `latitude=${S.city.lat}&longitude=${S.city.lon}&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m`
-      + '&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min'
+    const q = `latitude=${S.city.lat}&longitude=${S.city.lon}&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m,surface_pressure`
+      + '&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum'
       + '&minutely_15=precipitation&timezone=auto&forecast_days=4&forecast_hours=8&forecast_minutely_15=6&wind_speed_unit=ms';
     const j = await (await fetch('https://api.open-meteo.com/v1/forecast?' + q)).json();
     if (!j.current) throw new Error(j.reason || 'нет данных');
@@ -128,6 +129,8 @@ async function loadWeather() {
     S.weather = {
       stamp: Date.now(), t: j.current.temperature_2m, feels: j.current.apparent_temperature, code: j.current.weather_code,
       day: j.current.is_day, wind: j.current.wind_speed_10m, rainIn,
+      hum: j.current.relative_humidity_2m, press: j.current.surface_pressure,
+      rise: (D.sunrise || [])[0], set: (D.sunset || [])[0], uv: (D.uv_index_max || [])[0], rain: (D.precipitation_sum || [])[0],
       hours: H.time.map((t, i) => ({ h: new Date(t).getHours(), t: H.temperature_2m[i], code: H.weather_code[i], pp: (H.precipitation_probability || [])[i] || 0, day: (H.is_day || [])[i] ?? 1 })),
       days: D.time.map((t, i) => ({ d: new Date(t).getTime(), code: D.weather_code[i], min: D.temperature_2m_min[i], max: D.temperature_2m_max[i] })),
     };
@@ -376,7 +379,7 @@ function signature(list, cur) {
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
-    S.clips.length, S.clips[0], S.copied, S.mic, S.auto, S.power,
+    S.clips.length, S.clips[0], S.copied, S.mic, S.auto, S.power, S.clipQuery, S.textDone, S.confirm, S.audio && S.audio.device,
   ]);
 }
 
@@ -387,7 +390,7 @@ function render() {
     lastSig = sig;
     const page = pageOf(cur);
     // Пока открыто мини-окно, капсула служит ему шапкой: развернуть и закрыть.
-    const miniBar = S.mini.id && S.mode === 'compact' && !S.toast;
+    const miniBar = false;      // у мини-окна теперь своя шапка (src/shell.html)
     S.kind = S.toast && S.mode === 'compact' ? 'system' : miniBar ? 'mini'
       : S.mode === 'open' ? (page === 'act' ? cur.kind : page === 'new' ? 'timer' : 'idle')
       : cur ? cur.kind : 'idle';
@@ -562,7 +565,7 @@ function dockHTML() {
     return `<button class="app ${on ? 'on' : ''}" data-a="dock" data-v="${i}" aria-label="${esc(d.name)}" title="${esc(d.name)}">${pic}</button>`;
   }).join('');
   return `<div class="dock">
-    <button class="app spark ${S.mini.id === 'claude' ? 'on' : ''}" data-a="claude" aria-label="Claude" title="Claude">${icon('spark', 22)}</button>
+    <button class="app spark ${S.mini.id === 'claude' ? 'on' : ''}" data-a="claude" aria-label="Claude" title="Claude">${bugIcon(24)}</button>
     ${items}
     <button class="app add" data-a="page" data-v="add" aria-label="Закрепить приложение" title="Закрепить приложение">${icon('plus', 20)}</button>
   </div>`;
@@ -589,14 +592,59 @@ function pageHome() {
     <div class="tools">
       <button class="tool" data-a="page" data-v="clip">${icon('clip', 16)}<span>Буфер обмена</span><b>${S.clips.length || ''}</b></button>
       <button class="tool" data-a="page" data-v="note">${icon('edit', 16)}<span>Заметка</span><b>${S.note.trim() ? '•' : ''}</b></button>
+      <button class="tool" data-a="page" data-v="text">${icon('text', 16)}<span>Текст</span><b></b></button>
+      <button class="tool" data-a="page" data-v="control">${icon('sliders', 16)}<span>Управление</span><b></b></button>
     </div>`;
 }
 
 function pageClip() {
   if (!S.clips.length) return `<div class="row"><div class="art">${icon('clip', 26)}</div><div class="grow"><div class="title">Буфер обмена</div><div class="sub wrap">Скопируй текст где угодно — он появится здесь. История живёт только до выключения Saar.</div></div></div>`;
-  const items = S.clips.map((text, i) => `<button class="clipitem" data-a="clip" data-v="${i}">${icon(S.copied === i ? 'check' : 'clip', 15)}<span>${esc(text.slice(0, 160))}</span></button>`).join('');
-  return `<div class="scroll">${items}</div>
+  const q = S.clipQuery.trim().toLowerCase();
+  const items = S.clips.map((text, i) => ({ text, i })).filter((c) => !q || c.text.toLowerCase().includes(q))
+    .map((c) => `<button class="clipitem" data-a="clip" data-v="${c.i}">${icon(S.copied === c.i ? 'check' : /^https?:\/\//.test(c.text) ? 'globe' : 'clip', 15)}<span>${esc(c.text.slice(0, 160))}</span></button>`).join('');
+  return `<input class="field" id="clipq" type="text" placeholder="Поиск по истории" value="${esc(S.clipQuery)}" autocomplete="off" spellcheck="false" aria-label="Поиск по истории буфера" style="width:100%;margin-bottom:6px">
+    <div class="scroll">${items || `<div class="hint pad">${icon('info', 13)}Ничего не найдено</div>`}</div>
     <div class="buttons"><span class="hint grow">${icon('info', 13)}Клик — скопировать снова</span><button class="cap small" data-a="clip-clear">${icon('trash', 14)}Очистить</button></div>`;
+}
+
+// Преобразования текста: всё считается на месте, без интернета.
+const LAY_EN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./~QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>?";
+const LAY_RU = 'ёйцукенгшщзхъфывапролджэячсмитьбю.ЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,';
+const TRANSLIT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', і: 'i', ї: 'yi', є: 'ye', ґ: 'g' };
+const TEXT_OPS = [
+  ['Раскладка', (t) => { const ru = (t.match(/[а-яё]/gi) || []).length, en = (t.match(/[a-z]/gi) || []).length; const [from, to] = ru >= en ? [LAY_RU, LAY_EN] : [LAY_EN, LAY_RU]; return [...t].map((c) => { const k = from.indexOf(c); return k >= 0 ? to[k] : c; }).join(''); }],
+  ['ВЕРХНИЙ', (t) => t.toUpperCase()],
+  ['нижний', (t) => t.toLowerCase()],
+  ['Каждое Слово', (t) => t.toLowerCase().replace(/(^|[\s\-«"(])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())],
+  ['Предложение', (t) => t.toLowerCase().replace(/(^|[.!?…]\s+|\n)(\p{L})/gu, (m, a, b) => a + b.toUpperCase())],
+  ['Транслит', (t) => [...t].map((c) => { const l = c.toLowerCase(); if (!(l in TRANSLIT)) return c; const r = TRANSLIT[l]; return c === l ? r : r.charAt(0).toUpperCase() + r.slice(1); }).join('')],
+  ['Убрать переносы', (t) => t.replace(/\s*\n+\s*/g, ' ').trim()],
+  ['Лишние пробелы', (t) => t.replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()],
+  ['JSON красиво', (t) => JSON.stringify(JSON.parse(t), null, 2)],
+  ['JSON в строку', (t) => JSON.stringify(JSON.parse(t))],
+  ['→ Base64', (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t)))],
+  ['Base64 →', (t) => new TextDecoder().decode(Uint8Array.from(atob(t.trim()), (c) => c.charCodeAt(0)))],
+];
+function textStats() {
+  const t = S.text;
+  return `${[...t].length} симв. · ${(t.trim().match(/\S+/g) || []).length} слов · ${t ? t.split('\n').length : 0} стр.`;
+}
+function pageText() {
+  return `<textarea class="field area short" id="text" placeholder="Вставь или напиши текст, потом выбери действие" spellcheck="false" aria-label="Текст">${esc(S.text)}</textarea>
+    <div class="ops">${TEXT_OPS.map((op, i) => `<button class="cap" data-a="text-op" data-v="${i}">${esc(op[0])}</button>`).join('')}</div>
+    <div class="buttons"><span class="hint grow">${icon(S.textDone ? 'check' : 'text', 13)}<span data-b="textstats">${esc(S.textDone || textStats())}</span></span>
+      <button class="cap small" data-a="text-paste">${icon('clip', 14)}Из буфера</button><button class="cap small" data-a="text-copy">${icon('check', 14)}Копировать</button></div>`;
+}
+
+function pageControl() {
+  const a = S.audio, ask = S.confirm;
+  const power = [['lock', 'lock', 'Блокировка'], ['sleep', 'moon', 'Сон'], ['restart', 'restart', 'Перезагрузка'], ['shutdown', 'power', 'Выключение']]
+    .map(([id, ic, name]) => `<button class="tile small ${ask === id ? 'ask' : ''}" data-a="power" data-v="${id}">${icon(ic, 20)}<span>${ask === id ? 'Нажми ещё раз' : name}</span></button>`).join('');
+  return `
+    <div class="vol">${icon(a && a.muted ? 'mute' : 'volume', 18)}<input type="range" id="vol" min="0" max="100" value="${a ? a.volume : 50}" aria-label="Громкость" ${a ? '' : 'disabled'}><b data-b="vol">${a ? a.volume : '—'}</b></div>
+    <div class="hint" style="margin:2px 2px 12px">${icon('headphones', 13)}${esc(a && a.device ? a.device : 'Устройство звука не найдено')}</div>
+    <div class="tiles four">${power}</div>
+    <div class="hint" style="margin-top:10px">${icon('info', 13)}Сон, перезагрузка и выключение срабатывают со второго нажатия</div>`;
 }
 
 function pageSettings() {
@@ -604,7 +652,7 @@ function pageSettings() {
   return `
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок</span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
-    <div class="set">${icon('spark', 18)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
+    <div class="set">${bugIcon(18)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('info', 18)}<span class="grow">Колесо мыши над островком: вверх — спрятать, вниз — раскрыть</span></div>
     <div class="buttons"><span class="hint grow">${icon('info', 13)}Saar ${esc(S.version)}</span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
 }
@@ -619,7 +667,7 @@ function pageWeather() {
     <div class="buttons"><button class="cap grow" data-a="page" data-v="city">${icon('pin', 16)}Выбрать город</button></div>`;
   const [ic, word] = sky(w.code, w.day);
   const hours = w.hours.slice(0, 8).map((h, i) => `<div class="hour"><span>${i ? pad(h.h) : 'сейчас'}</span>${icon(sky(h.code, h.day)[0], 18)}<b>${deg(h.t)}</b><small>${h.pp >= 30 ? h.pp + '%' : '&nbsp;'}</small></div>`).join('');
-  const days = w.days.slice(0, 4).map((d, i) => `<div class="day"><span>${i ? new Date(d.d).toLocaleDateString('ru-RU', { weekday: 'long' }) : 'сегодня'}</span>${icon(sky(d.code)[0], 18)}<i>${sky(d.code)[1]}</i><b>${deg(d.min)}</b><b>${deg(d.max)}</b></div>`).join('');
+  const days = w.days.slice(0, 3).map((d, i) => `<div class="day"><span>${i ? new Date(d.d).toLocaleDateString('ru-RU', { weekday: 'long' }) : 'сегодня'}</span>${icon(sky(d.code)[0], 18)}<i>${sky(d.code)[1]}</i><b>${deg(d.min)}</b><b>${deg(d.max)}</b></div>`).join('');
   return `
     <div class="row">
       <div class="art">${icon(ic, 30)}</div>
@@ -629,6 +677,14 @@ function pageWeather() {
     </div>
     <div class="hours">${hours}</div>
     <div class="days">${days}</div>
+    <div class="facts">
+      <div>${icon('drop', 15)}<span>Влажность</span><b>${w.hum != null ? Math.round(w.hum) + '%' : '—'}</b></div>
+      <div>${icon('gauge', 15)}<span>Давление</span><b>${w.press != null ? Math.round(w.press * 0.75006) + ' мм' : '—'}</b></div>
+      <div>${icon('sun', 15)}<span>УФ-индекс</span><b>${w.uv != null ? Math.round(w.uv) : '—'}</b></div>
+      <div>${icon('rain', 15)}<span>Осадки</span><b>${w.rain != null ? w.rain.toFixed(1).replace('.', ',') + ' мм' : '—'}</b></div>
+      <div>${icon('sunrise', 15)}<span>Восход</span><b>${w.rise ? clock(new Date(w.rise)) : '—'}</b></div>
+      <div>${icon('sunset', 15)}<span>Закат</span><b>${w.set ? clock(new Date(w.set)) : '—'}</b></div>
+    </div>
     <div class="buttons"><button class="cap small" data-a="page" data-v="city">${icon('pin', 14)}Сменить город</button><span class="grow"></span><span class="hint">${icon('drop', 13)}% — вероятность осадков</span></div>`;
 }
 
@@ -682,7 +738,8 @@ function pageAdd() {
 function cardHTML(list, cur, page) {
   const body = page === 'act' ? pageAct(cur) : page === 'new' ? pageNew() : page === 'weather' ? pageWeather()
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
-    : page === 'clip' ? pageClip() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings() : pageHome();
+    : page === 'clip' ? pageClip() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
+    : page === 'text' ? pageText() : page === 'control' ? pageControl() : pageHome();
   const homeOn = page !== 'act' && page !== 'new';
   const home = `<button class="tab ${homeOn ? 'on' : ''}" data-a="page" data-v="home" aria-label="Главная: погода, компьютер, приложения">${icon('grid')}</button>`;
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
@@ -697,6 +754,8 @@ function update(list = stack(), cur = topOf(list)) {
   const set = (key, text) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { if (el.textContent !== text) el.textContent = text; });
   const width = (key, p) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { el.style.width = `${clamp(p) * 100}%`; el.classList.toggle('hot', p >= 0.9); });
   set('now', clock(new Date()));
+  if (!S.textDone) set('textstats', textStats());
+  if (S.audio) set('vol', String(S.audio.volume));
   if (cur && cur.kind === 'timer') {
     const t = cur.t;
     set('left', fmt(leftOf(t)));
@@ -784,7 +843,8 @@ function go(page) {
   if (page === 'add' && !T) { render(); return; }
   if (page === 'settings') invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); });
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
-  if (!['city', 'add', 'note', 'new'].includes(page)) typing(false);
+  if (!['city', 'add', 'note', 'new', 'clip', 'text'].includes(page)) typing(false);
+  S.clipQuery = ''; S.textDone = ''; S.confirm = null;
   S.copied = -1;
   render();
   invoke('note', { text: `page=${page}` });
@@ -805,6 +865,9 @@ document.addEventListener('pointerdown', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'note') { S.note = e.target.value; store.set('note', S.note); }
+  if (e.target.id === 'clipq') { S.clipQuery = e.target.value; render(); }
+  if (e.target.id === 'text') { S.text = e.target.value; store.set('text', S.text); S.textDone = ''; update(); }
+  if (e.target.id === 'vol') { const v = Number(e.target.value); if (S.audio) S.audio.volume = v; volSetAt = Date.now(); invoke('set_volume', { percent: v }); update(); }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'tname') actions.start();
@@ -894,6 +957,17 @@ const actions = {
   },
   auto: () => { const want = !S.auto; S.auto = want; render(); invoke('autostart', { on: want }).then((on) => { if (T) { S.auto = !!on; render(); } }); },
   quit: () => invoke('quit'),
+  'text-op': (v) => {
+    const op = TEXT_OPS[Number(v)]; if (!op) return;
+    try { S.text = op[1](S.text); S.textDone = `${op[0]} — готово`; } catch { S.textDone = `${op[0]}: текст не подходит`; }
+    store.set('text', S.text); const el = $('#text'); if (el) el.value = S.text; render();
+  },
+  'text-paste': () => { if (S.clips[0] != null) { S.text = S.clips[0]; store.set('text', S.text); const el = $('#text'); if (el) el.value = S.text; S.textDone = 'Вставлено из буфера'; render(); } },
+  'text-copy': () => { if (!S.text) return; ownCopy = S.text; invoke('copy_text', { text: S.text }); S.textDone = 'Скопировано в буфер'; render(); },
+  power: (v) => {
+    if (v !== 'lock' && S.confirm !== v) { S.confirm = v; render(); setTimeout(() => { if (S.confirm === v) { S.confirm = null; render(); } }, 4000); return; }
+    S.confirm = null; invoke('power_action', { action: v }); setMode('compact');
+  },
   'clip-clear': () => { S.clips = []; S.copied = -1; render(); },
   'mic-toggle': () => { invoke('mic_toggle').then((muted) => { if (muted != null) { S.mic = { ...S.mic, muted }; render(); } }); },
   'pin-app': (v) => { const a = S.running && S.running[Number(v)]; if (a) togglePin({ type: 'app', path: a.path, name: a.name, icon: a.icon }); },
@@ -970,6 +1044,7 @@ listen('audio', (e) => {
   const { value, initial } = e.payload, prev = S.audio;
   S.audio = value;
   if (initial || !value || !prev) return;
+  if (Date.now() - volSetAt < 1500 && value.device === prev.device) return render();     // это мы сами двигаем ползунок
   if (value.device !== prev.device) toast('headphones', value.device || 'Новое устройство звука', 'подключено', null);
   else if (value.muted) toast('mute', 'Звук выключен', '0%', 0);
   else toast('volume', 'Громкость', value.volume + '%', value.volume / 100);
@@ -980,7 +1055,7 @@ listen('power', (e) => {
   if (initial || !value || !prev || !value.has_battery || value.plugged === prev.plugged) return;
   toast(value.plugged ? 'bolt' : 'battery', value.plugged ? 'Зарядка подключена' : 'Работа от батареи', value.percent + '%', value.percent / 100);
 });
-let ownCopy = null;
+let ownCopy = null, volSetAt = 0;
 listen('clip', (e) => {
   const text = e.payload; if (!text) return;
   if (text === ownCopy) { ownCopy = null; return; }      // это мы сами вернули текст из истории
@@ -1031,7 +1106,7 @@ function demo() {
   }
 }
 
-buddy.innerHTML = icon('spark', 18);
+buddy.innerHTML = bugIcon(20);
 setInterval(() => {
   tickTimers();
   if (S.toast && Date.now() > S.toast.until) S.toast = null;

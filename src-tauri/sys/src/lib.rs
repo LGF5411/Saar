@@ -160,6 +160,9 @@ mod stub {
     pub fn mic_in_use() -> Option<String> { None }
     pub fn mic_muted() -> Option<bool> { None }
     pub fn mic_toggle() -> Option<bool> { None }
+    pub fn round_corners(_hwnd: isize, _width: i32, _height: i32, _radius: i32) {}
+    pub fn set_volume(_percent: u8) -> bool { false }
+    pub fn power_action(_action: &str) {}
     pub struct Meter;
     impl Meter {
         pub fn open() -> Option<Self> { None }
