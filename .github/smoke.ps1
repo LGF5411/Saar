@@ -44,4 +44,21 @@ Wheel 120; Start-Sleep 2; Shot "5-wheel-up-hidden"
 [M]::SetCursorPos(200, 500) | Out-Null; Start-Sleep 1
 "alive=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+
+# --- Часть 2: настоящая музыка из браузера, без примера ---
+Remove-Item Env:SAAR_DEMO
+"--- real media ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+$page = "file:///" + ("$PWD\.github\media-test.html" -replace '\\', '/')
+Start-Process $edge -ArgumentList "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "--user-data-dir=$env:TEMP\saar-edge", "--window-size=900,600", $page
+Start-Sleep 12
+[M]::SetCursorPos(200, 600) | Out-Null
+$p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
+Start-Sleep 12
+Shot "7-real-media"
+[M]::SetCursorPos($cx, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 2; Shot "8-real-media-open"
+[M]::SetCursorPos($cx, 146) | Out-Null; Start-Sleep 1; Click; Start-Sleep 4; Shot "9-real-media-paused"
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 2
+"alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
+Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Get-Content shots\selftest.log -ErrorAction SilentlyContinue

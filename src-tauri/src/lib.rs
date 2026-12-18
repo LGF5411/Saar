@@ -113,6 +113,7 @@ fn poll_loop(app: AppHandle) {
     let mut last_power = None;
     let mut last_track = (String::new(), String::new());
     let mut last_media_none = false;
+    let mut last_playing = false;
     let mut was_fullscreen = false;
     let mut tick: u64 = 0;
     selftest(format!("probe audio={:?}", saar_sys::audio()));
@@ -166,9 +167,15 @@ fn poll_loop(app: AppHandle) {
                     last_media_none = false;
                     let track = (media.title.clone(), media.artist.clone());
                     let _ = app.emit("media", &media);
+                    if media.playing != last_playing {
+                        last_playing = media.playing;
+                        selftest(format!("media playing={} pos={} dur={}", media.playing, media.position_ms, media.duration_ms));
+                    }
                     if track != last_track {
                         last_track = track;
-                        let art = saar_sys::media_art().map(|bytes| {
+                        let art = saar_sys::media_art();
+                        selftest(format!("media track={:?} app={:?} art_bytes={:?}", last_track, media.app, art.as_ref().map(|a| a.len())));
+                        let art = art.map(|bytes| {
                             let mime = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else { "image/jpeg" };
                             format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
                         });

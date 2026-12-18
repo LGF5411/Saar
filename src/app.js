@@ -281,7 +281,7 @@ function update(list = stack(), cur = topOf(list)) {
   }
   const p = S.toast ? 0 : clamp(progressOf(cur));
   ring.style.strokeDasharray = `${p * 100} 100`;
-  ring.style.opacity = p > 0.004 ? 1 : 0;
+  ring.style.opacity = p > 0.012 ? 1 : 0;
   const b = $('[data-b="bring"]');
   if (b) b.style.strokeDasharray = `${clamp(progressOf(nextOf(list, cur))) * 100} 100`;
 }
@@ -405,11 +405,12 @@ island.addEventListener('mouseenter', () => clearTimeout(leaveTimer));
 
 /* ---------- события системы ---------- */
 listen('media', (e) => {
+  if (isDemo) return;        // в примере музыка ненастоящая
   S.media = e.payload || null;
   if (!S.media) { S.art = null; tintFromArt(null); if (S.current === 'media') S.current = null; }
   render();
 });
-listen('media-art', (e) => { S.art = e.payload || null; tintFromArt(S.art); render(); });
+listen('media-art', (e) => { if (isDemo) return; S.art = e.payload || null; tintFromArt(S.art); render(); });
 listen('audio', (e) => {
   const { value, initial } = e.payload, prev = S.audio;
   S.audio = value;
@@ -428,7 +429,9 @@ listen('toggle-hide', () => setMode(S.mode === 'hidden' ? 'compact' : 'hidden'))
 listen('show', () => { if (S.mode === 'hidden') setMode('compact'); });
 
 /* ---------- запуск ---------- */
+let isDemo = false;
 function demo() {
+  isDemo = true;
   // Пример данных: просмотр в браузере и проверочный запуск. Ничего не сохраняет.
   persist = false; S.timers = [];
   S.media = { title: 'Midnight City', artist: 'M83', app: 'Spotify.exe', playing: true, position_ms: 84000, duration_ms: 243000 };
