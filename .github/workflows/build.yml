@@ -38,3 +38,14 @@ jobs:
         with:
           name: smoke
           path: shots
+      - name: Сохранить снимки проверки в ветку smoke
+        if: always()
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd shots
+          git init -q -b smoke
+          git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "smoke ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" smoke
