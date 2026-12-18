@@ -54,7 +54,7 @@ const S = {
   clips: [],         // история буфера обмена: только в памяти, после перезапуска пусто
   copied: -1,        // какой элемент истории только что скопирован
   mic: { app: null, muted: null },
-  note: store.get('note', ''),
+  note: store.get('note', ''), ai: store.get('ai', 'duck'),
   reminders: store.get('reminders', []), remError: false,
   gameOn: store.get('game', true), game: false, perf: false, perfFail: false, procs: null,
   auto: null, version: '',
@@ -148,6 +148,26 @@ async function loadWeather() {
   } finally {
     weatherBusy = false; render();
   }
+}
+
+/* ---------- быстрый поиск и вопрос к ИИ ---------- */
+// Строка на «Главной»: Enter — Google, Ctrl+Enter — выбранный ИИ. Всё открывается в мини-окне.
+const AIS = [
+  ['duck', 'Duck.ai', (q) => (q ? `https://duckduckgo.com/?q=${q}&ia=chat&bang=1` : 'https://duck.ai/')],            // бесплатно, без входа
+  ['pplx', 'Perplexity', (q) => (q ? `https://www.perplexity.ai/search/new?q=${q}` : 'https://www.perplexity.ai/')],   // бесплатно, с источниками
+  ['claude', 'Claude', (q) => (q ? `https://claude.ai/new?q=${q}` : 'https://claude.ai/new')],                         // твоя подписка
+];
+const aiNow = () => AIS.find((a) => a[0] === S.ai) || AIS[0];
+function ask(where) {
+  const el = $('#ask'), raw = el ? el.value.trim() : '', q = encodeURIComponent(raw);
+  const ai = aiNow();
+  const app = where === 'google' ? { id: 'google', name: 'Google', url: raw ? `https://www.google.com/search?q=${q}` : 'https://www.google.com/' }
+    : { id: ai[0] === 'claude' ? 'claude' : 'ai-' + ai[0], name: ai[1], url: ai[2](q) };
+  if (el) el.value = '';
+  typing(false);
+  if (!T) S.mini = { id: app.id, title: app.name, full: false };
+  invoke('mini_open', { id: app.id, url: app.url, title: app.name });
+  setMode('compact');
 }
 
 /* ---------- игра: игровой режим и «перед игрой» ---------- */
@@ -641,7 +661,7 @@ function signature(list, cur) {
   return JSON.stringify([
     list.map((a) => a.id + a.kind), cur && cur.id, S.page, S.newMin, S.mode,
     S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state, S.snip && [S.snip.kind, S.snip.ok, S.snip.text, S.snip.path],
-    S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.reminders.map((r) => r.id), S.remError,
+    S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.ai, S.reminders.map((r) => r.id), S.remError,
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
@@ -853,7 +873,12 @@ function pageHome() {
   const clip = S.clips.length
     ? `<div class="t-clip">${esc(S.clips[0].slice(0, 110))}</div><div class="t-sub">${icon('clip', 13)}в буфере · ${S.clips.length}</div>`
     : `<div class="t-top">${icon('clip', 26)}</div><div class="t-name">Буфер обмена</div><div class="t-sub">${icon('info', 13)}пока пусто</div>`;
+  const ai = aiNow();
   return `
+    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти в Google или спросить ИИ" autocomplete="off" spellcheck="false" aria-label="Поиск или вопрос">
+      <button class="cap" data-a="ask-google" title="Enter">${icon('globe', 15)}Google</button>
+      <button class="cap" data-a="ask-ai" title="Ctrl+Enter">${icon('spark', 15)}${ai[1]}</button>
+      <button class="tab" data-a="ask-next" aria-label="Сменить ИИ" title="Сменить ИИ: Duck.ai, Perplexity, Claude">${icon('restart')}</button></div>
     <div class="tiles three">
       <button class="tile" data-a="page" data-v="${S.city || !T ? 'weather' : 'city'}" aria-label="Погода подробно">${weather}</button>
       <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
@@ -1127,7 +1152,7 @@ function go(page) {
   S.remError = false;
   if (page === 'settings') invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); });
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
-  if (!['city', 'add', 'note', 'new', 'clip', 'text'].includes(page)) typing(false);
+  if (!['city', 'add', 'note', 'new', 'clip', 'text', 'home'].includes(page)) typing(false);
   S.clipQuery = ''; S.textDone = ''; S.confirm = null;
   S.copied = -1;
   render();
@@ -1157,6 +1182,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'tname') actions.start();
   if (e.key === 'Enter' && e.target.id === 'remind') actions['rem-add']();
   if (e.key === 'Enter' && e.target.id === 'city') actions['city-save']();
+  if (e.key === 'Enter' && e.target.id === 'ask') ask(e.ctrlKey ? 'ai' : 'google');
   if (e.key === 'Enter' && e.target.id === 'url') actions['pin-url']();
   if (e.key === 'Escape') { typing(false); setMode('compact'); }
 });
@@ -1192,6 +1218,9 @@ const actions = {
   open: () => setMode('open'),
   hide: () => setMode('hidden'),
   collapse: () => setMode('compact'),
+  'ask-google': () => ask('google'),
+  'ask-ai': () => ask('ai'),
+  'ask-next': () => { const typed = ($('#ask') || {}).value || ''; S.ai = AIS[(AIS.indexOf(aiNow()) + 1) % AIS.length][0]; store.set('ai', S.ai); render(); const el = $('#ask'); if (el) el.value = typed; },
   'game-toggle': () => { S.gameOn = !S.gameOn; store.set('game', S.gameOn); invoke('game_mode', { on: S.gameOn }); render(); },
   'perf-toggle': () => { const want = !S.perf; invoke('power_plan', { high: want }).then((ok) => { if (ok || !T) { S.perf = want; S.perfFail = false; } else S.perfFail = true; render(); }); },
   'proc-refresh': () => loadProcs(),

@@ -276,6 +276,23 @@ fn mini_toggle(app: AppHandle, id: String, url: String, title: String) {
     std::thread::spawn(move || mini_toggle_now(&app, &id, &url, &title));
 }
 
+/// Открыть мини-окно на нужном адресе (поиск, вопрос к ИИ): уже созданное окно переходит на новый адрес.
+#[tauri::command]
+fn mini_open(app: AppHandle, id: String, url: String, title: String) {
+    std::thread::spawn(move || {
+        if !url.starts_with("https://") {
+            return;
+        }
+        selftest(format!("mini_open {id}"));
+        if let Some(site) = app.get_webview_window(&mini_label(&id)) {
+            let _ = site.eval(&format!("location.href = {}", serde_json::to_string(&url).unwrap_or_default()));
+        }
+        if !mini_current(&app).map(|c| c.0 == id).unwrap_or(false) {
+            mini_toggle_now(&app, &id, &url, &title);
+        }
+    });
+}
+
 #[tauri::command]
 fn mini_full(app: AppHandle) {
     std::thread::spawn(move || mini_full_now(&app));
@@ -834,7 +851,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
-            snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek
+            snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

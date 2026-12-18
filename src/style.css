@@ -465,3 +465,11 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .seekzone:hover .track, .seekzone.drag .track { height: 8px; border-radius: 4px; }
 .seekzone.drag .track i { transition: none; }
 .vol.slim { margin-top: 6px; height: 40px; background: none; padding: 0 2px; color: var(--muted); }
+
+/* ---------- быстрый поиск и ИИ на «Главной» ---------- */
+.ask { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--system); }
+.ask > svg { margin: 0 2px 0 6px; flex: none; }
+.ask .cap { flex: none; }
+.ask .cap { color: var(--text); }
+.ask .cap svg { color: var(--system); }
+.ask .tab { color: var(--muted); }

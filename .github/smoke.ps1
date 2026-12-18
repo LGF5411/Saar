@@ -171,6 +171,11 @@ Tap "page:note" 3
 Tap "#remind" 2
 [System.Windows.Forms.SendKeys]::SendWait("in test"); Start-Sleep 1
 Tap "page:home" 2
+Tap "#ask" 2
+[System.Windows.Forms.SendKeys]::SendWait("saar island test"); Start-Sleep 1
+Tap "ask-google" 12; Shot "41-google"
+ShellBtn 0 3
+Tap "open" 3
 "pictures: $((Get-ChildItem "$env:USERPROFILE\Pictures\Saar" -ErrorAction SilentlyContinue | Measure-Object).Count) files" | Out-File -Append shots\info.txt
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
