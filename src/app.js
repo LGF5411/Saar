@@ -54,7 +54,7 @@ const S = {
   clips: [],         // история буфера обмена: только в памяти, после перезапуска пусто
   copied: -1,        // какой элемент истории только что скопирован
   mic: { app: null, muted: null },
-  note: store.get('note', ''), ai: store.get('ai', 'duck'), aiq: store.get('aiq', ''), aiOut: store.get('aiOut', 'mini'),
+  note: store.get('note', ''), rates: store.get('rates', null), ratesAt: store.get('ratesAt', 0), calc: null, ai: store.get('ai', 'duck'), aiq: store.get('aiq', ''), aiOut: store.get('aiOut', 'mini'),
   reminders: store.get('reminders', []), remError: false,
   gameOn: store.get('game', true), game: false, perf: false, perfFail: false, procs: null,
   auto: null, version: '',
@@ -148,6 +148,50 @@ async function loadWeather() {
   } finally {
     weatherBusy = false; render();
   }
+}
+
+/* ---------- быстрый расчёт в строке поиска ---------- */
+// «2400*0.15», «15% от 2400», «1200 + 20%», «100 usd в eur» — ответ появляется под строкой, Enter копирует его.
+const CUR = { usd: 'USD', '$': 'USD', доллар: 'USD', eur: 'EUR', '€': 'EUR', евро: 'EUR', uah: 'UAH', грн: 'UAH', гривн: 'UAH', pln: 'PLN', злот: 'PLN', gbp: 'GBP', фунт: 'GBP', rub: 'RUB', руб: 'RUB', kzt: 'KZT', тенге: 'KZT', chf: 'CHF', sek: 'SEK', nok: 'NOK', czk: 'CZK', try: 'TRY', лир: 'TRY', jpy: 'JPY', иен: 'JPY', cny: 'CNY', юан: 'CNY' };
+const curOf = (w) => { const k = w.toLowerCase(); return CUR[k] || CUR[Object.keys(CUR).find((c) => c.length > 2 && k.startsWith(c))] || (/^[a-z]{3}$/.test(k) && S.rates && S.rates[k.toUpperCase()] ? k.toUpperCase() : null); };
+const nice = (n) => { if (!isFinite(n) || Math.abs(n) >= 1e15) return null; const [i, f] = String(Math.round(n * 1e6) / 1e6).split('.'); return i.replace(/\B(?=(\d{3})+$)/g, ' ') + (f ? ',' + f : ''); };
+function loadRates() {
+  if (S.rates && Date.now() - (S.ratesAt || 0) < 12 * 3600e3) return;
+  fetch('https://open.er-api.com/v6/latest/USD').then((r) => r.json()).then((j) => {
+    if (j && j.rates) { S.rates = j.rates; S.ratesAt = Date.now(); store.set('rates', S.rates); store.set('ratesAt', S.ratesAt); invoke('note', { text: 'rates ok ' + Object.keys(j.rates).length }); calcShow(); }
+  }).catch((e) => invoke('note', { text: 'rates error ' + e }));
+}
+function calcTry(raw) {
+  const t = raw.trim().toLowerCase().replace(/,/g, '.').replace(/[×x]/g, '*').replace(/÷|:/g, '/');
+  if (!t || !/\d/.test(t) || /^\d+\s*-\s*\d+$/.test(t)) return null;      // «2024-2025» — это поиск, а не вычитание
+  // Валюты: «100 usd в eur», «50 евро в грн»
+  let m = t.match(/^([\d.\s]+)\s*([a-zа-яё$€]+)\s+(?:в|to|in|=)\s+([a-zа-яё$€]+)$/);
+  if (m) {
+    const a = curOf(m[2]), b = curOf(m[3]), n = Number(m[1].replace(/\s/g, ''));
+    if (!a || !b || !isFinite(n)) return null;
+    if (!S.rates) { loadRates(); return { text: 'загружаю курсы…', value: '' }; }
+    const v = (n / S.rates[a]) * S.rates[b];
+    return isFinite(v) ? { text: `${nice(n)} ${a} = ${nice(Math.round(v * 100) / 100)} ${b}`, value: String(Math.round(v * 100) / 100) } : null;
+  }
+  // «15% от 2400»
+  let e = t.replace(/([\d.]+)\s*%\s*(?:от|of)\s*([\d.]+)/g, '($2*$1/100)');
+  // «1200 + 20%» — процент от левой части
+  e = e.replace(/([\d.]+)\s*([+\-])\s*([\d.]+)\s*%/g, '($1*(1$2$3/100))').replace(/([\d.]+)\s*%/g, '($1/100)').replace(/\^/g, '**').replace(/\s+/g, '');
+  if (!/^[\d.+\-*/()]+$/.test(e) || !/[+\-*/]/.test(e.slice(1))) return null;      // только цифры и знаки — и это не просто число
+  try { const v = Function(`"use strict";return (${e})`)(); const out = typeof v === 'number' ? nice(v) : null; return out ? { text: `= ${out}`, value: String(Math.round(v * 1e6) / 1e6) } : null; } catch { return null; }
+}
+function calcShow() {
+  const el = $('#ask'), box = $('[data-b="calc"]'); if (!box) return;
+  S.calc = el ? calcTry(el.value) : null;
+  box.classList.toggle('on', !!S.calc);
+  box.querySelector('b').textContent = S.calc ? S.calc.text : '';
+  box.querySelector('span').textContent = S.calc && S.calc.value ? 'Enter — скопировать' : '';
+}
+function calcCopy() {
+  if (!S.calc || !S.calc.value) return false;
+  ownCopy = S.calc.value; invoke('copy_text', { text: S.calc.value });
+  const box = $('[data-b="calc"]'); if (box) box.querySelector('span').textContent = 'скопировано';
+  return true;
 }
 
 /* ---------- быстрый поиск и вопрос к ИИ ---------- */
@@ -899,10 +943,11 @@ function pageHome() {
     : `<div class="t-top">${icon('clip', 26)}</div><div class="t-name">Буфер обмена</div><div class="t-sub">${icon('info', 13)}пока пусто</div>`;
   const ai = aiNow();
   return `
-    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти в Google или спросить ИИ" autocomplete="off" spellcheck="false" aria-label="Поиск или вопрос">
+    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти, спросить ИИ или посчитать: 15% от 2400 · 100 usd в eur" autocomplete="off" spellcheck="false" aria-label="Поиск или вопрос">
       <button class="cap" data-a="ask-google" title="Enter">${icon('globe', 15)}Google</button>
       <button class="cap" data-a="ask-ai" title="Ctrl+Enter">${icon('spark', 15)}${ai[1]}</button>
       <button class="tab" data-a="ask-next" aria-label="Сменить ИИ" title="Сменить ИИ: ChatGPT, Gemini, Claude, Duck.ai, Perplexity, Copilot">${icon('restart')}</button></div>
+    <button class="calc" data-b="calc" data-a="calc-copy">${icon('gauge', 15)}<b></b><span></span></button>
     <div class="tiles three">
       <button class="tile" data-a="page" data-v="${S.city || !T ? 'weather' : 'city'}" aria-label="Погода подробно">${weather}</button>
       <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
@@ -1197,6 +1242,7 @@ document.addEventListener('pointerdown', (e) => {
   if (e.target.closest('input, textarea')) typing(true);
 });
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'ask') calcShow();
   if (e.target.id === 'aiq') { S.aiq = e.target.value; store.set('aiq', S.aiq); }
   if (e.target.id === 'note') { S.note = e.target.value; store.set('note', S.note); }
   if (e.target.id === 'clipq') { S.clipQuery = e.target.value; render(); }
@@ -1207,7 +1253,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'tname') actions.start();
   if (e.key === 'Enter' && e.target.id === 'remind') actions['rem-add']();
   if (e.key === 'Enter' && e.target.id === 'city') actions['city-save']();
-  if (e.key === 'Enter' && e.target.id === 'ask') ask(e.ctrlKey ? 'ai' : 'google');
+  if (e.key === 'Enter' && e.target.id === 'ask') { if (!e.ctrlKey && calcCopy()) return; ask(e.ctrlKey ? 'ai' : 'google'); }
   if (e.key === 'Enter' && e.target.id === 'url') actions['pin-url']();
   if (e.key === 'Escape') { typing(false); setMode('compact'); }
 });
@@ -1244,6 +1290,7 @@ const actions = {
   hide: () => setMode('hidden'),
   collapse: () => setMode('compact'),
   'ask-google': () => ask('google'),
+  'calc-copy': () => calcCopy(),
   'ai-open': (v) => { const ai = AIS.find((a) => a[0] === v); if (ai) aiOpen(ai, S.aiq.trim()); },
   'ai-out': () => { S.aiOut = S.aiOut === 'browser' ? 'mini' : 'browser'; store.set('aiOut', S.aiOut); render(); },
   'aiq-paste': () => { if (S.clips[0] != null) { S.aiq = S.clips[0]; store.set('aiq', S.aiq); const el = $('#aiq'); if (el) el.value = S.aiq; } },
@@ -1499,6 +1546,8 @@ setInterval(loadWeather, 15 * 60e3);
   invoke('mini_state');
   invoke('game_mode', { on: S.gameOn });
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
+  loadRates();
+  if (selftest) invoke('note', { text: 'calc probe ' + JSON.stringify([calcTry('15% от 2400'), calcTry('1200 + 20%'), calcTry('2*(3+4)'), calcTry('saar island')]) });
   if (selftest && T) translate('Good morning. How are you?').then((r) => invoke('note', { text: `translate probe ok to=${r[1]} len=${r[0].length}` })).catch((e) => invoke('note', { text: 'translate probe error ' + e }));
   if (selftest && T) findLyrics('Yesterday', 'The Beatles', 0).then((l) => invoke('note', { text: `lyrics probe ok lines=${l ? l.length : 0}` })).catch((e) => invoke('note', { text: 'lyrics probe error ' + e }));
   loadWeather();

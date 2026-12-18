@@ -483,3 +483,9 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .tile.ai .t-top > :first-child { width: 22px; height: 22px; flex: none; border-radius: 6px; }
 .tile.ai b { color: var(--text); }
 .tile.ai .t-top svg { color: var(--system); }
+
+/* ---------- быстрый расчёт под строкой поиска ---------- */
+.calc { display: none; width: 100%; align-items: center; gap: 10px; margin: -4px 0 12px; padding: 0 16px; height: 44px; border-radius: 22px; background: color-mix(in srgb, var(--system) 14%, transparent); color: var(--system); text-align: left; }
+.calc.on { display: flex; animation: surface 0.4s var(--spring) both; }
+.calc b { flex: 1; color: var(--text); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calc span { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
