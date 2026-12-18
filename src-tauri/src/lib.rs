@@ -33,6 +33,8 @@ struct Shared {
     mini: Mutex<Option<(String, String)>>,
     /// Мини-окно развёрнуто на весь экран.
     mini_full: AtomicBool,
+    /// Островок сейчас «танцует» под музыку — нужно слать уровень звука.
+    dancing: AtomicBool,
 }
 
 #[tauri::command]
@@ -261,6 +263,12 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// Включить или выключить поток уровня звука (нужен только пока островок танцует под музыку).
+#[tauri::command]
+fn dance(state: State<Shared>, on: bool) {
+    state.dancing.store(on, Ordering::Relaxed);
+}
+
 /// Положить текст обратно в буфер обмена (из истории).
 #[tauri::command]
 fn copy_text(text: String) -> bool {
@@ -318,6 +326,30 @@ fn hit_loop(app: AppHandle) {
                 selftest(format!("hit: inside={inside} cursor=({cx},{cy}) rect=({left:.0},{top:.0},{:.0},{:.0})", w * scale, h * scale));
             }
         }
+    }
+}
+
+/// Пока островок танцует, 25 раз в секунду сообщать, насколько громко сейчас играет звук.
+fn level_loop(app: AppHandle) {
+    saar_sys::init_thread();
+    let mut meter: Option<saar_sys::Meter> = None;
+    let mut opened = std::time::Instant::now();
+    selftest(format!("probe meter={:?}", saar_sys::Meter::open().and_then(|m| m.peak())));
+    loop {
+        if !app.state::<Shared>().dancing.load(Ordering::Relaxed) {
+            meter = None;
+            std::thread::sleep(Duration::from_millis(250));
+            continue;
+        }
+        // Устройство вывода могло смениться (наушники) — измеритель переоткрывается раз в 3 секунды.
+        if meter.is_none() || opened.elapsed() > Duration::from_secs(3) {
+            meter = saar_sys::Meter::open();
+            opened = std::time::Instant::now();
+        }
+        if let Some(peak) = meter.as_ref().and_then(|m| m.peak()) {
+            let _ = app.emit("level", peak);
+        }
+        std::thread::sleep(Duration::from_millis(40));
     }
 }
 
@@ -497,7 +529,7 @@ pub fn run() {
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_state,
-            running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit
+            running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -549,6 +581,8 @@ pub fn run() {
             std::thread::spawn(move || hit_loop(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || poll_loop(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || level_loop(handle));
             Ok(())
         })
         .run(tauri::generate_context!())

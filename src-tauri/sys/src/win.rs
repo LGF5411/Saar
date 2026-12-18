@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER,
     BI_RGB, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
-use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::Com::{
@@ -532,5 +532,25 @@ fn file_description(path: &str) -> Option<String> {
         } else {
             Some(name)
         }
+    }
+}
+
+/* ---------- громкость звука прямо сейчас (для «танца» под музыку) ---------- */
+
+/// Измеритель уровня на устройстве вывода по умолчанию. Держать в одном потоке.
+pub struct Meter(IAudioMeterInformation);
+
+impl Meter {
+    pub fn open() -> Option<Self> {
+        unsafe {
+            let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+            device.Activate(CLSCTX_ALL, None).ok().map(Meter)
+        }
+    }
+
+    /// Пиковый уровень звука за последний миг: 0 — тишина, 1 — максимум.
+    pub fn peak(&self) -> Option<f32> {
+        unsafe { self.0.GetPeakValue().ok() }
     }
 }

@@ -44,6 +44,9 @@ img { display: block; }
 #goo.flat { filter: none; }
 #goo i { position: absolute; left: 0; top: 0; background: var(--bg); will-change: transform, width, height; }
 #g-buddy.lit { background: var(--claude); }
+#goo i.wave { width: 22px; height: 22px; border-radius: 50%; opacity: 0; }
+/* Под музыку эквалайзер слушает настоящий звук, а не крутит заготовку */
+#island.live .eq:not(.off) i { animation: none; transform: scaleY(var(--v, 0.3)); transition: transform 0.07s linear; }
 
 /* «Желе»: форма чуть сжимается и отпружинивает при смене состояния */
 @keyframes jelly { 0% { scale: 1 1; } 28% { scale: 1.035 0.955; } 55% { scale: 0.985 1.02; } 78% { scale: 1.008 0.994; } 100% { scale: 1 1; } }

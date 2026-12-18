@@ -277,6 +277,7 @@ function flow(ms = 1500) {
   if (!flowing) { flowing = true; requestAnimationFrame(sync); }
 }
 function sync() {
+  let shape = null;
   for (const [el, twin] of twins) {
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
     const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
@@ -284,11 +285,72 @@ function sync() {
     twin.style.width = r.width + 'px'; twin.style.height = r.height + 'px';
     twin.style.borderRadius = (parseFloat(cs.borderTopLeftRadius) || 0) * k + 'px';
     twin.style.opacity = cs.opacity;
+    if (el === island) shape = r;
   }
+  danceFrame(shape);
   if (performance.now() < flowUntil) requestAnimationFrame(sync); else flowing = false;
 }
 ['transitionrun', 'animationstart', 'mouseover', 'mouseout', 'pointerdown', 'pointerup'].forEach((type) => document.addEventListener(type, () => flow(900), true));
 window.addEventListener('resize', () => flow(300));
+/* ---------- танец под музыку ---------- */
+// Когда в капсуле играет музыка, её кромка идёт волнами в такт настоящему звуку:
+// программа 25 раз в секунду сообщает громкость («level»), капли по краю поднимаются и опускаются.
+// Если уровень узнать нельзя (нет звукового устройства) — мягкий запасной ритм.
+const waves = [...document.querySelectorAll('#goo .wave')];
+const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+const D = { on: false, level: 0, smooth: 0, avg: 0, kick: 0, lastLevelAt: 0, start: 0 };
+function wantDance() {
+  return !!(S.media && S.media.playing && S.mode === 'compact' && S.kind === 'media' && !still.matches);
+}
+function danceCheck() {
+  const want = wantDance();
+  if (want === D.on) return;
+  D.on = want; D.start = performance.now();
+  island.classList.toggle('live', want);
+  invoke('dance', { on: want });
+  if (want) danceLoop(); else flow(600);
+}
+function danceLoop() {
+  if (!D.on) return;
+  flow(200);
+  requestAnimationFrame(danceLoop);
+}
+function danceFrame(r) {
+  const t = performance.now() / 1000;
+  if (D.on && performance.now() - D.lastLevelAt > 600) {
+    // Запасной ритм ~110 ударов в минуту.
+    const beat = (t * 1.83) % 1;
+    D.level = 0.22 + 0.5 * Math.exp(-beat * 5) + 0.08 * Math.sin(t * 7.3);
+  }
+  const target = D.on ? Math.min(1, D.level * 1.9) : 0;
+  D.smooth += (target - D.smooth) * (target > D.smooth ? 0.45 : 0.12);      // быстро вверх, плавно вниз
+  D.avg += (target - D.avg) * 0.04;
+  if (target - D.avg > 0.16 && D.kick < 0.4) D.kick = 1;                     // удар: резкий скачок громкости
+  D.kick *= 0.9;
+  const L = D.smooth, amp = 3 + 9 * L + 5 * D.kick;
+  const live = r && L > 0.02;
+  waves.forEach((w, i) => {
+    if (!live) { w.style.opacity = 0; return; }
+    const bottom = i < 7, n = bottom ? 7 : 5, k = bottom ? i : i - 7;
+    const x = r.left + 20 + (r.width - 40) * (k / (n - 1));
+    const out = amp * L * (0.5 + 0.5 * Math.sin(t * (4.2 + k * 0.9) + k * 1.7 + (bottom ? 0 : 2))) * (bottom ? 1 : 0.5);
+    const y = bottom ? r.bottom - 22 + 1 + out : r.top - 1 - out;
+    w.style.opacity = 1;
+    w.style.transform = `translate(${x - 11}px, ${y}px)`;
+  });
+  // Эквалайзер и кружок музыки дышат тем же звуком.
+  if (D.on) {
+    document.querySelectorAll('#island .eq i').forEach((bar, i) => bar.style.setProperty('--v', (0.22 + 0.78 * L * (0.55 + 0.45 * Math.sin(t * (9 + i * 2.3) + i))).toFixed(3)));
+  }
+  const g = twins[0][1];
+  if (live && r) {       // капсула слегка раздувается на ударе
+    const dx = 0.8 * D.kick, dy = 1.2 * D.kick;      // вбок почти не растёт — иначе тянется к соседним кружкам
+    g.style.transform = `translate(${r.left - dx}px, ${r.top - dy}px)`;
+    g.style.width = r.width + dx * 2 + 'px'; g.style.height = r.height + dy * 2 + 'px';
+  }
+}
+listen('level', (e) => { D.level = Number(e.payload) || 0; D.lastLevelAt = performance.now(); });
+
 function jelly() {
   island.classList.remove('jelly'); void island.offsetWidth; island.classList.add('jelly');
 }
@@ -349,6 +411,7 @@ function render() {
     update(list, cur);        // сначала цифры, потом замер размеров
     layout(list);
     if (selftest) { clearTimeout(mapTimer); mapTimer = setTimeout(writeMap, 700); }
+    danceCheck();
   }
   update(list, cur);
 }

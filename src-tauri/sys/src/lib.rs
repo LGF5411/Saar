@@ -160,6 +160,11 @@ mod stub {
     pub fn mic_in_use() -> Option<String> { None }
     pub fn mic_muted() -> Option<bool> { None }
     pub fn mic_toggle() -> Option<bool> { None }
+    pub struct Meter;
+    impl Meter {
+        pub fn open() -> Option<Self> { None }
+        pub fn peak(&self) -> Option<f32> { None }
+    }
 }
 #[cfg(not(windows))]
 pub use stub::*;
