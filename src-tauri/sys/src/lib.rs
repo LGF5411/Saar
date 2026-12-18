@@ -283,6 +283,7 @@ mod stub {
     pub fn media() -> Option<Media> { None }
     pub fn media_art() -> Option<Vec<u8>> { None }
     pub fn media_control(_action: &str) {}
+    pub fn media_seek(_ms: i64) -> bool { false }
     pub fn audio() -> Option<Audio> { None }
     pub fn power() -> Option<Power> { None }
     pub fn fullscreen() -> bool { false }

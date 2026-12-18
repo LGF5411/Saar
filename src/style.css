@@ -456,3 +456,10 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .row.gap { gap: 8px; margin-top: 2px; }
 .hint.bad { color: var(--alarm); }
 #note.field.area { height: 132px; }
+
+/* ---------- музыка: перемотка и громкость в карточке ---------- */
+.seekzone { flex: 1; height: 26px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
+.seekzone .track { flex: 1; transition: height 0.2s var(--spring); }
+.seekzone:hover .track, .seekzone.drag .track { height: 8px; border-radius: 4px; }
+.seekzone.drag .track i { transition: none; }
+.vol.slim { margin-top: 6px; height: 40px; background: none; padding: 0 2px; color: var(--muted); }

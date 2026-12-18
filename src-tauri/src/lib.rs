@@ -82,6 +82,16 @@ fn ready(state: State<Shared>) {
     state.resend.store(true, Ordering::Relaxed);
 }
 
+/// Перемотка трека: полоска в карточке музыки.
+#[tauri::command]
+fn media_seek(ms: i64) {
+    std::thread::spawn(move || {
+        saar_sys::init_thread();
+        let ok = saar_sys::media_seek(ms);
+        selftest(format!("media_seek {ms} ok={ok}"));
+    });
+}
+
 #[tauri::command]
 fn media_control(action: String) {
     std::thread::spawn(move || {
@@ -824,7 +834,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
-            snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan
+            snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

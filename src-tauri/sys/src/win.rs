@@ -115,6 +115,14 @@ pub fn media_art() -> Option<Vec<u8>> {
 }
 
 /// action: "toggle" | "next" | "prev"
+/// Перемотать текущий трек на нужное место (миллисекунды). Работает, если плеер это умеет.
+pub fn media_seek(ms: i64) -> bool {
+    session()
+        .and_then(|s| s.TryChangePlaybackPositionAsync(ms.max(0) * 10_000).ok())
+        .and_then(|op| op.get().ok())
+        .unwrap_or(false)
+}
+
 pub fn media_control(action: &str) {
     if let Some(s) = session() {
         let op = match action {

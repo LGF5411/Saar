@@ -357,6 +357,29 @@ function lyricTick() {
 }
 setInterval(lyricTick, 200);
 
+/* ---------- перемотка трека ---------- */
+// Полоску времени можно нажать или потянуть: плеер переходит на это место (если умеет).
+let seekZone = null, seekHold = 0;
+function seekMove(e) {
+  const r = seekZone.getBoundingClientRect(), k = clamp((e.clientX - r.left) / r.width);
+  S.media.position_ms = Math.round(S.media.duration_ms * k);
+  seekHold = Date.now() + 1500;
+  update();
+}
+document.addEventListener('pointerdown', (e) => {
+  const zone = e.target.closest && e.target.closest('.seekzone');
+  if (!zone || !S.media || !S.media.duration_ms) return;
+  seekZone = zone; zone.classList.add('drag');
+  try { zone.setPointerCapture(e.pointerId); } catch {}
+  seekMove(e);
+});
+document.addEventListener('pointermove', (e) => { if (seekZone && S.media) seekMove(e); });
+document.addEventListener('pointerup', () => {
+  if (!seekZone) return;
+  seekZone.classList.remove('drag'); seekZone = null;
+  if (S.media) { seekHold = Date.now() + 1500; lyrIdx = -2; invoke('media_seek', { ms: S.media.position_ms }); }
+});
+
 /* ---------- настроение жучка ---------- */
 // Жучок не меняет лицо случайно: настроение — это то, что сейчас происходит.
 let lastMood = '', petUntil = 0, petMood = 'love', lastTouch = Date.now();
@@ -780,12 +803,13 @@ function pageAct(cur) {
       ${eq(m.playing, true)}
     </div>
     ${S.lyrics ? (S.lyrics.state === 'ok' ? '<div class="lyr" data-b="lyr"><div class="l-side"></div><div class="l-now"></div><div class="l-side"></div></div>' : `<div class="lyr wait"><div class="hint">${icon('text', 13)}ищу текст песни…</div></div>`) : ''}
-    ${m.duration_ms ? '<div class="scrub"><span data-b="mpos"></span><div class="track"><i data-b="mbar"></i></div><span data-b="mleft"></span></div>' : ''}
+    ${m.duration_ms ? '<div class="scrub"><span data-b="mpos"></span><div class="seekzone" role="slider" aria-label="Перемотка"><div class="track"><i data-b="mbar"></i></div></div><span data-b="mleft"></span></div>' : ''}
     <div class="transport">
       <button class="glyph" data-a="m-prev" aria-label="Предыдущий трек">${solid('prev', 24)}</button>
       <button class="glyph" data-a="m-toggle" aria-label="${m.playing ? 'Пауза' : 'Играть'}">${solid(m.playing ? 'pause' : 'play', 30)}</button>
       <button class="glyph" data-a="m-next" aria-label="Следующий трек">${solid('next', 24)}</button>
-    </div>`;
+    </div>
+    <div class="vol slim">${icon(S.audio && S.audio.muted ? 'mute' : 'volume', 17)}<input type="range" id="vol" min="0" max="100" value="${S.audio ? S.audio.volume : 50}" aria-label="Громкость" ${S.audio || !T ? '' : 'disabled'}><b data-b="vol">${S.audio ? S.audio.volume : '—'}</b></div>`;
 }
 
 function pageNew() {
@@ -1318,6 +1342,8 @@ island.addEventListener('mouseenter', () => clearTimeout(leaveTimer));
 /* ---------- события системы ---------- */
 listen('media', (e) => {
   if (isDemo) return;        // в примере музыка ненастоящая
+  // Сразу после перемотки плеер ещё секунду сообщает старое место — верим своему.
+  if (e.payload && S.media && Date.now() < seekHold && e.payload.title === S.media.title) e.payload.position_ms = S.media.position_ms;
   S.media = e.payload || null;
   loadLyrics();
   if (!S.media) { S.art = null; tintFromArt(null); if (S.current === 'media') S.current = null; }
