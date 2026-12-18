@@ -13,7 +13,7 @@ const goo = $('#goo'), twins = [[island, $('#g-island')], [bubble, $('#g-bubble'
 const WIN_W = 760;      // ширина окна из tauri.conf.json — менять вместе
 const TOP = 8;          // отступ капсулы от края экрана (--top в style.css)
 const CARD_W = 680;
-const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['settings', 'gear', 'Настройки']];
+const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['ai', 'spark', 'ИИ'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['settings', 'gear', 'Настройки']];
 const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
@@ -54,7 +54,7 @@ const S = {
   clips: [],         // история буфера обмена: только в памяти, после перезапуска пусто
   copied: -1,        // какой элемент истории только что скопирован
   mic: { app: null, muted: null },
-  note: store.get('note', ''), ai: store.get('ai', 'duck'),
+  note: store.get('note', ''), ai: store.get('ai', 'duck'), aiq: store.get('aiq', ''), aiOut: store.get('aiOut', 'mini'),
   reminders: store.get('reminders', []), remError: false,
   gameOn: store.get('game', true), game: false, perf: false, perfFail: false, procs: null,
   auto: null, version: '',
@@ -152,22 +152,46 @@ async function loadWeather() {
 
 /* ---------- быстрый поиск и вопрос к ИИ ---------- */
 // Строка на «Главной»: Enter — Google, Ctrl+Enter — выбранный ИИ. Всё открывается в мини-окне.
+// Каждый ИИ: id, имя, адрес, адрес с готовым вопросом (если сайт так умеет), пояснение.
 const AIS = [
-  ['duck', 'Duck.ai', (q) => (q ? `https://duckduckgo.com/?q=${q}&ia=chat&bang=1` : 'https://duck.ai/')],            // бесплатно, без входа
-  ['pplx', 'Perplexity', (q) => (q ? `https://www.perplexity.ai/search/new?q=${q}` : 'https://www.perplexity.ai/')],   // бесплатно, с источниками
-  ['claude', 'Claude', (q) => (q ? `https://claude.ai/new?q=${q}` : 'https://claude.ai/new')],                         // твоя подписка
+  ['chatgpt', 'ChatGPT', 'https://chatgpt.com/', (q) => `https://chatgpt.com/?q=${q}`, 'свой аккаунт · картинки'],
+  ['gemini', 'Gemini', 'https://gemini.google.com/app', null, 'вход Google · картинки'],
+  ['claude', 'Claude', 'https://claude.ai/new', (q) => `https://claude.ai/new?q=${q}`, 'твоя подписка'],
+  ['duck', 'Duck.ai', 'https://duck.ai/', (q) => `https://duckduckgo.com/?q=${q}&ia=chat&bang=1`, 'бесплатно, без входа'],
+  ['pplx', 'Perplexity', 'https://www.perplexity.ai/', (q) => `https://www.perplexity.ai/search/new?q=${q}`, 'бесплатно, с источниками'],
+  ['copilot', 'Copilot', 'https://copilot.microsoft.com/', null, 'бесплатно · картинки'],
 ];
-const aiNow = () => AIS.find((a) => a[0] === S.ai) || AIS[0];
-function ask(where) {
-  const el = $('#ask'), raw = el ? el.value.trim() : '', q = encodeURIComponent(raw);
-  const ai = aiNow();
-  const app = where === 'google' ? { id: 'google', name: 'Google', url: raw ? `https://www.google.com/search?q=${q}` : 'https://www.google.com/' }
-    : { id: ai[0] === 'claude' ? 'claude' : 'ai-' + ai[0], name: ai[1], url: ai[2](q) };
-  if (el) el.value = '';
+const aiNow = () => AIS.find((a) => a[0] === S.ai) || AIS[3];
+// Открыть ИИ с вопросом: где сайт принимает вопрос в адресе — подставить, иначе положить в буфер (вставить Ctrl+V).
+function aiOpen(ai, raw) {
+  const pasted = !!(raw && !ai[3]);
+  const url = raw && ai[3] ? ai[3](encodeURIComponent(raw)) : ai[2];
+  if (pasted) { ownCopy = raw; invoke('copy_text', { text: raw }); }
   typing(false);
-  if (!T) S.mini = { id: app.id, title: app.name, full: false };
-  invoke('mini_open', { id: app.id, url: app.url, title: app.name });
+  if (S.aiOut === 'browser') invoke('launch_app', { path: url });
+  else {
+    const id = ai[0] === 'claude' ? 'claude' : 'ai-' + ai[0];
+    if (!T) S.mini = { id, title: ai[1], full: false };
+    invoke('mini_open', { id, url, title: ai[1] });
+  }
   setMode('compact');
+  if (pasted) toast('clip', 'Запрос в буфере', 'вставь Ctrl+V');
+}
+function ask(where) {
+  const el = $('#ask'), raw = el ? el.value.trim() : '';
+  if (el) el.value = '';
+  if (where !== 'google') return aiOpen(aiNow(), raw);
+  typing(false);
+  if (!T) S.mini = { id: 'google', title: 'Google', full: false };
+  invoke('mini_open', { id: 'google', url: raw ? `https://www.google.com/search?q=${encodeURIComponent(raw)}` : 'https://www.google.com/', title: 'Google' });
+  setMode('compact');
+}
+function pageAi() {
+  const tiles = AIS.map((ai) => `<button class="tile ai" data-a="ai-open" data-v="${ai[0]}" aria-label="Открыть ${ai[1]}"><div class="t-top"><img src="${favicon(ai[2])}" alt=""><b>${ai[1]}</b></div><div class="t-sub">${icon(ai[3] ? 'check' : 'clip', 13)}${ai[4]}</div></button>`).join('');
+  return `<textarea class="field area short" id="aiq" placeholder="Вопрос или описание картинки — уйдёт в тот ИИ, который выберешь ниже" spellcheck="false" aria-label="Запрос к ИИ">${esc(S.aiq)}</textarea>
+    <div class="buttons"><span class="hint grow">${icon('info', 13)}${icon('check', 13)} — вопрос подставится сам · ${icon('clip', 13)} — ляжет в буфер, вставь Ctrl+V</span><button class="cap small" data-a="aiq-paste">${icon('clip', 14)}Из буфера</button></div>
+    <div class="tiles three" style="margin-top:10px">${tiles}</div>
+    <div class="set" style="margin-top:8px">${icon('globe', 18)}<span class="grow">Открывать в обычном браузере<small>включи, если сайт не даёт войти в мини-окне (так бывает со входом через Google)</small></span><button class="switch ${S.aiOut === 'browser' ? 'on' : ''}" data-a="ai-out" role="switch" aria-checked="${S.aiOut === 'browser'}" aria-label="Открывать в обычном браузере"><i></i></button></div>`;
 }
 
 /* ---------- игра: игровой режим и «перед игрой» ---------- */
@@ -661,7 +685,7 @@ function signature(list, cur) {
   return JSON.stringify([
     list.map((a) => a.id + a.kind), cur && cur.id, S.page, S.newMin, S.mode,
     S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state, S.snip && [S.snip.kind, S.snip.ok, S.snip.text, S.snip.path],
-    S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.ai, S.reminders.map((r) => r.id), S.remError,
+    S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.ai, S.aiOut, S.reminders.map((r) => r.id), S.remError,
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
@@ -878,7 +902,7 @@ function pageHome() {
     <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти в Google или спросить ИИ" autocomplete="off" spellcheck="false" aria-label="Поиск или вопрос">
       <button class="cap" data-a="ask-google" title="Enter">${icon('globe', 15)}Google</button>
       <button class="cap" data-a="ask-ai" title="Ctrl+Enter">${icon('spark', 15)}${ai[1]}</button>
-      <button class="tab" data-a="ask-next" aria-label="Сменить ИИ" title="Сменить ИИ: Duck.ai, Perplexity, Claude">${icon('restart')}</button></div>
+      <button class="tab" data-a="ask-next" aria-label="Сменить ИИ" title="Сменить ИИ: ChatGPT, Gemini, Claude, Duck.ai, Perplexity, Copilot">${icon('restart')}</button></div>
     <div class="tiles three">
       <button class="tile" data-a="page" data-v="${S.city || !T ? 'weather' : 'city'}" aria-label="Погода подробно">${weather}</button>
       <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
@@ -1044,7 +1068,7 @@ function cardHTML(list, cur, page) {
   const body = page === 'act' ? pageAct(cur) : page === 'new' ? pageNew() : page === 'weather' ? pageWeather()
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
-    : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl() : pageHome();
+    : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl() : pageHome();
   // Вкладки сверху: большие, с подписями — всё главное в одно нажатие.
   const at = page === 'city' ? 'weather' : page === 'add' ? 'home' : page;
   const nav = NAV.map(([v, ic, label]) => `<button class="nt ${at === v ? 'on' : ''}" data-a="page" data-v="${v === 'weather' && !S.city && T ? 'city' : v}">${icon(ic, 19)}<span>${label}</span></button>`).join('');
@@ -1152,7 +1176,7 @@ function go(page) {
   S.remError = false;
   if (page === 'settings') invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); });
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
-  if (!['city', 'add', 'note', 'new', 'clip', 'text', 'home'].includes(page)) typing(false);
+  if (!['city', 'add', 'note', 'new', 'clip', 'text', 'home', 'ai'].includes(page)) typing(false);
   S.clipQuery = ''; S.textDone = ''; S.confirm = null;
   S.copied = -1;
   render();
@@ -1173,6 +1197,7 @@ document.addEventListener('pointerdown', (e) => {
   if (e.target.closest('input, textarea')) typing(true);
 });
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'aiq') { S.aiq = e.target.value; store.set('aiq', S.aiq); }
   if (e.target.id === 'note') { S.note = e.target.value; store.set('note', S.note); }
   if (e.target.id === 'clipq') { S.clipQuery = e.target.value; render(); }
   if (e.target.id === 'text') { S.text = e.target.value; store.set('text', S.text); S.textDone = ''; update(); }
@@ -1219,6 +1244,9 @@ const actions = {
   hide: () => setMode('hidden'),
   collapse: () => setMode('compact'),
   'ask-google': () => ask('google'),
+  'ai-open': (v) => { const ai = AIS.find((a) => a[0] === v); if (ai) aiOpen(ai, S.aiq.trim()); },
+  'ai-out': () => { S.aiOut = S.aiOut === 'browser' ? 'mini' : 'browser'; store.set('aiOut', S.aiOut); render(); },
+  'aiq-paste': () => { if (S.clips[0] != null) { S.aiq = S.clips[0]; store.set('aiq', S.aiq); const el = $('#aiq'); if (el) el.value = S.aiq; } },
   'ask-ai': () => ask('ai'),
   'ask-next': () => { const typed = ($('#ask') || {}).value || ''; S.ai = AIS[(AIS.indexOf(aiNow()) + 1) % AIS.length][0]; store.set('ai', S.ai); render(); const el = $('#ask'); if (el) el.value = typed; },
   'game-toggle': () => { S.gameOn = !S.gameOn; store.set('game', S.gameOn); invoke('game_mode', { on: S.gameOn }); render(); },

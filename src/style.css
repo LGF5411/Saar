@@ -473,3 +473,13 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .ask .cap { color: var(--text); }
 .ask .cap svg { color: var(--system); }
 .ask .tab { color: var(--muted); }
+
+/* ---------- вкладка «ИИ» ---------- */
+.tile.ai { min-height: 78px; gap: 7px; }
+.tile.ai .t-top { display: flex; align-items: center; gap: 10px; }
+.tile.ai img { width: 22px; height: 22px; border-radius: 6px; }
+.tile.ai b { font-weight: 600; font-size: 14px; }
+.nt { padding: 0 6px; }
+.tile.ai .t-top > :first-child { width: 22px; height: 22px; flex: none; border-radius: 6px; }
+.tile.ai b { color: var(--text); }
+.tile.ai .t-top svg { color: var(--system); }

@@ -171,6 +171,8 @@ Tap "page:note" 3
 Tap "#remind" 2
 [System.Windows.Forms.SendKeys]::SendWait("in test"); Start-Sleep 1
 Tap "page:home" 2
+Tap "page:ai" 3; Shot "42-ai"
+Tap "page:home" 2
 Tap "#ask" 2
 [System.Windows.Forms.SendKeys]::SendWait("saar island test"); Start-Sleep 1
 Tap "ask-google" 12; Shot "41-google"
