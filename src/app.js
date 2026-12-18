@@ -8,6 +8,7 @@ const listen = T ? T.event.listen : async () => {};
 const $ = (s, r = document) => r.querySelector(s);
 const island = $('#island'), compact = $('#compact'), card = $('#card');
 const ring = $('#ring rect'), bubble = $('#bubble'), buddy = $('#buddy');
+const goo = $('#goo'), twins = [[island, $('#g-island')], [bubble, $('#g-bubble')], [buddy, $('#g-buddy')]];
 
 const WIN_W = 480;      // ширина окна из tauri.conf.json — менять вместе
 const TOP = 8;          // отступ капсулы от края экрана (--top в style.css)
@@ -267,8 +268,40 @@ function toast(icon, label, value, level) {
   render();
 }
 
+/* ---------- жидкое движение ---------- */
+// Чёрные формы живут в отдельном слое с «жидким» фильтром и каждый кадр повторяют
+// положение капсулы и кружков. Цикл работает только пока что-то движется.
+let flowUntil = 0, flowing = false;
+function flow(ms = 1500) {
+  flowUntil = Math.max(flowUntil, performance.now() + ms);
+  if (!flowing) { flowing = true; requestAnimationFrame(sync); }
+}
+function sync() {
+  for (const [el, twin] of twins) {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
+    twin.style.transform = `translate(${r.left}px, ${r.top}px)`;
+    twin.style.width = r.width + 'px'; twin.style.height = r.height + 'px';
+    twin.style.borderRadius = (parseFloat(cs.borderTopLeftRadius) || 0) * k + 'px';
+    twin.style.opacity = cs.opacity;
+  }
+  if (performance.now() < flowUntil) requestAnimationFrame(sync); else flowing = false;
+}
+['transitionrun', 'animationstart', 'mouseover', 'mouseout', 'pointerdown', 'pointerup'].forEach((type) => document.addEventListener(type, () => flow(900), true));
+window.addEventListener('resize', () => flow(300));
+function jelly() {
+  island.classList.remove('jelly'); void island.offsetWidth; island.classList.add('jelly');
+}
+let flatTimer;
+function gooMode(mode) {
+  goo.dataset.mode = mode;
+  clearTimeout(flatTimer);
+  // Тонкая полоска спрятанного островка под «жидким» фильтром исчезла бы — там он выключен.
+  if (mode === 'hidden') flatTimer = setTimeout(() => goo.classList.add('flat'), 430); else goo.classList.remove('flat');
+}
+
 /* ---------- отрисовка ---------- */
-let lastSig = '';
+let lastSig = '', lastFace = '', lastPageKey = '', lastGlow = null;
 function pageOf(cur) {
   // Какая страница карточки показана: выбранная, иначе текущая задача, иначе «дом».
   if (S.page) return S.page;
@@ -306,6 +339,7 @@ function render() {
     const typed = field && { id: field.id, value: field.value, at: field.selectionStart };
     compact.innerHTML = compactHTML(cur);
     card.innerHTML = cardHTML(list, cur, page);
+    motion(cur, page);
     const area = card.querySelector('.scroll'); if (area) area.scrollTop = scrollTop;
     const again = typed && typed.id && document.getElementById(typed.id);
     if (again) { again.value = typed.value; again.focus(); try { again.setSelectionRange(typed.at, typed.at); } catch {} }
@@ -317,6 +351,40 @@ function render() {
     if (selftest) { clearTimeout(mapTimer); mapTimer = setTimeout(writeMap, 700); }
   }
   update(list, cur);
+}
+
+// Что из содержимого сменилось — то и «всплывает»; заодно капсула пружинит.
+function motion(cur, page) {
+  const face = [S.mode, S.kind, S.mode === 'compact' && cur && cur.id, S.toast && S.toast.label, S.mini.id].join('|');
+  if (face !== lastFace) {
+    if (lastFace) { compact.classList.remove('swap'); void compact.offsetWidth; compact.classList.add('swap'); jelly(); }
+    lastFace = face;
+  }
+  const body = card.querySelector('.body');
+  const pageKey = S.mode === 'open' ? page + '|' + (page === 'act' && cur ? cur.id : '') : '';
+  if (body && pageKey && pageKey !== lastPageKey) {
+    body.classList.add('swap');
+    body.querySelectorAll('.dock, .hours, .presets, .row').forEach((group) => [...group.children].forEach((el, i) => el.style.setProperty('--i', i)));
+  }
+  lastPageKey = pageKey;
+  // Подсветка вкладки перетекает со старого места на новое, растягиваясь по пути.
+  const foot = card.querySelector('.foot'), on = card.querySelector('.tab.on');
+  if (foot && on) {
+    const glow = document.createElement('i'); glow.className = 'tabglow';
+    const x = on.offsetLeft, w = on.offsetWidth;
+    glow.style.width = w + 'px'; glow.style.transform = `translateX(${x}px)`;
+    foot.prepend(glow);
+    if (lastGlow != null && lastGlow !== x && S.mode === 'open' && glow.animate) {
+      const from = Math.min(lastGlow, x), span = Math.abs(lastGlow - x) + w;
+      glow.animate([
+        { transform: `translateX(${lastGlow}px) scaleX(1)` },
+        { transform: `translateX(${from}px) scaleX(${span / w})`, offset: 0.42 },
+        { transform: `translateX(${x}px) scaleX(1)` },
+      ], { duration: 460, easing: 'cubic-bezier(0.3, 0.9, 0.3, 1)' });
+    }
+    lastGlow = x;
+  }
+  flow();
 }
 
 function compactHTML(cur) {
@@ -558,7 +626,7 @@ function cardHTML(list, cur, page) {
   const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="Новый таймер">${icon('timer')}<sup>+</sup></button>`;
   const player = page === 'act' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
   const gear = homeOn ? `<button class="tab ${page === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Настройки">${icon('gear')}</button>` : '';
-  return `${body}<div class="foot">${home}${tabs}${plus}${gear}<span class="grow"></span>${player}<button class="cap small" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
+  return `<div class="body">${body}</div><div class="foot">${home}${tabs}${plus}${gear}<span class="grow"></span>${player}<button class="cap small" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
 }
 
 // Меняющиеся цифры и полоски — без пересборки разметки, чтобы не терять нажатия.
@@ -614,13 +682,21 @@ function layout(list = stack()) {
     w = S.kind === 'idle' && S.weather ? WIDTH.idleWeather : WIDTH[S.kind] || WIDTH.idle;
     island.style.width = w + 'px'; island.style.height = '';
     // Слева — значок Claude, справа — кружок задачи; вся группа остаётся по центру.
-    const shift = 21 - (hasBubble ? 21 : 0);
+    // Зазор 11 px: при меньшем «жидкий» фильтр склеивает соседей и в покое.
+    const shift = 23.5 - (hasBubble ? 23.5 : 0);
     island.style.marginLeft = shift + 'px';
-    bubble.style.transform = `translateX(${w / 2 + 6 + shift}px)`;
-    buddy.style.transform = `translateX(${shift - w / 2 - 42}px)`;
-    rect = [(WIN_W - w) / 2 + shift - 48, 0, w + 54 + (hasBubble ? 42 : 0), TOP + 36 + 6];
+    // Кружки «вытекают» из краёв капсулы: скрытый сидит внутри её края, видимый — рядом.
+    bubble.style.transform = `translateX(${hasBubble ? w / 2 + 11 + shift : w / 2 - 34 + shift}px)`;
+    buddy.style.transform = `translateX(${shift - w / 2 - 47}px)`;
+    rect = [(WIN_W - w) / 2 + shift - 53, 0, w + 59 + (hasBubble ? 47 : 0), TOP + 36 + 6];
   }
-  if (S.mode !== 'compact') island.style.marginLeft = '';
+  if (S.mode !== 'compact') {
+    island.style.marginLeft = '';
+    // Карточка и полоска втягивают кружки в себя.
+    bubble.style.transform = 'translateX(-18px)'; buddy.style.transform = 'translateX(-18px)';
+  }
+  $('#g-buddy').classList.toggle('lit', S.mini.id === 'claude' && S.mode === 'compact');
+  flow();
   bubble.classList.toggle('on', hasBubble);
   buddy.classList.toggle('on', hasBuddy);
   // Область нажатий: растёт сразу, сжимается после анимации.
@@ -636,6 +712,7 @@ function setMode(mode) {
   if (mode !== 'compact') S.toast = null;
   if (mode !== 'open') { S.page = null; typing(false); }
   island.dataset.mode = mode;
+  gooMode(mode);
   render();
   invoke('note', { text: `mode=${mode} kind=${S.kind}` });
 }
@@ -905,8 +982,10 @@ setInterval(loadWeather, 15 * 60e3);
   if (!T) document.documentElement.classList.add('demo');
   selftest = !!(boot && boot.selftest); S.version = (boot && boot.version) || '';
   if (!T || (boot && boot.demo)) demo();
+  gooMode(S.mode);
   render();
   layout();
+  flow(2500);
   invoke('ready');
   invoke('mini_state');
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });

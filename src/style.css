@@ -33,12 +33,34 @@ img { display: block; }
   position: absolute; top: var(--top); left: 50%;
   width: 178px; height: 36px;
   transform: translateX(-50%);
-  background: var(--bg);
   border-radius: 18px;
   overflow: hidden;
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.18);
-  transition: width var(--move), height var(--move), border-radius 0.4s ease, top 0.4s ease, opacity 0.25s ease, box-shadow 0.4s ease, scale 0.3s ease;
+  transition: width var(--move), height var(--move), margin-left var(--move), border-radius 0.45s ease, top 0.4s ease, opacity 0.25s ease, scale 0.5s var(--spring);
 }
+
+/* Жидкий слой: формы повторяют капсулу и кружки (их ведёт sync() в app.js) */
+#goo { position: absolute; inset: 0; pointer-events: none; filter: url(#gooey) drop-shadow(0 5px 12px rgba(0, 0, 0, 0.2)); transition: filter 0.4s ease; }
+#goo[data-mode="open"] { filter: url(#gooey) drop-shadow(0 20px 30px rgba(0, 0, 0, 0.34)); }
+#goo.flat { filter: none; }
+#goo i { position: absolute; left: 0; top: 0; background: var(--bg); will-change: transform, width, height; }
+#g-buddy.lit { background: var(--claude); }
+
+/* «Желе»: форма чуть сжимается и отпружинивает при смене состояния */
+@keyframes jelly { 0% { scale: 1 1; } 28% { scale: 1.035 0.955; } 55% { scale: 0.985 1.02; } 78% { scale: 1.008 0.994; } 100% { scale: 1 1; } }
+#island.jelly { animation: jelly 0.62s ease-out; }
+/* Содержимое проявляется из размытия — как сквозь воду */
+@keyframes surface { from { opacity: 0; filter: blur(7px); transform: translateY(6px) scale(0.94); } to { opacity: 1; filter: none; transform: none; } }
+@keyframes drop { from { opacity: 0; filter: blur(5px); transform: translateY(-8px) scale(0.6); } 60% { transform: translateY(2px) scale(1.06); } to { opacity: 1; filter: none; transform: none; } }
+#compact.swap .c-main > * { animation: surface 0.42s var(--spring) both; }
+#compact.swap .c-main > :nth-child(2) { animation-delay: 0.04s; }
+#compact.swap .c-main > :nth-child(n+3) { animation-delay: 0.08s; }
+.body.swap > * { animation: surface 0.5s var(--spring) both; }
+.body.swap > :nth-child(2) { animation-delay: 0.05s; }
+.body.swap > :nth-child(3) { animation-delay: 0.1s; }
+.body.swap > :nth-child(n+4) { animation-delay: 0.15s; }
+.body.swap .tile, .body.swap .tool { animation: surface 0.5s var(--spring) both; }
+.body.swap .tile:nth-child(2), .body.swap .tool:nth-child(2) { animation-delay: 0.07s; }
+.body.swap .app, .body.swap .hour, .body.swap .round, .body.swap .presets .cap { animation: drop 0.5s var(--spring) both; animation-delay: calc(0.12s + var(--i, 0) * 0.028s); }
 #island[data-kind="idle"][data-mode="open"] { --accent: var(--system); }
 #island[data-kind="timer"] { --accent: var(--timer); }
 #island[data-kind="media"] { --accent: var(--media); }
@@ -49,8 +71,8 @@ img { display: block; }
 #island[data-mode="compact"]:hover { scale: 1.02; }
 #island[data-kind="mini"][data-mode="compact"]:hover, #island[data-kind="mini"][data-mode="compact"]:active { scale: 1; }
 #island[data-mode="compact"]:active { scale: 0.97; }
-#island[data-mode="open"] { border-radius: 34px; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 22px 48px rgba(0, 0, 0, 0.38); }
-#island[data-mode="hidden"] { top: 4px; width: 56px !important; height: 6px; border-radius: 3px; opacity: 0.5; cursor: pointer; box-shadow: none; }
+#island[data-mode="open"] { border-radius: 34px; }
+#island[data-mode="hidden"] { top: 4px; width: 56px !important; height: 6px; border-radius: 3px; opacity: 0.5; cursor: pointer; }
 #island[data-mode="hidden"]:hover { opacity: 1; width: 72px !important; }
 
 /* ---------- свёрнутый вид ---------- */
@@ -100,17 +122,16 @@ img { display: block; }
 /* Вторая задача — кружок рядом */
 #bubble, #buddy {
   position: absolute; top: var(--top); left: 50%; width: 36px; height: 36px; margin-left: 0;
-  border-radius: 50%; background: var(--bg); color: var(--timer);
+  border-radius: 50%; color: var(--timer);
   display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.18);
-  opacity: 0; scale: 0.4; pointer-events: none;
-  transition: transform var(--move), opacity 0.25s ease, scale 0.45s var(--spring);
+  opacity: 0; scale: 0.5; pointer-events: none;
+  transition: transform 0.7s var(--spring), opacity 0.3s ease, scale 0.6s var(--spring);
 }
 #bubble.on, #buddy.on { opacity: 1; scale: 1; pointer-events: auto; }
 #buddy { color: var(--claude); }
 #buddy.on:hover { scale: 1.08; }
 #buddy.on:active { scale: 0.94; }
-#buddy.lit { background: var(--claude); color: #2a1408; }
+#buddy.lit { color: #2a1408; }
 #bubble.on:hover { scale: 1.08; }
 #bubble.on:active { scale: 0.94; }
 #bubble img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
@@ -171,7 +192,10 @@ img { display: block; }
 .foot { margin-top: 12px; padding-top: 8px; border-top: 0.5px solid rgba(255, 255, 255, 0.12); display: flex; align-items: center; gap: 6px; }
 .tab { width: 44px; height: 36px; border-radius: 18px; display: flex; align-items: center; justify-content: center; color: var(--muted); transition: background 0.15s ease, scale 0.2s ease; }
 .tab:hover { background: var(--fill); color: var(--text); }
-.tab.on { background: var(--fill-hover); color: var(--tab, var(--text)); }
+.tab.on { color: var(--tab, var(--text)); }
+.foot { position: relative; }
+.foot > * { position: relative; z-index: 1; }
+.foot > .tabglow { position: absolute; z-index: 0; left: 0; top: 8px; height: 36px; border-radius: 18px; background: var(--fill-hover); transform-origin: left center; pointer-events: none; }
 .tab img { width: 22px; height: 22px; border-radius: 7px; object-fit: cover; }
 
 .c-label b { font-weight: 600; color: var(--text); }
@@ -288,6 +312,7 @@ kbd { font: inherit; font-size: 11.5px; padding: 3px 7px; border-radius: 7px; ba
 
 @media (prefers-reduced-motion: reduce) {
   #island, #card, #compact, #bubble, #buddy, .track i, #ring rect { transition-duration: 0.01s; }
+  #island.jelly, #compact.swap .c-main > *, .body.swap > *, .body.swap .tile, .body.swap .tool, .body.swap .app, .body.swap .hour, .body.swap .round, .body.swap .presets .cap { animation: none; }
   .eq i, #island[data-kind="alarm"] .c-ic, #island[data-kind="alarm"] .art { animation: none; }
   .eq:not(.off) i:nth-child(1) { transform: scaleY(0.45); }
   .eq:not(.off) i:nth-child(2) { transform: scaleY(0.9); }
