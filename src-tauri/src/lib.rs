@@ -246,6 +246,21 @@ fn launch_app(path: String) {
     std::thread::spawn(move || saar_sys::launch_app(&path));
 }
 
+/// Автозапуск вместе с Windows: узнать (on = None) или переключить.
+#[tauri::command]
+fn autostart(app: AppHandle, on: Option<bool>) -> bool {
+    let manager = app.autolaunch();
+    if let Some(on) = on {
+        let _ = if on { manager.enable() } else { manager.disable() };
+    }
+    manager.is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
 /// Положить текст обратно в буфер обмена (из истории).
 #[tauri::command]
 fn copy_text(text: String) -> bool {
@@ -482,7 +497,7 @@ pub fn run() {
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_state,
-            running_apps, launch_app, typing, copy_text, mic_toggle
+            running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

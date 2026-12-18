@@ -131,6 +131,11 @@ Tap "page:new" 2
 Tap "#tname" 2
 [System.Windows.Forms.SendKeys]::SendWait("Tea{ENTER}"); Start-Sleep 3; Shot "28-named-timer"
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6; Shot "29-compact-named-timer"
+Tap "open" 3
+Tap "page:home" 2
+Tap "page:settings" 3; Shot "30-settings"
+Tap "page:add" 4; Shot "31-add-names"
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Get-Content shots\selftest.log -ErrorAction SilentlyContinue

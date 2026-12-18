@@ -274,6 +274,15 @@ img { display: block; }
 .clipitem span { flex: 1; min-width: 0; color: var(--text); font-size: 12.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .field.area { display: block; width: 100%; height: 170px; padding: 14px 16px; border-radius: 22px; resize: none; line-height: 1.45; }
 
+.set { min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 4px 2px; color: var(--system); font-size: 12.5px; }
+.set .grow { color: var(--text); line-height: 1.35; }
+.set + .set { border-top: 0.5px solid rgba(255, 255, 255, 0.1); }
+kbd { font: inherit; font-size: 11.5px; padding: 3px 7px; border-radius: 7px; background: var(--fill-hover); color: var(--text); margin-left: -6px; }
+.switch { width: 46px; height: 28px; border-radius: 14px; background: var(--fill-hover); padding: 3px; display: flex; transition: background 0.2s ease; flex: none; }
+.switch i { width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 0.35s var(--spring); }
+.switch.on { background: #34c759; }
+.switch.on i { transform: translateX(18px); }
+
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 #island[data-kind="alarm"] .c-ic, #island[data-kind="alarm"] .art { animation: pulse 1.1s ease-in-out infinite; }
 

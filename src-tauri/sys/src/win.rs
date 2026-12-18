@@ -20,6 +20,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
@@ -311,11 +312,7 @@ pub fn running_apps() -> Vec<App> {
         if SKIP.contains(&exe.as_str()) || apps.iter().any(|a| a.path.eq_ignore_ascii_case(&path)) {
             continue;
         }
-        let stem = exe.trim_end_matches(".exe");
-        let mut name = stem.to_string();
-        if let Some(first) = name.get(0..1) {
-            name = first.to_uppercase() + &name[1..];
-        }
+        let name = file_description(&path).unwrap_or_else(|| pretty(exe.trim_end_matches(".exe")));
         apps.push(App { name, path });
     }
     apps
@@ -502,5 +499,38 @@ pub fn mic_toggle() -> Option<bool> {
         let muted = endpoint.GetMute().ok()?.as_bool();
         endpoint.SetMute(!muted, std::ptr::null()).ok()?;
         Some(!muted)
+    }
+}
+
+/// Человеческое название программы из свойств файла («Google Chrome», «Блокнот»).
+fn file_description(path: &str) -> Option<String> {
+    let file = HSTRING::from(path);
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&file, None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(&file, 0, size, data.as_mut_ptr() as *mut _).ok()?;
+        // Список языков: пары (язык, кодовая страница).
+        let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut len = 0u32;
+        if !VerQueryValueW(data.as_ptr() as *const _, w!("\\VarFileInfo\\Translation"), &mut ptr, &mut len).as_bool() || len < 4 {
+            return None;
+        }
+        let pair = std::slice::from_raw_parts(ptr as *const u16, 2);
+        let key = HSTRING::from(format!("\\StringFileInfo\\{:04x}{:04x}\\FileDescription", pair[0], pair[1]));
+        let mut text: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut chars = 0u32;
+        if !VerQueryValueW(data.as_ptr() as *const _, &key, &mut text, &mut chars).as_bool() || chars < 2 {
+            return None;
+        }
+        let name = String::from_utf16_lossy(std::slice::from_raw_parts(text as *const u16, chars as usize - 1));
+        let name = name.trim().to_string();
+        if name.is_empty() || name.chars().count() > 40 {
+            None
+        } else {
+            Some(name)
+        }
     }
 }

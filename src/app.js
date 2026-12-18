@@ -53,6 +53,7 @@ const S = {
   copied: -1,        // какой элемент истории только что скопирован
   mic: { app: null, muted: null },
   note: store.get('note', ''),
+  auto: null, version: '',
 };
 
 /* ---------- мелочи ---------- */
@@ -280,7 +281,7 @@ function signature(list, cur) {
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
-    S.clips.length, S.clips[0], S.copied, S.mic,
+    S.clips.length, S.clips[0], S.copied, S.mic, S.auto, S.power,
   ]);
 }
 
@@ -467,6 +468,16 @@ function pageClip() {
     <div class="buttons"><span class="hint grow">${icon('info', 13)}Клик — скопировать снова</span><button class="cap small" data-a="clip-clear">${icon('trash', 14)}Очистить</button></div>`;
 }
 
+function pageSettings() {
+  const key = (k) => `<kbd>${k}</kbd>`;
+  return `
+    <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
+    <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок</span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
+    <div class="set">${icon('spark', 18)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
+    <div class="set">${icon('info', 18)}<span class="grow">Колесо мыши над островком: вверх — спрятать, вниз — раскрыть</span></div>
+    <div class="buttons"><span class="hint grow">${icon('info', 13)}Saar ${esc(S.version)}</span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
+}
+
 function pageNote() {
   return `<textarea class="field area" id="note" placeholder="Быстрая заметка — сохраняется сама" spellcheck="false" aria-label="Заметка">${esc(S.note)}</textarea>`;
 }
@@ -513,6 +524,7 @@ function pagePc() {
     ${row('cpu', 'Процессор', 'cpu')}
     ${row('ram', 'Память', 'ram', '<small data-b="ramgb"></small>')}
     ${s.gpu ? row('gpu', esc(s.gpu.name || 'Видеокарта'), 'gpu', '<small data-b="gpuinfo"></small>') : ''}
+    ${S.power && S.power.has_battery ? `<div class="p-net">${icon(S.power.plugged ? 'bolt' : 'battery', 16)}<span>Батарея</span><b>${S.power.percent}%</b><span>${S.power.plugged ? '· заряжается' : '· от батареи'}</span></div>` : ''}
     <div class="p-net">${icon('down', 16)}<span>Загрузка</span><b data-b="netdown"></b><span class="dot"></span>${icon('upload', 16)}<span>Отдача</span><b data-b="netup"></b></div>`;
 }
 
@@ -539,13 +551,14 @@ function pageAdd() {
 function cardHTML(list, cur, page) {
   const body = page === 'act' ? pageAct(cur) : page === 'new' ? pageNew() : page === 'weather' ? pageWeather()
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
-    : page === 'clip' ? pageClip() : page === 'note' ? pageNote() : pageHome();
+    : page === 'clip' ? pageClip() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings() : pageHome();
   const homeOn = page !== 'act' && page !== 'new';
   const home = `<button class="tab ${homeOn ? 'on' : ''}" data-a="page" data-v="home" aria-label="Главная: погода, компьютер, приложения">${icon('grid')}</button>`;
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
   const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="Новый таймер">${icon('timer')}<sup>+</sup></button>`;
   const player = page === 'act' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
-  return `${body}<div class="foot">${home}${tabs}${plus}<span class="grow"></span>${player}<button class="cap small" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
+  const gear = homeOn ? `<button class="tab ${page === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Настройки">${icon('gear')}</button>` : '';
+  return `${body}<div class="foot">${home}${tabs}${plus}${gear}<span class="grow"></span>${player}<button class="cap small" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
 }
 
 // Меняющиеся цифры и полоски — без пересборки разметки, чтобы не терять нажатия.
@@ -629,6 +642,7 @@ function setMode(mode) {
 function go(page) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
+  if (page === 'settings') invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); });
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
   if (!['city', 'add', 'note', 'new'].includes(page)) typing(false);
   S.copied = -1;
@@ -738,6 +752,8 @@ const actions = {
     ownCopy = text; invoke('copy_text', { text }).then((ok) => invoke('note', { text: `copied ok=${ok} len=${text.length}` }));
     S.copied = Number(v); render();
   },
+  auto: () => { const want = !S.auto; S.auto = want; render(); invoke('autostart', { on: want }).then((on) => { if (T) { S.auto = !!on; render(); } }); },
+  quit: () => invoke('quit'),
   'clip-clear': () => { S.clips = []; S.copied = -1; render(); },
   'mic-toggle': () => { invoke('mic_toggle').then((muted) => { if (muted != null) { S.mic = { ...S.mic, muted }; render(); } }); },
   'pin-app': (v) => { const a = S.running && S.running[Number(v)]; if (a) togglePin({ type: 'app', path: a.path, name: a.name, icon: a.icon }); },
@@ -847,10 +863,10 @@ listen('show', () => { if (S.mode === 'hidden') setMode('compact'); });
 let selftest = false, mapTimer;
 function writeMap() {
   const map = {};
-  document.querySelectorAll('[data-a], input').forEach((el) => {
+  document.querySelectorAll('[data-a], input, textarea').forEach((el) => {
     const r = el.getBoundingClientRect();
     if (!r.width || getComputedStyle(el).pointerEvents === 'none' || el.closest('#compact, #card') && getComputedStyle(el.closest('#compact, #card')).pointerEvents === 'none') return;
-    const key = el.id && el.tagName === 'INPUT' ? '#' + el.id : el.dataset.a + (el.dataset.v ? ':' + el.dataset.v : '');
+    const key = el.id && /^(INPUT|TEXTAREA)$/.test(el.tagName) ? '#' + el.id : el.dataset.a + (el.dataset.v ? ':' + el.dataset.v : '');
     if (!(key in map)) map[key] = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
   });
   invoke('note', { text: 'map ' + JSON.stringify(map) });
@@ -887,7 +903,7 @@ setInterval(loadWeather, 15 * 60e3);
   let boot = null;
   try { boot = await invoke('boot'); } catch {}
   if (!T) document.documentElement.classList.add('demo');
-  selftest = !!(boot && boot.selftest);
+  selftest = !!(boot && boot.selftest); S.version = (boot && boot.version) || '';
   if (!T || (boot && boot.demo)) demo();
   render();
   layout();
