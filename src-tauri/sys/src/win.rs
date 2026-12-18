@@ -1,0 +1,228 @@
+use super::{Audio, Media, Power};
+use std::time::{SystemTime, UNIX_EPOCH};
+use windows::core::{w, HSTRING, PCWSTR, PWSTR};
+use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSession as Session,
+    GlobalSystemMediaTransportControlsSessionManager as Manager,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+};
+use windows::Storage::Streams::DataReader;
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, POINT};
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+};
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
+    PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::Shell::{
+    SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_PRESENTATION_MODE,
+    QUNS_RUNNING_D3D_FULL_SCREEN,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetCursorPos, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
+};
+
+/// Вызвать один раз в каждом потоке, который обращается к системе.
+pub fn init_thread() {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+}
+
+fn session() -> Option<Session> {
+    Manager::RequestAsync().ok()?.get().ok()?.GetCurrentSession().ok()
+}
+
+/// Что сейчас играет в системе (любой плеер, который сообщает об этом Windows).
+pub fn media() -> Option<Media> {
+    let s = session()?;
+    let props = s.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+    let title = props.Title().ok()?.to_string();
+    if title.is_empty() {
+        return None;
+    }
+    let artist = props.Artist().map(|a| a.to_string()).unwrap_or_default();
+    let app = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
+    let playing = s
+        .GetPlaybackInfo()
+        .and_then(|i| i.PlaybackStatus())
+        .map(|st| st == Status::Playing)
+        .unwrap_or(false);
+
+    let mut position_ms = 0u64;
+    let mut duration_ms = 0u64;
+    if let Ok(t) = s.GetTimelineProperties() {
+        // TimeSpan и DateTime — в шагах по 100 нс.
+        let end = t.EndTime().map(|v| v.Duration).unwrap_or(0).max(0) as u64 / 10_000;
+        let mut pos = t.Position().map(|v| v.Duration).unwrap_or(0).max(0) as u64 / 10_000;
+        if playing {
+            if let Ok(updated) = t.LastUpdatedTime() {
+                // DateTime считает от 1601 года, UNIX — от 1970: разница 11 644 473 600 с.
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0)
+                    + 11_644_473_600_000;
+                let then = updated.UniversalTime / 10_000;
+                let delta = now - then;
+                if delta > 0 && delta < 24 * 3600 * 1000 {
+                    pos += delta as u64;
+                }
+            }
+        }
+        duration_ms = end;
+        position_ms = if end > 0 { pos.min(end) } else { 0 };
+    }
+
+    Some(Media { title, artist, app, playing, position_ms, duration_ms })
+}
+
+/// Обложка текущего трека (байты PNG или JPEG), если плеер её отдаёт.
+pub fn media_art() -> Option<Vec<u8>> {
+    let s = session()?;
+    let props = s.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+    let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
+    let size = stream.Size().ok()? as u32;
+    if size == 0 || size > 8 * 1024 * 1024 {
+        return None;
+    }
+    let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
+    reader.LoadAsync(size).ok()?.get().ok()?;
+    let mut buf = vec![0u8; size as usize];
+    reader.ReadBytes(&mut buf).ok()?;
+    Some(buf)
+}
+
+/// action: "toggle" | "next" | "prev"
+pub fn media_control(action: &str) {
+    if let Some(s) = session() {
+        let op = match action {
+            "next" => s.TrySkipNextAsync(),
+            "prev" => s.TrySkipPreviousAsync(),
+            _ => s.TryTogglePlayPauseAsync(),
+        };
+        if let Ok(op) = op {
+            let _ = op.get();
+        }
+    }
+}
+
+/// Громкость и имя устройства вывода по умолчанию.
+pub fn audio() -> Option<Audio> {
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        let endpoint: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
+        let volume = endpoint.GetMasterVolumeLevelScalar().ok()?;
+        let muted = endpoint.GetMute().map(|m| m.as_bool()).unwrap_or(false);
+        let name = device
+            .OpenPropertyStore(STGM_READ)
+            .and_then(|store| store.GetValue(&PKEY_Device_FriendlyName))
+            .map(|v| v.to_string())
+            .unwrap_or_default();
+        Some(Audio {
+            volume: (volume * 100.0).round().clamp(0.0, 100.0) as u8,
+            muted,
+            device: name,
+        })
+    }
+}
+
+pub fn power() -> Option<Power> {
+    unsafe {
+        let mut st = SYSTEM_POWER_STATUS::default();
+        GetSystemPowerStatus(&mut st).ok()?;
+        // BatteryFlag 128 — батареи нет (обычный ПК), 255 — неизвестно.
+        let has_battery = st.BatteryFlag != 128 && st.BatteryFlag != 255 && st.BatteryLifePercent <= 100;
+        Some(Power {
+            has_battery,
+            plugged: st.ACLineStatus == 1,
+            percent: if has_battery { st.BatteryLifePercent } else { 0 },
+        })
+    }
+}
+
+/// Идёт ли что-то на весь экран (игра, фильм, презентация).
+pub fn fullscreen() -> bool {
+    unsafe {
+        match SHQueryUserNotificationState() {
+            Ok(s) => s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE,
+            Err(_) => false,
+        }
+    }
+}
+
+/// Позиция курсора в физических пикселях экрана.
+pub fn cursor() -> Option<(i32, i32)> {
+    unsafe {
+        let mut p = POINT::default();
+        GetCursorPos(&mut p).ok()?;
+        Some((p.x, p.y))
+    }
+}
+
+struct Find {
+    exe: String,
+    found: Option<HWND>,
+}
+
+unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let find = &mut *(lparam.0 as *mut Find);
+    if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) == 0 {
+        return BOOL(1);
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    if pid == 0 {
+        return BOOL(1);
+    }
+    if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+        let mut buf = [0u16; 520];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(handle);
+        if ok {
+            let path = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+            let name = path.rsplit('\\').next().unwrap_or("");
+            if name == find.exe {
+                find.found = Some(hwnd);
+                return BOOL(0);
+            }
+        }
+    }
+    BOOL(1)
+}
+
+/// Вывести вперёд окно плеера. aumid — то, что вернул media().app:
+/// у обычных программ это имя exe («Spotify.exe», «chrome.exe»),
+/// у программ из магазина — идентификатор пакета.
+pub fn focus_app(aumid: &str) {
+    if aumid.is_empty() {
+        return;
+    }
+    let mut exe = aumid.to_lowercase();
+    if !exe.ends_with(".exe") {
+        exe.push_str(".exe");
+    }
+    let mut find = Find { exe, found: None };
+    unsafe {
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut find as *mut Find as isize));
+        if let Some(hwnd) = find.found {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(hwnd);
+            return;
+        }
+        // Программа из магазина: открыть её через список приложений Windows.
+        let target = HSTRING::from(format!("shell:AppsFolder\\{aumid}"));
+        ShellExecuteW(None, w!("open"), PCWSTR(target.as_ptr()), None, None, SW_SHOWNORMAL);
+    }
+}
