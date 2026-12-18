@@ -148,6 +148,68 @@ async function loadWeather() {
   }
 }
 
+/* ---------- текст песни ---------- */
+// Текст с отметками времени берётся из открытой базы LRCLIB (без ключа): строка подсвечивается в такт.
+// Нет текста или нет интернета — блок просто не показывается.
+let lyrKey = '', lyrIdx = -2, lyrPos = -1, lyrAt = 0;
+const cleanTitle = (s) => s.replace(/\s*[\(\[][^\)\]]*(official|video|audio|lyric|remaster|hd|hq|4k|visualizer|клип|премьера)[^\)\]]*[\)\]]/gi, '').replace(/\s+/g, ' ').trim();
+function parseLrc(text) {
+  const out = [];
+  String(text || '').split('\n').forEach((row) => {
+    const stamps = [...row.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    const line = row.replace(/\[[^\]]*\]/g, '').trim();
+    stamps.forEach((m) => out.push({ t: (Number(m[1]) * 60 + Number(m[2])) * 1000, text: line }));
+  });
+  return out.sort((a, b) => a.t - b.t);
+}
+async function findLyrics(title, artist, duration) {
+  const ask = async (params) => {
+    const r = await fetch('https://lrclib.net/api/search?' + new URLSearchParams(params));
+    return r.ok ? r.json() : [];
+  };
+  let list = await ask(artist ? { track_name: title, artist_name: artist } : { track_name: title });
+  if (!list.some((x) => x.syncedLyrics)) list = await ask({ q: (title + ' ' + (title.includes(' - ') ? '' : artist)).trim() });
+  const synced = list.filter((x) => x.syncedLyrics);
+  if (!synced.length) return null;
+  // Из нескольких записей — та, что ближе по длительности: иначе строки уедут.
+  const near = (x) => (duration ? Math.abs((x.duration || 0) * 1000 - duration) : 0);
+  synced.sort((a, b) => near(a) - near(b));
+  return duration && near(synced[0]) > 12000 ? null : parseLrc(synced[0].syncedLyrics);
+}
+function loadLyrics() {
+  const m = S.media, key = m && m.title ? m.title + '|' + (m.artist || '') : '';
+  if (key === lyrKey || isDemo) return;
+  lyrKey = key; lyrIdx = -2; S.lyrics = null;
+  if (!key) return;
+  S.lyrics = { state: 'load', lines: [] };
+  findLyrics(cleanTitle(m.title), m.artist || '', m.duration_ms).then((lines) => {
+    if (key !== lyrKey) return;
+    S.lyrics = lines && lines.length ? { state: 'ok', lines } : null;
+    invoke('note', { text: `lyrics ${lines ? lines.length : 0} lines` });
+    render();
+  }).catch((e) => { if (key === lyrKey) { S.lyrics = null; invoke('note', { text: 'lyrics error ' + e }); render(); } });
+}
+// Позиция трека приходит раз в секунду — между сообщениями досчитываем сами, чтобы строка менялась вовремя.
+function lyricTick() {
+  const m = S.media, L = S.lyrics;
+  if (!m || !L || L.state !== 'ok' || S.mode !== 'open') return;
+  const box = document.querySelector('[data-b="lyr"]'); if (!box) return;
+  const now = performance.now();
+  if (m.position_ms !== lyrPos) { lyrPos = m.position_ms; lyrAt = now; }
+  const pos = m.position_ms + (m.playing ? now - lyrAt : 0) + 250;
+  let i = -1;
+  while (i + 1 < L.lines.length && L.lines[i + 1].t <= pos) i++;
+  if (i === lyrIdx && box.dataset.i === String(i)) return;
+  lyrIdx = i; box.dataset.i = i;
+  const at = (k) => (L.lines[k] && L.lines[k].text) || '';
+  const [prev, cur, next] = box.children;
+  prev.textContent = i > 0 ? at(i - 1) : '';
+  cur.textContent = i >= 0 ? at(i) || '♪' : '♪';
+  next.textContent = at(i + 1);
+  cur.classList.remove('in'); void cur.offsetWidth; cur.classList.add('in');
+}
+setInterval(lyricTick, 200);
+
 /* ---------- настроение жучка ---------- */
 // Жучок не меняет лицо случайно: настроение — это то, что сейчас происходит.
 let lastMood = '', petUntil = 0, petMood = 'love', lastTouch = Date.now();
@@ -327,7 +389,7 @@ const waves = [...document.querySelectorAll('#goo .wave')];
 const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 const D = { on: false, level: 0, smooth: 0, avg: 0, kick: 0, lastLevelAt: 0, start: 0 };
 function wantDance() {
-  return !!(S.media && S.media.playing && S.mode === 'compact' && S.kind === 'media' && !still.matches);
+  return !!(S.media && S.media.playing && S.mode !== 'hidden' && S.kind === 'media' && !still.matches);
 }
 function danceCheck() {
   const want = wantDance();
@@ -356,8 +418,17 @@ function danceFrame(r) {
   D.kick *= 0.9;
   const L = D.smooth, amp = 3 + 9 * L + 5 * D.kick;
   const live = r && L > 0.02;
+  const wide = S.mode === 'open';      // раскрытая карточка музыки: вся нижняя кромка идёт крупной волной
   waves.forEach((w, i) => {
     if (!live) { w.style.opacity = 0; return; }
+    w.style.width = w.style.height = (wide ? 46 : 22) + 'px';
+    if (wide) {
+      const x = r.left + 42 + (r.width - 84) * (i / (waves.length - 1));
+      const out = (3 + 13 * L + 7 * D.kick) * (0.5 + 0.5 * Math.sin(t * (2.6 + (i % 5) * 0.55) + i * 1.3));
+      w.style.opacity = 1;
+      w.style.transform = `translate(${x - 23}px, ${r.bottom - 46 + out}px)`;
+      return;
+    }
     const bottom = i < 7, n = bottom ? 7 : 5, k = bottom ? i : i - 7;
     const x = r.left + 20 + (r.width - 40) * (k / (n - 1));
     const out = amp * L * (0.5 + 0.5 * Math.sin(t * (4.2 + k * 0.9) + k * 1.7 + (bottom ? 0 : 2))) * (bottom ? 1 : 0.5);
@@ -399,7 +470,7 @@ function pageOf(cur) {
 function signature(list, cur) {
   return JSON.stringify([
     list.map((a) => a.id + a.kind), cur && cur.id, S.page, S.newMin, S.mode,
-    S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length,
+    S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state,
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
@@ -560,6 +631,7 @@ function pageAct(cur) {
       <div class="grow"><div class="title">${esc(m.title)}</div><div class="sub">${esc(m.artist || 'Без исполнителя')}</div></div>
       ${eq(m.playing, true)}
     </div>
+    ${S.lyrics ? (S.lyrics.state === 'ok' ? '<div class="lyr" data-b="lyr"><div class="l-side"></div><div class="l-now"></div><div class="l-side"></div></div>' : `<div class="lyr wait"><div class="hint">${icon('text', 13)}ищу текст песни…</div></div>`) : ''}
     ${m.duration_ms ? '<div class="scrub"><span data-b="mpos"></span><div class="track"><i data-b="mbar"></i></div><span data-b="mleft"></span></div>' : ''}
     <div class="transport">
       <button class="glyph" data-a="m-prev" aria-label="Предыдущий трек">${solid('prev', 24)}</button>
@@ -1058,6 +1130,7 @@ island.addEventListener('mouseenter', () => clearTimeout(leaveTimer));
 listen('media', (e) => {
   if (isDemo) return;        // в примере музыка ненастоящая
   S.media = e.payload || null;
+  loadLyrics();
   if (!S.media) { S.art = null; tintFromArt(null); if (S.current === 'media') S.current = null; }
   render();
 });
@@ -1114,6 +1187,8 @@ function demo() {
   isDemo = true; persist = false; S.timers = [];
   S.media = { title: 'Midnight City', artist: 'M83', app: 'Spotify.exe', playing: true, position_ms: 84000, duration_ms: 243000 };
   addTimer(25);
+  // В примере — выдуманные строки, только чтобы показать, как выглядит блок текста.
+  S.lyrics = { state: 'ok', lines: ['Первая строка примера', 'Здесь идёт текст песни в такт музыке', 'Текущая строка всегда крупная и яркая', 'Следующая ждёт своей очереди', 'А спетая уходит наверх и гаснет', 'Так текст видно, не открывая плеер'].flatMap((text, i) => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => ({ t: (k * 6 + i) * 4000, text }))).sort((a, b) => a.t - b.t) };
   setInterval(() => { if (S.media && S.media.playing) S.media.position_ms = Math.min(S.media.duration_ms, S.media.position_ms + 500); }, 500);
   if (!T) {
     S.dock = [{ type: 'web', ...WEB_PRESETS[0] }, { type: 'web', ...WEB_PRESETS[1] }, { type: 'app', path: 'figma.exe', name: 'Figma' }];
@@ -1150,5 +1225,6 @@ setInterval(loadWeather, 15 * 60e3);
   invoke('ready');
   invoke('mini_state');
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
+  if (selftest && T) findLyrics('Yesterday', 'The Beatles', 0).then((l) => invoke('note', { text: `lyrics probe ok lines=${l ? l.length : 0}` })).catch((e) => invoke('note', { text: 'lyrics probe error ' + e }));
   loadWeather();
 })();
