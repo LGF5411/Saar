@@ -114,6 +114,7 @@ fn poll_loop(app: AppHandle) {
     let mut last_track = (String::new(), String::new());
     let mut last_media_none = false;
     let mut last_playing = false;
+    let mut last_fg = String::new();
     let mut was_fullscreen = false;
     let mut tick: u64 = 0;
     selftest(format!("probe audio={:?}", saar_sys::audio()));
@@ -145,6 +146,13 @@ fn poll_loop(app: AppHandle) {
         }
 
         let fullscreen = saar_sys::fullscreen();
+        if tick % 4 == 0 && std::env::var("SAAR_SELFTEST").is_ok() {
+            let now = saar_sys::foreground_debug();
+            if now != last_fg {
+                selftest(format!("foreground={now}"));
+                last_fg = now;
+            }
+        }
         if let Some(window) = app.get_webview_window("main") {
             if fullscreen != was_fullscreen {
                 was_fullscreen = fullscreen;

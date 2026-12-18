@@ -41,6 +41,7 @@ mod stub {
     pub fn audio() -> Option<Audio> { None }
     pub fn power() -> Option<Power> { None }
     pub fn fullscreen() -> bool { false }
+    pub fn foreground_debug() -> String { String::new() }
     pub fn cursor() -> Option<(i32, i32)> { None }
     pub fn focus_app(_aumid: &str) {}
 }

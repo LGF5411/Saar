@@ -8,7 +8,8 @@ use windows::Media::Control::{
 };
 use windows::Storage::Streams::DataReader;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, POINT};
+use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{
@@ -24,8 +25,9 @@ use windows::Win32::UI::Shell::{
     QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetCursorPos, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
+    EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
+    ShowWindow, GWL_STYLE, SW_RESTORE, SW_SHOWNORMAL, WS_CAPTION,
 };
 
 /// Вызвать один раз в каждом потоке, который обращается к системе.
@@ -149,14 +151,54 @@ pub fn power() -> Option<Power> {
     }
 }
 
-/// Идёт ли что-то на весь экран (игра, фильм, презентация).
-pub fn fullscreen() -> bool {
+/// Окно на переднем плане: (класс, занимает ли весь монитор, есть ли заголовок, наше ли оно).
+fn foreground() -> Option<(String, bool, bool, bool)> {
     unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let mut class = [0u16; 128];
+        let len = GetClassNameW(hwnd, &mut class).max(0) as usize;
+        let class = String::from_utf16_lossy(&class[..len]);
+        let mut rect = RECT::default();
+        GetWindowRect(hwnd, &mut rect).ok()?;
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
+            return None;
+        }
+        let m = info.rcMonitor;
+        let covers = rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom;
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        let caption = style & WS_CAPTION.0 == WS_CAPTION.0;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        Some((class, covers, caption, pid == std::process::id()))
+    }
+}
+
+/// Строка для проверочного журнала: что программа видит на переднем плане.
+pub fn foreground_debug() -> String {
+    format!("{:?}", foreground())
+}
+
+/// Идёт ли что-то на весь экран (игра, фильм, презентация).
+/// Два признака: Windows сама говорит «занято», или переднее окно без заголовка закрывает весь монитор
+/// (развёрнутое обычное окно заголовок сохраняет, рабочий стол и панель задач не считаются).
+pub fn fullscreen() -> bool {
+    let by_system = unsafe {
         match SHQueryUserNotificationState() {
             Ok(s) => s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE,
             Err(_) => false,
         }
-    }
+    };
+    let by_window = match foreground() {
+        Some((class, covers, caption, ours)) => {
+            covers && !caption && !ours && !matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+        }
+        None => false,
+    };
+    by_system || by_window
 }
 
 /// Позиция курсора в физических пикселях экрана.
