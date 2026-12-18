@@ -143,7 +143,7 @@ img { display: block; }
 
 /* ---------- карточка ---------- */
 #card {
-  position: absolute; top: 0; left: 50%; width: 560px;
+  position: absolute; top: 0; left: 50%; width: 680px;
   transform: translateX(-50%);
   padding: 18px 20px 12px;
   opacity: 0; filter: blur(10px); scale: 0.94; pointer-events: none;
@@ -386,7 +386,7 @@ html.demo body { background: linear-gradient(160deg, #6d8fb3, #c9a5b8 60%, #e8c9
 @media (prefers-reduced-motion: reduce) { .lyr .l-now.in { animation: none; } }
 
 /* ---------- вкладок девять: подписи чуть плотнее ---------- */
-.nt { padding: 0 6px; }
+.nt { padding: 0 8px; }
 
 /* ---------- страница «Экран» ---------- */
 .tiles.five { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
@@ -410,7 +410,7 @@ html.demo body { background: linear-gradient(160deg, #6d8fb3, #c9a5b8 60%, #e8c9
 .wx-low { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
 .wx-soon { margin-top: 7px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .wx-soon.wet { color: var(--system); }
-.wx-grid { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr) 196px; gap: 18px; }
+.wx-grid { margin-top: 18px; display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 20px; }
 .wx-hours { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 0 0 2px; }
 .wx-hours > svg { position: absolute; left: 0; top: 0; width: 100%; height: 64px; overflow: visible; }
 .wx-hours polyline { fill: none; stroke: var(--system); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -435,3 +435,24 @@ html.demo body { background: linear-gradient(160deg, #6d8fb3, #c9a5b8 60%, #e8c9
 .wx-d b { font-weight: 600; color: var(--text); text-align: right; }
 .wx-d u { position: relative; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); text-decoration: none; }
 .wx-d u i { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--system); min-width: 5px; }
+
+/* ---------- игра: строка в игре, список программ; напоминания ---------- */
+#gamebar { position: absolute; top: 4px; left: 50%; translate: -50% 0; height: 24px; padding: 0 13px; border-radius: 12px; background: rgba(0, 0, 0, 0.66); color: #f5f5f7; font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; display: none; align-items: center; gap: 14px; pointer-events: none; }
+html.game #gamebar { display: flex; }
+html.game #island[data-mode="hidden"] { opacity: 0; }
+#gamebar span { display: flex; align-items: center; gap: 5px; }
+#gamebar svg { color: var(--system); }
+#gamebar .hot, #gamebar .hot svg { color: var(--alarm); }
+.set .grow small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.35; color: var(--muted); }
+.sect { margin-top: 12px; padding-top: 10px; min-height: 36px; border-top: 0.5px solid rgba(255, 255, 255, 0.1); display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+.sect svg { color: var(--system); }
+.proc { display: flex; align-items: center; gap: 14px; min-height: 44px; font-size: 12.5px; }
+.proc + .proc { border-top: 0.5px solid rgba(255, 255, 255, 0.07); }
+.p-name { flex: 1; min-width: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-name small { margin-left: 7px; color: var(--muted); font-size: 11px; }
+.p-val { display: flex; align-items: center; gap: 5px; min-width: 74px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.p-val svg { color: var(--system); }
+.cap.ask { background: color-mix(in srgb, var(--alarm) 26%, transparent); color: var(--alarm); }
+.row.gap { gap: 8px; margin-top: 2px; }
+.hint.bad { color: var(--alarm); }
+#note.field.area { height: 132px; }

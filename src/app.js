@@ -10,10 +10,10 @@ const island = $('#island'), compact = $('#compact'), card = $('#card');
 const ring = $('#ring rect'), bubble = $('#bubble'), buddy = $('#buddy');
 const goo = $('#goo'), twins = [[island, $('#g-island')], [bubble, $('#g-bubble')], [buddy, $('#g-buddy')]];
 
-const WIN_W = 640;      // ширина окна из tauri.conf.json — менять вместе
+const WIN_W = 760;      // ширина окна из tauri.conf.json — менять вместе
 const TOP = 8;          // отступ капсулы от края экрана (--top в style.css)
-const CARD_W = 560;
-const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['settings', 'gear', 'Настройки']];
+const CARD_W = 680;
+const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['settings', 'gear', 'Настройки']];
 const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
@@ -55,6 +55,8 @@ const S = {
   copied: -1,        // какой элемент истории только что скопирован
   mic: { app: null, muted: null },
   note: store.get('note', ''),
+  reminders: store.get('reminders', []), remError: false,
+  gameOn: store.get('game', true), game: false, perf: false, perfFail: false, procs: null,
   auto: null, version: '',
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
 };
@@ -146,6 +148,81 @@ async function loadWeather() {
   } finally {
     weatherBusy = false; render();
   }
+}
+
+/* ---------- игра: игровой режим и «перед игрой» ---------- */
+// В полноэкранной игре капсула не мешает: остаётся тонкая строка с нагрузкой, клики проходят сквозь неё.
+const gamebar = document.getElementById('gamebar');
+let barText = '';
+function gameBar() {
+  if (!S.game) return;
+  const s = S.stats, hot = (v, lim) => (v >= lim ? ' class="hot"' : '');
+  const parts = [];
+  if (s && s.gpu) parts.push(`<span${hot(s.gpu.temp, 85)}>${icon('gpu', 12)}${s.gpu.temp}° · ${s.gpu.load}%</span>`);
+  if (s) parts.push(`<span${hot(s.cpu, 95)}>${icon('cpu', 12)}${s.cpu}%</span>`, `<span${hot(s.ram, 92)}>${icon('ram', 12)}${s.ram}%</span>`);
+  if (S.power && S.power.has_battery) parts.push(`<span${S.power.percent <= 15 && !S.power.plugged ? ' class="hot"' : ''}>${icon('battery', 12)}${S.power.percent}%</span>`);
+  parts.push(`<span>${icon('clock', 12)}${clock(new Date())}</span>`);
+  const html = parts.join('');
+  if (html !== barText) { barText = html; gamebar.innerHTML = html; }
+}
+listen('game', (e) => {
+  S.game = !!e.payload;
+  invoke('note', { text: 'game=' + S.game });
+  if (S.game) setMode('hidden'); else if (S.mode === 'hidden') setMode('compact');
+  gameBar(); layout();
+});
+function loadProcs() {
+  S.procs = null; render();
+  invoke('top_apps').then((list) => {
+    S.procs = list || [{ name: 'chrome.exe', cpu: 12, ram_mb: 2380, count: 24 }, { name: 'Telegram.exe', cpu: 1, ram_mb: 410, count: 1 }, { name: 'Figma.exe', cpu: 3, ram_mb: 1260, count: 6 }, { name: 'steamwebhelper.exe', cpu: 0, ram_mb: 520, count: 7 }];
+    render();
+  });
+}
+function pageGame() {
+  const sw = (a, on, label) => `<button class="switch ${on ? 'on' : ''}" data-a="${a}" role="switch" aria-checked="${!!on}" aria-label="${label}"><i></i></button>`;
+  const mem = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' ГБ' : mb + ' МБ');
+  const rows = S.procs == null ? `<div class="hint pad">${icon('gauge', 13)}замеряю нагрузку…</div>`
+    : !S.procs.length ? `<div class="hint pad">${icon('check', 13)}Тяжёлых программ в фоне нет</div>`
+    : S.procs.map((p) => { const ask = S.confirm === 'close:' + p.name; return `<div class="proc"><span class="p-name">${esc(p.name.replace(/\.exe$/i, ''))}${p.count > 1 ? `<small>×${p.count}</small>` : ''}</span><span class="p-val">${icon('cpu', 13)}${p.cpu}%</span><span class="p-val">${icon('ram', 13)}${mem(p.ram_mb)}</span><button class="cap small ${ask ? 'ask' : ''}" data-a="proc-close" data-v="${esc(p.name)}">${icon('x', 14)}${ask ? 'Точно закрыть?' : 'Закрыть'}</button></div>`; }).join('');
+  return `
+    <div class="set">${icon('gamepad', 18)}<span class="grow">Игровой режим<small>в игре вместо капсулы тонкая строка с нагрузкой, сообщения молчат; показать островок — Ctrl+Shift+Пробел</small></span>${sw('game-toggle', S.gameOn, 'Игровой режим')}</div>
+    <div class="set">${icon('bolt', 18)}<span class="grow">Максимальная производительность<small>${S.perfFail ? 'в этой Windows такой схемы питания нет — включить не удалось' : 'схема питания Windows на время игры; потом выключи — меньше шума и нагрева'}</small></span>${sw('perf-toggle', S.perf, 'Максимальная производительность')}</div>
+    <div class="sect">${icon('gauge', 13)}Кто сейчас нагружает компьютер<span class="grow"></span><button class="cap small" data-a="proc-refresh">${icon('restart', 14)}Обновить</button></div>
+    <div class="scroll">${rows}</div>
+    <div class="hint pad">${icon('info', 13)}«Закрыть» завершает программу сразу: несохранённое в ней пропадёт. Системные процессы в список не попадают.</div>`;
+}
+
+/* ---------- напоминания ---------- */
+// «в 18:00 позвонить маме», «через 20 мин выключить плиту», «завтра в 9 отправить письмо».
+function parseReminder(raw) {
+  let text = raw.trim().replace(/^напомни(ть)?( мне)?[,:]?\s*/i, ''), at = null;
+  const now = new Date();
+  let m = text.match(/через\s+(\d+)\s*(сек|мин|час|ч)\S*/i);
+  if (m) at = now.getTime() + Number(m[1]) * (/^сек/i.test(m[2]) ? 1e3 : /^мин/i.test(m[2]) ? 60e3 : 3600e3);
+  else if ((m = text.match(/(завтра\s+)?в\s+(\d{1,2})(?:[:.](\d{2}))?(?:\s*(?:часов|часа|час|ч)(?![а-яё]))?/i))) {
+    const d = new Date(now); d.setHours(Number(m[2]), Number(m[3] || 0), 0, 0);
+    if (m[1] || d <= now) d.setDate(d.getDate() + 1);
+    if (Number(m[2]) < 24 && Number(m[3] || 0) < 60) at = d.getTime();
+  }
+  if (!at) return null;
+  text = text.replace(m[0], ' ').replace(/\s+/g, ' ').trim();
+  return { id: 'r' + Date.now(), at, text: text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Напоминание' };
+}
+const remWhen = (at) => { const d = new Date(at), t = new Date(); const day = d.toDateString() === t.toDateString() ? 'сегодня' : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }); return `${day}, ${clock(d)}`; };
+function tickReminders() {
+  const now = Date.now(), due = S.reminders.filter((r) => r.at <= now);
+  if (!due.length) return;
+  S.reminders = S.reminders.filter((r) => r.at > now); store.set('reminders', S.reminders);
+  due.forEach((r) => notify(r.id, 'bell', r.text, 'Напоминание · ' + clock(new Date(r.at)), 30 * 60e3));
+  beep();
+}
+function pageNote() {
+  const list = S.reminders.slice().sort((a, b) => a.at - b.at).map((r) => `<div class="proc"><span class="p-name">${esc(r.text)}</span><span class="p-val">${icon('bell', 13)}${remWhen(r.at)}</span><button class="cap small" data-a="rem-del" data-v="${r.id}" aria-label="Удалить напоминание">${icon('trash', 14)}</button></div>`).join('');
+  return `<textarea class="field area" id="note" placeholder="Быстрая заметка — сохраняется сама" spellcheck="false" aria-label="Заметка">${esc(S.note)}</textarea>
+    <div class="sect">${icon('bell', 13)}Напоминания</div>
+    <div class="row gap"><input class="field grow" id="remind" type="text" placeholder="в 18:00 позвонить маме · через 20 мин выключить плиту" autocomplete="off" spellcheck="false" aria-label="Новое напоминание"><button class="cap" data-a="rem-add">${icon('plus', 16)}Добавить</button></div>
+    ${S.remError ? `<div class="hint pad bad">${icon('info', 13)}Не понял время. Напиши «в 18:00 …», «завтра в 9 …» или «через 20 мин …».</div>` : ''}
+    ${list ? `<div class="scroll">${list}</div>` : ''}`;
 }
 
 /* ---------- экран: снимки, текст с экрана, QR-код, пипетка ---------- */
@@ -309,7 +386,7 @@ function notify(key, ic, title, text, ttl = 10 * 60e3) {
   S.notices = S.notices.filter((n) => n.key !== key);
   const n = { id: 'n' + Date.now(), key, ic, title, text, at: Date.now(), until: Date.now() + ttl };
   S.notices.push(n); S.current = n.id; S.page = null;
-  if (S.mode === 'hidden') setMode('compact');
+  if (S.mode === 'hidden' && !(S.game && key !== 'gpu')) setMode('compact');      // в игре пробивается только перегрев
   render();
 }
 function watchStats(s) {
@@ -541,6 +618,7 @@ function signature(list, cur) {
   return JSON.stringify([
     list.map((a) => a.id + a.kind), cur && cur.id, S.page, S.newMin, S.mode,
     S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state, S.snip && [S.snip.kind, S.snip.ok, S.snip.text, S.snip.path],
+    S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.reminders.map((r) => r.id), S.remError,
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
@@ -821,9 +899,6 @@ function pageSettings() {
     <div class="buttons"><span class="hint grow">${icon('info', 13)}Saar ${esc(S.version)}</span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
 }
 
-function pageNote() {
-  return `<textarea class="field area" id="note" placeholder="Быстрая заметка — сохраняется сама" spellcheck="false" aria-label="Заметка">${esc(S.note)}</textarea>`;
-}
 
 function pageWeather() {
   const w = S.weather;
@@ -832,7 +907,7 @@ function pageWeather() {
   const [ic, word] = sky(w.code, w.day);
   const today = w.days[0] || { min: w.t, max: w.t };
   // Ближайшие часы: линия температуры, над ней цифры, под ней небо и вероятность осадков.
-  const hs = w.hours.slice(0, 6), lo = Math.min(...hs.map((h) => h.t)), hi = Math.max(...hs.map((h) => h.t));
+  const hs = w.hours.slice(0, 8), lo = Math.min(...hs.map((h) => h.t)), hi = Math.max(...hs.map((h) => h.t));
   const yOf = (t) => 30 + (1 - (hi > lo ? (t - lo) / (hi - lo) : 0.5)) * 26;
   const line = hs.map((h, i) => `${(i + 0.5) * 100},${yOf(h.t).toFixed(1)}`).join(' ');
   const hours = `<div class="wx-hours">
@@ -920,7 +995,7 @@ function cardHTML(list, cur, page) {
   const body = page === 'act' ? pageAct(cur) : page === 'new' ? pageNew() : page === 'weather' ? pageWeather()
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
-    : page === 'screen' ? pageScreen() : page === 'text' ? pageText() : page === 'control' ? pageControl() : pageHome();
+    : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl() : pageHome();
   // Вкладки сверху: большие, с подписями — всё главное в одно нажатие.
   const at = page === 'city' ? 'weather' : page === 'add' ? 'home' : page;
   const nav = NAV.map(([v, ic, label]) => `<button class="nt ${at === v ? 'on' : ''}" data-a="page" data-v="${v === 'weather' && !S.city && T ? 'city' : v}">${icon(ic, 19)}<span>${label}</span></button>`).join('');
@@ -935,6 +1010,7 @@ function update(list = stack(), cur = topOf(list)) {
   const set = (key, text) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { if (el.textContent !== text) el.textContent = text; });
   const width = (key, p) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { el.style.width = `${clamp(p) * 100}%`; el.classList.toggle('hot', p >= 0.9); });
   set('now', clock(new Date()));
+  gameBar();
   if (!S.textDone) set('textstats', textStats());
   if (S.audio) set('vol', String(S.audio.volume));
   if (cur && cur.kind === 'timer') {
@@ -980,7 +1056,7 @@ function layout(list = stack()) {
     rect = [(WIN_W - w) / 2, 0, w, TOP + h];
   } else if (S.mode === 'hidden') {
     island.style.width = ''; island.style.height = '';
-    rect = [(WIN_W - 120) / 2, 0, 120, 16];
+    rect = S.game ? [0, 0, 0, 0] : [(WIN_W - 120) / 2, 0, 120, 16];      // в игре клики проходят насквозь
   } else {
     w = S.kind === 'idle' && S.weather ? WIDTH.idleWeather : WIDTH[S.kind] || WIDTH.idle;
     island.style.width = w + 'px'; island.style.height = '';
@@ -998,6 +1074,7 @@ function layout(list = stack()) {
     // Карточка и полоска втягивают кружки в себя.
     bubble.style.transform = 'translateX(-18px)'; buddy.style.transform = 'translateX(-18px)';
   }
+  document.documentElement.classList.toggle('game', S.game && S.mode === 'hidden');
   $('#g-buddy').classList.toggle('lit', S.mini.id === 'claude' && S.mode === 'compact');
   flow();
   bubble.classList.toggle('on', hasBubble);
@@ -1022,6 +1099,8 @@ function setMode(mode) {
 function go(page) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
+  if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); }
+  S.remError = false;
   if (page === 'settings') invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); });
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
   if (!['city', 'add', 'note', 'new', 'clip', 'text'].includes(page)) typing(false);
@@ -1052,6 +1131,7 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'tname') actions.start();
+  if (e.key === 'Enter' && e.target.id === 'remind') actions['rem-add']();
   if (e.key === 'Enter' && e.target.id === 'city') actions['city-save']();
   if (e.key === 'Enter' && e.target.id === 'url') actions['pin-url']();
   if (e.key === 'Escape') { typing(false); setMode('compact'); }
@@ -1088,6 +1168,20 @@ const actions = {
   open: () => setMode('open'),
   hide: () => setMode('hidden'),
   collapse: () => setMode('compact'),
+  'game-toggle': () => { S.gameOn = !S.gameOn; store.set('game', S.gameOn); invoke('game_mode', { on: S.gameOn }); render(); },
+  'perf-toggle': () => { const want = !S.perf; invoke('power_plan', { high: want }).then((ok) => { if (ok || !T) { S.perf = want; S.perfFail = false; } else S.perfFail = true; render(); }); },
+  'proc-refresh': () => loadProcs(),
+  'proc-close': (v) => {
+    const key = 'close:' + v;
+    if (S.confirm !== key) { S.confirm = key; render(); setTimeout(() => { if (S.confirm === key) { S.confirm = null; render(); } }, 4000); return; }
+    S.confirm = null; invoke('close_app', { name: v }).then(() => setTimeout(loadProcs, 400));
+  },
+  'rem-add': () => {
+    const el = $('#remind'), r = el && parseReminder(el.value);
+    if (!r) { S.remError = !!(el && el.value.trim()); render(); return; }
+    S.reminders.push(r); store.set('reminders', S.reminders); S.remError = false; el.value = ''; render();
+  },
+  'rem-del': (v) => { S.reminders = S.reminders.filter((r) => r.id !== v); store.set('reminders', S.reminders); render(); },
   snip: (v) => { setMode('compact'); invoke('snip_start', { mode: v }); if (!T) { S.snip = v === 'color' ? { kind: v, ok: true, text: '#F0A07C' } : v === 'text' || v === 'qr' ? { kind: v, ok: true, text: v === 'qr' ? 'https://github.com/LGF5411/Saar' : 'Пример распознанного текста.\nВторая строка с экрана.' } : { kind: v, ok: true, path: 'C:\\Users\\Andrii\\Pictures\\Saar\\Saar 2026-12-18 21-50-05.png', w: 1920, h: 1080 }; S.page = 'screen'; setMode('open'); } },
   'snip-open': () => { if (S.snip && S.snip.path) invoke('launch_app', { path: S.snip.path }); },
   'snip-folder': () => { if (S.snip && S.snip.path) invoke('launch_app', { path: S.snip.path.replace(/[\\/][^\\/]*$/, '') }); },
@@ -1301,6 +1395,7 @@ function demo() {
 showMood();
 setInterval(() => {
   tickTimers();
+  tickReminders();
   showMood();
   if (S.toast && Date.now() > S.toast.until) S.toast = null;
   render();
@@ -1319,6 +1414,7 @@ setInterval(loadWeather, 15 * 60e3);
   flow(2500);
   invoke('ready');
   invoke('mini_state');
+  invoke('game_mode', { on: S.gameOn });
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
   if (selftest && T) translate('Good morning. How are you?').then((r) => invoke('note', { text: `translate probe ok to=${r[1]} len=${r[0].length}` })).catch((e) => invoke('note', { text: 'translate probe error ' + e }));
   if (selftest && T) findLyrics('Yesterday', 'The Beatles', 0).then((l) => invoke('note', { text: `lyrics probe ok lines=${l ? l.length : 0}` })).catch((e) => invoke('note', { text: 'lyrics probe error ' + e }));

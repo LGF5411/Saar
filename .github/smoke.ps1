@@ -23,7 +23,7 @@ function Shot($name) {
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
-  $w = [Math]::Min(760, $b.Width); $h = [Math]::Min($script:shotH, $b.Height)
+  $w = [Math]::Min(880, $b.Width); $h = [Math]::Min($script:shotH, $b.Height)
   $crop = $bmp.Clone((New-Object System.Drawing.Rectangle ([int](($b.Width - $w) / 2)), 0, $w, $h), $bmp.PixelFormat)
   $crop.Save("$PWD\shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose(); $crop.Dispose()
@@ -36,7 +36,7 @@ function Tap($key, $wait = 2) {
   $map = $line.Substring(8) | ConvertFrom-Json
   $pt = $map.$key
   if (-not $pt) { "tap $key : not found in $($line.Substring(8))" | Out-File -Append shots\info.txt; return }
-  [M]::SetCursorPos([int](($b.Width - 640) / 2) + $pt[0], $pt[1]) | Out-Null
+  [M]::SetCursorPos([int](($b.Width - 760) / 2) + $pt[0], $pt[1]) | Out-Null
   Start-Sleep -Milliseconds 700; Click; Start-Sleep $wait
   "tap $key ok" | Out-File -Append shots\info.txt
 }
@@ -97,7 +97,7 @@ ShellBtn 0 3; Shot "16-claude-closed"
 
 # --- Часть 5: главная, погода, город (ввод с клавиатуры), компьютер, док ---
 "--- home ---" | Out-File -Append -Encoding utf8 shots\selftest.log
-$script:shotH = 680
+$script:shotH = 740
 Tap "open" 3; Shot "17-home"
 Tap "page:pc" 5; Shot "18-pc"
 Tap "page:home" 2
@@ -105,7 +105,7 @@ Tap "page:add" 5; Shot "19-add"
 Tap "pin-app:0" 2
 Tap "pin-web:0" 2
 Tap "page:home" 2; Shot "20-home-with-dock"
-Tap "dock:1" 12; $script:shotH = 740; Shot "21-web-mini"; $script:shotH = 680
+Tap "dock:1" 12; $script:shotH = 740; Shot "21-web-mini"; $script:shotH = 740
 ShellBtn 0 3
 Tap "open" 3
 Tap "page:weather" 3; Shot "22-weather"
@@ -166,6 +166,11 @@ Tap "snip:text" 5
 Drag 0 20 500 140; Start-Sleep 7; Shot "38-screen-text-result"
 Tap "open" 2
 Tap "page:weather" 3; Shot "39-weather-new"
+Tap "page:game" 5; Shot "40-game"
+Tap "page:note" 3
+Tap "#remind" 2
+[System.Windows.Forms.SendKeys]::SendWait("in test"); Start-Sleep 1
+Tap "page:home" 2
 "pictures: $((Get-ChildItem "$env:USERPROFILE\Pictures\Saar" -ErrorAction SilentlyContinue | Measure-Object).Count) files" | Out-File -Append shots\info.txt
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt

@@ -40,6 +40,8 @@ struct Shared {
     mini_full: AtomicBool,
     /// Островок сейчас «танцует» под музыку — нужно слать уровень звука.
     dancing: AtomicBool,
+    /// Игровой режим включён: в игре островок не прячется целиком, а оставляет тонкую строку.
+    game_mode: AtomicBool,
     /// Режим окна выделения области: area · text · qr · color.
     snip: Mutex<String>,
 }
@@ -469,6 +471,48 @@ fn power_action(action: String) {
     }
 }
 
+/* ---------- игровой режим и «перед игрой» ---------- */
+#[tauri::command]
+fn game_mode(state: State<Shared>, on: bool) {
+    state.game_mode.store(on, Ordering::Relaxed);
+}
+
+/// Кто сейчас нагружает компьютер.
+#[tauri::command(async)]
+fn top_apps() -> Vec<saar_sys::Proc> {
+    saar_sys::top_apps(8)
+}
+
+/// Закрыть программу по имени файла; в проверочном запуске только записывается в журнал.
+#[tauri::command(async)]
+fn close_app(name: String) -> u32 {
+    selftest(format!("close_app {name}"));
+    if std::env::var("SAAR_SELFTEST").is_ok() {
+        return 0;
+    }
+    saar_sys::close_app(&name)
+}
+
+/// Схема питания: высокая производительность или сбалансированная.
+#[tauri::command(async)]
+fn power_plan(high: bool) -> bool {
+    selftest(format!("power_plan high={high}"));
+    if std::env::var("SAAR_SELFTEST").is_ok() {
+        return true;
+    }
+    saar_sys::power_plan(high)
+}
+
+/// Браузеры и плееры на весь экран — это фильм, а не игра: там островок прячется целиком.
+fn is_video_app(exe: &str) -> bool {
+    matches!(
+        exe,
+        "msedge.exe" | "chrome.exe" | "firefox.exe" | "opera.exe" | "opera_gx.exe" | "brave.exe" | "vivaldi.exe" | "browser.exe" | "vlc.exe"
+            | "mpc-hc64.exe" | "mpc-hc.exe" | "mpc-be64.exe" | "potplayermini64.exe" | "wmplayer.exe" | "video.ui.exe" | "applicationframehost.exe"
+            | "powerpnt.exe" | "explorer.exe"
+    )
+}
+
 /* ---------- док приложений ---------- */
 
 /// Открытые сейчас программы со значками — чтобы закрепить нужные в доке.
@@ -681,10 +725,19 @@ fn poll_loop(app: AppHandle) {
                 was_fullscreen = fullscreen;
                 selftest(format!("fullscreen={fullscreen}"));
                 if fullscreen {
-                    let _ = window.hide();
+                    let exe = saar_sys::foreground_exe().unwrap_or_default();
+                    let game = app.state::<Shared>().game_mode.load(Ordering::Relaxed) && !is_video_app(&exe);
+                    selftest(format!("fullscreen exe={exe} game={game}"));
+                    if game {
+                        let _ = window.set_always_on_top(true);
+                        let _ = app.emit("game", true);
+                    } else {
+                        let _ = window.hide();
+                    }
                 } else {
                     let _ = window.show();
                     let _ = window.set_always_on_top(true);
+                    let _ = app.emit("game", false);
                 }
             }
             if !fullscreen {
@@ -771,7 +824,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
-            snip_start, snip_mode, snip_cancel, snip_done, pixel_at
+            snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

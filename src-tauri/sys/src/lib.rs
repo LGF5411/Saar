@@ -133,6 +133,78 @@ impl Default for Monitor {
     }
 }
 
+/* ---------- перед игрой: кто нагружает компьютер ---------- */
+/// Программа и сколько она сейчас берёт (все её процессы вместе).
+#[derive(Clone, Debug, Serialize)]
+pub struct Proc {
+    pub name: String,
+    pub cpu: u8,
+    pub ram_mb: u32,
+    pub count: u32,
+}
+
+/// Системные процессы: в списке не показываются и не закрываются.
+fn protected(name: &str) -> bool {
+    let n = name.to_lowercase();
+    matches!(
+        n.as_str(),
+        "system" | "idle" | "system idle process" | "registry" | "memory compression" | "secure system" | "svchost.exe" | "csrss.exe"
+            | "wininit.exe" | "winlogon.exe" | "services.exe" | "lsass.exe" | "smss.exe" | "dwm.exe" | "explorer.exe" | "fontdrvhost.exe"
+            | "sihost.exe" | "ctfmon.exe" | "taskhostw.exe" | "runtimebroker.exe" | "searchhost.exe" | "startmenuexperiencehost.exe"
+            | "shellexperiencehost.exe" | "audiodg.exe" | "conhost.exe" | "msmpeng.exe" | "nissrv.exe" | "securityhealthservice.exe"
+            | "spoolsv.exe" | "wudfhost.exe" | "dllhost.exe" | "saar.exe" | "msedgewebview2.exe"
+    )
+}
+
+/// Самые тяжёлые программы прямо сейчас (замер занимает около полусекунды).
+pub fn top_apps(limit: usize) -> Vec<Proc> {
+    use sysinfo::{ProcessesToUpdate, System};
+    let mut sys = System::new();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    std::thread::sleep(std::time::Duration::from_millis(450));
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f32;
+    let me = std::process::id();
+    let mut map: std::collections::HashMap<String, (f32, u64, u32)> = std::collections::HashMap::new();
+    for (pid, process) in sys.processes() {
+        let name = process.name().to_string_lossy().to_string();
+        if pid.as_u32() == me || name.is_empty() || protected(&name) {
+            continue;
+        }
+        let entry = map.entry(name).or_insert((0.0, 0, 0));
+        entry.0 += process.cpu_usage() / cores;
+        entry.1 += process.memory();
+        entry.2 += 1;
+    }
+    let mut list: Vec<Proc> = map
+        .into_iter()
+        .map(|(name, (cpu, ram, count))| Proc { name, cpu: cpu.round().clamp(0.0, 100.0) as u8, ram_mb: (ram / 1024 / 1024) as u32, count })
+        .filter(|p| p.cpu >= 1 || p.ram_mb >= 120)
+        .collect();
+    // Сначала те, кто грузит процессор, потом — кто занял больше памяти.
+    list.sort_by(|a, b| (b.cpu as u32 * 60 + b.ram_mb).cmp(&(a.cpu as u32 * 60 + a.ram_mb)));
+    list.truncate(limit);
+    list
+}
+
+/// Закрыть программу по имени файла (все её процессы). Системные не трогает. Возвращает, сколько закрыто.
+pub fn close_app(name: &str) -> u32 {
+    use sysinfo::{ProcessesToUpdate, System};
+    if protected(name) {
+        return 0;
+    }
+    let mut sys = System::new();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let me = std::process::id();
+    let mut closed = 0;
+    for (pid, process) in sys.processes() {
+        if pid.as_u32() != me && process.name().to_string_lossy().eq_ignore_ascii_case(name) && process.kill() {
+            closed += 1;
+        }
+    }
+    closed
+}
+
 /* ---------- экран: снимки, QR ---------- */
 /// Картинка с экрана: пиксели RGBA, строки сверху вниз.
 pub struct Shot {
@@ -230,6 +302,8 @@ mod stub {
     pub fn set_volume(_percent: u8) -> bool { false }
     pub fn power_action(_action: &str) {}
     pub fn screen_grab() -> Option<Shot> { None }
+    pub fn foreground_exe() -> Option<String> { None }
+    pub fn power_plan(_high: bool) -> bool { false }
     pub fn pixel_at(_x: i32, _y: i32) -> Option<[u8; 3]> { None }
     pub fn set_clipboard_image(_shot: &Shot) -> bool { false }
     pub fn ocr(_shot: &Shot) -> Option<String> { None }

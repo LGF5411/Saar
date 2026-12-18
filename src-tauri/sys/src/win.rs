@@ -747,3 +747,39 @@ pub fn ocr(shot: &Shot) -> Option<String> {
     }
     Some(out.join("\n"))
 }
+
+/* ---------- игровой режим ---------- */
+/// Имя файла программы на переднем плане (в нижнем регистре): «cs2.exe», «msedge.exe».
+pub fn foreground_exe() -> Option<String> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 520];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(handle);
+        if !ok {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        Some(path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase())
+    }
+}
+
+/// Схема питания Windows: «Высокая производительность» или «Сбалансированная».
+pub fn power_plan(high: bool) -> bool {
+    use std::os::windows::process::CommandExt;
+    const NO_WINDOW: u32 = 0x0800_0000;
+    let scheme = if high { "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c" } else { "381b4222-f694-41f0-9685-ff5bb260df2e" };
+    std::process::Command::new("powercfg")
+        .args(["/setactive", scheme])
+        .creation_flags(NO_WINDOW)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
