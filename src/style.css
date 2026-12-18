@@ -132,11 +132,13 @@ img { display: block; }
 }
 #bubble.on, #buddy.on { opacity: 1; scale: 1; pointer-events: auto; }
 #buddy { color: var(--claude); }
-#buddy.on:hover { scale: 1.08; }
-#buddy.on:active { scale: 0.94; }
+/* При наведении растёт содержимое, а не сам кружок: кружок сдвинут через transform, и его масштаб уводил бы значок в сторону. */
+#buddy > *, #bubble > * { transition: scale 0.25s var(--spring); }
+#buddy.on:hover > * { scale: 1.16; }
+#buddy.on:active > * { scale: 0.9; }
 #buddy.lit { color: #2a1408; }
-#bubble.on:hover { scale: 1.08; }
-#bubble.on:active { scale: 0.94; }
+#bubble.on:hover > * { scale: 1.1; }
+#bubble.on:active > * { scale: 0.92; }
 #bubble img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
 #bubble svg.r { position: absolute; inset: 0; }
 #bubble svg.r circle { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray 0.5s linear; }
