@@ -20,28 +20,19 @@ svg { display: block; }
 .b svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Жучок Claude сидит на верхней кромке окна и наблюдает */
-#bug { position: absolute; top: 3px; left: 40px; width: 50px; height: 30px; opacity: 0; transition: opacity 0.2s ease; }
+#bug { position: absolute; top: 3px; left: 40px; width: 33px; height: 27px; color: #f0a07c; opacity: 0; transition: opacity 0.2s ease; }
 #bug.on { opacity: 1; animation: climb 0.7s cubic-bezier(0.2, 1.4, 0.3, 1) both 0.25s; }
 @keyframes climb { from { transform: translateY(26px); } to { transform: none; } }
-#bug .ant { transform-origin: 50% 100%; animation: sway 2.6s ease-in-out infinite; }
-#bug .ant.r { animation-delay: -1.3s; }
-@keyframes sway { 0%, 100% { rotate: -7deg; } 50% { rotate: 7deg; } }
-#bug .eye { animation: blink 4.2s infinite; transform-origin: 50% 62%; }
-@keyframes blink { 0%, 93%, 100% { scale: 1 1; } 96% { scale: 1 0.1; } }
-#bug .pupil { transition: translate 0.25s ease-out; }
-@media (prefers-reduced-motion: reduce) { #frame, #bug.on, #bug .ant, #bug .eye { animation: none; } }
+.bug .bc { opacity: 0; }
+.bug.blink .bc { animation: bug-shut 4.8s steps(1, end) infinite; }
+@keyframes bug-shut { 0%, 94% { opacity: 0; } 95%, 99% { opacity: 1; } 100% { opacity: 0; } }
+.bug[data-mood="happy"] { animation: bug-hop 0.56s steps(2, end) infinite; }
+@keyframes bug-hop { 0% { translate: 0 0; } 50% { translate: 0 -2px; } 100% { translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) { #frame, #bug.on, .bug, .bug.blink .bc { animation: none; } }
 </style>
 </head>
 <body>
-<svg id="bug" viewBox="0 0 50 30" aria-hidden="true">
-  <g class="ant"><path d="M19 12 14.5 3.5" stroke="#f0a07c" stroke-width="2" stroke-linecap="round" fill="none"/><circle cx="14.2" cy="3.2" r="2.2" fill="#f0a07c"/></g>
-  <g class="ant r"><path d="M31 12 35.5 3.5" stroke="#f0a07c" stroke-width="2" stroke-linecap="round" fill="none"/><circle cx="35.8" cy="3.2" r="2.2" fill="#f0a07c"/></g>
-  <path d="M8 30a17 17 0 0 1 34 0z" fill="#f0a07c"/>
-  <path d="M25 13.200V30" stroke="#d98a66" stroke-width="1.2"/>
-  <g class="eye"><circle cx="18.5" cy="21.5" r="4.3" fill="#fff"/><circle class="pupil" cx="18.5" cy="22.8" r="2.1" fill="#17120f"/></g>
-  <g class="eye"><circle cx="31.5" cy="21.5" r="4.3" fill="#fff"/><circle class="pupil" cx="31.5" cy="22.8" r="2.1" fill="#17120f"/></g>
-  <path d="M5.5 30h5M39.5 30h5" stroke="#f0a07c" stroke-width="2.4" stroke-linecap="round"/>
-</svg>
+<div id="bug" aria-hidden="true"></div>
 <div id="frame">
   <div id="head">
     <div id="title"></div>
@@ -51,6 +42,7 @@ svg { display: block; }
     <button class="b" data-a="close" aria-label="Закрыть окно" title="Закрыть"><svg viewBox="0 0 24 24"><path d="M6.5 6.500l11 11M17.5 6.500l-11 11"/></svg></button>
   </div>
 </div>
+<script src="bug.js"></script>
 <script>
 const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : async () => null;
@@ -72,11 +64,16 @@ document.addEventListener('click', (e) => {
   else if (a === 'full') invoke('mini_full');
   else invoke('mini_nav', { action: a });
 });
-// Зрачки следят за курсором.
+// Жучок на кромке окна: обычно наблюдает за курсором, а под музыку или при важном событии меняет настроение.
+let mood = 'curious', look = [1, 1];
+function drawBug() { bug.innerHTML = bugIcon(33, mood, look); }
 document.addEventListener('mousemove', (e) => {
-  const dx = Math.max(-1.6, Math.min(1.6, (e.clientX - 65) / 90)), dy = Math.max(-1.2, Math.min(1.2, (e.clientY - 24) / 160));
-  bug.querySelectorAll('.pupil').forEach((p) => { p.style.translate = `${dx}px ${dy}px`; });
+  const next = [e.clientX > 56 ? 1 : 0, e.clientY > 22 ? 1 : 0];
+  if (next[0] === look[0] && next[1] === look[1]) return;
+  look = next; if (mood === 'curious') drawBug();
 });
+if (T) T.event.listen('mood', (e) => { const m = e.payload; mood = ['happy', 'surprised', 'love', 'wink', 'sleepy'].includes(m) ? m : 'curious'; drawBug(); });
+drawBug();
 invoke('mini_state');
 if (!T) show({ id: 'claude', title: 'Claude', full: false });
 </script>

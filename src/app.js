@@ -10,9 +10,10 @@ const island = $('#island'), compact = $('#compact'), card = $('#card');
 const ring = $('#ring rect'), bubble = $('#bubble'), buddy = $('#buddy');
 const goo = $('#goo'), twins = [[island, $('#g-island')], [bubble, $('#g-bubble')], [buddy, $('#g-buddy')]];
 
-const WIN_W = 480;      // ширина окна из tauri.conf.json — менять вместе
+const WIN_W = 640;      // ширина окна из tauri.conf.json — менять вместе
 const TOP = 8;          // отступ капсулы от края экрана (--top в style.css)
-const CARD_W = 384;
+const CARD_W = 560;
+const NAV = [['home', 'grid', 'Главная'], ['clip', 'clip', 'Буфер'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['settings', 'gear', 'Настройки']];
 const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
@@ -147,11 +148,34 @@ async function loadWeather() {
   }
 }
 
+/* ---------- настроение жучка ---------- */
+// Жучок не меняет лицо случайно: настроение — это то, что сейчас происходит.
+let lastMood = '', petUntil = 0, petMood = 'love', lastTouch = Date.now();
+function bugMood() {
+  const now = Date.now();
+  if (now < petUntil) return petMood;                                                  // его только что нажали
+  if (S.timers.some((t) => t.done) || S.notices.some((n) => now - (n.at || 0) < 9000)) return 'surprised';
+  if (S.media && S.media.playing) return 'happy';                                      // играет музыка
+  if (S.mini.id === 'claude') return 'curious';                                        // открыт Claude — наблюдает
+  if (S.timers.length) return 'think';                                                 // считает таймер
+  if (now - lastTouch > 5 * 60e3) return 'sleepy';                                     // давно не трогали
+  return 'calm';
+}
+function showMood() {
+  const mood = bugMood();
+  if (mood === lastMood) return;
+  lastMood = mood;
+  buddy.innerHTML = bugIcon(22, mood);
+  try { if (T && T.event.emit) T.event.emit('mood', mood); } catch {}
+  invoke('note', { text: 'mood=' + mood });
+}
+['click', 'wheel', 'mousemove'].forEach((ev) => document.addEventListener(ev, () => { lastTouch = Date.now(); }, true));
+
 /* ---------- важные сообщения ---------- */
 const told = {};
 function notify(key, ic, title, text, ttl = 10 * 60e3) {
   S.notices = S.notices.filter((n) => n.key !== key);
-  const n = { id: 'n' + Date.now(), key, ic, title, text, until: Date.now() + ttl };
+  const n = { id: 'n' + Date.now(), key, ic, title, text, at: Date.now(), until: Date.now() + ttl };
   S.notices.push(n); S.current = n.id; S.page = null;
   if (S.mode === 'hidden') setMode('compact');
   render();
@@ -434,7 +458,7 @@ function motion(cur, page) {
   }
   lastPageKey = pageKey;
   // Подсветка вкладки перетекает со старого места на новое, растягиваясь по пути.
-  const foot = card.querySelector('.foot'), on = card.querySelector('.tab.on');
+  const foot = card.querySelector('.nav'), on = card.querySelector('.nt.on');
   if (foot && on) {
     const glow = document.createElement('i'); glow.className = 'tabglow';
     const x = on.offsetLeft, w = on.offsetWidth;
@@ -565,7 +589,7 @@ function dockHTML() {
     return `<button class="app ${on ? 'on' : ''}" data-a="dock" data-v="${i}" aria-label="${esc(d.name)}" title="${esc(d.name)}">${pic}</button>`;
   }).join('');
   return `<div class="dock">
-    <button class="app spark ${S.mini.id === 'claude' ? 'on' : ''}" data-a="claude" aria-label="Claude" title="Claude">${bugIcon(24)}</button>
+    <button class="app spark ${S.mini.id === 'claude' ? 'on' : ''}" data-a="claude" aria-label="Claude" title="Claude">${bugIcon(26)}</button>
     ${items}
     <button class="app add" data-a="page" data-v="add" aria-label="Закрепить приложение" title="Закрепить приложение">${icon('plus', 20)}</button>
   </div>`;
@@ -582,19 +606,17 @@ function pageHome() {
   const pc = s
     ? line('cpu', 'ЦП', 'cpu') + line('ram', 'ОЗУ', 'ram') + (s.gpu ? line('gpu', 'ГП', 'gpu') : line('down', 'Сеть', 'net'))
     : `<div class="t-name">Компьютер</div><div class="t-sub">${icon('cpu', 13)}собираю данные…</div>`;
+  const clip = S.clips.length
+    ? `<div class="t-clip">${esc(S.clips[0].slice(0, 110))}</div><div class="t-sub">${icon('clip', 13)}в буфере · ${S.clips.length}</div>`
+    : `<div class="t-top">${icon('clip', 26)}</div><div class="t-name">Буфер обмена</div><div class="t-sub">${icon('info', 13)}пока пусто</div>`;
   return `
-    <div class="tiles">
+    <div class="tiles three">
       <button class="tile" data-a="page" data-v="${S.city || !T ? 'weather' : 'city'}" aria-label="Погода подробно">${weather}</button>
       <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
+      <button class="tile" data-a="page" data-v="clip" aria-label="Буфер обмена">${clip}</button>
     </div>
     ${S.mic.app ? `<div class="microw">${icon(S.mic.muted ? 'micoff' : 'mic', 16)}<span class="grow">Микрофон: <b>${esc(S.mic.app)}</b>${S.mic.muted ? ' · выключен' : ''}</span><button class="cap small" data-a="mic-toggle">${icon(S.mic.muted ? 'mic' : 'micoff', 14)}${S.mic.muted ? 'Включить' : 'Выключить'}</button></div>` : ''}
-    ${dockHTML()}
-    <div class="tools">
-      <button class="tool" data-a="page" data-v="clip">${icon('clip', 16)}<span>Буфер обмена</span><b>${S.clips.length || ''}</b></button>
-      <button class="tool" data-a="page" data-v="note">${icon('edit', 16)}<span>Заметка</span><b>${S.note.trim() ? '•' : ''}</b></button>
-      <button class="tool" data-a="page" data-v="text">${icon('text', 16)}<span>Текст</span><b></b></button>
-      <button class="tool" data-a="page" data-v="control">${icon('sliders', 16)}<span>Управление</span><b></b></button>
-    </div>`;
+    ${dockHTML()}`;
 }
 
 function pageClip() {
@@ -652,7 +674,7 @@ function pageSettings() {
   return `
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок</span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
-    <div class="set">${bugIcon(18)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
+    <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('info', 18)}<span class="grow">Колесо мыши над островком: вверх — спрятать, вниз — раскрыть</span></div>
     <div class="buttons"><span class="hint grow">${icon('info', 13)}Saar ${esc(S.version)}</span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
 }
@@ -740,13 +762,13 @@ function cardHTML(list, cur, page) {
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'text' ? pageText() : page === 'control' ? pageControl() : pageHome();
-  const homeOn = page !== 'act' && page !== 'new';
-  const home = `<button class="tab ${homeOn ? 'on' : ''}" data-a="page" data-v="home" aria-label="Главная: погода, компьютер, приложения">${icon('grid')}</button>`;
+  // Вкладки сверху: большие, с подписями — всё главное в одно нажатие.
+  const at = page === 'city' ? 'weather' : page === 'add' ? 'home' : page;
+  const nav = NAV.map(([v, ic, label]) => `<button class="nt ${at === v ? 'on' : ''}" data-a="page" data-v="${v === 'weather' && !S.city && T ? 'city' : v}">${icon(ic, 19)}<span>${label}</span></button>`).join('');
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
   const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="Новый таймер">${icon('timer')}<sup>+</sup></button>`;
   const player = page === 'act' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
-  const gear = homeOn ? `<button class="tab ${page === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Настройки">${icon('gear')}</button>` : '';
-  return `<div class="body">${body}</div><div class="foot">${home}${tabs}${plus}${gear}<span class="grow"></span>${player}<button class="cap small" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
+  return `<div class="nav">${nav}</div><div class="body">${body}</div><div class="foot">${tabs}${plus}<span class="grow"></span>${player}<button class="cap small" data-a="hide">${icon('up', 14)}Спрятать</button></div>`;
 }
 
 // Меняющиеся цифры и полоски — без пересборки разметки, чтобы не терять нажатия.
@@ -942,7 +964,7 @@ const actions = {
   'm-next': () => invoke('media_control', { action: 'next' }),
   'm-toggle': () => { if (S.media) { S.media.playing = !S.media.playing; render(); } invoke('media_control', { action: 'toggle' }); },
   'm-open': () => { invoke('focus_app', { app: S.media ? S.media.app : '' }); setMode('compact'); },
-  claude: () => openMini(CLAUDE),
+  claude: () => { petMood = petMood === 'wink' ? 'love' : 'wink'; petUntil = Date.now() + 2400; showMood(); openMini(CLAUDE); },
   'mini-full': () => { if (!T) S.mini.full = !S.mini.full; invoke('mini_full'); render(); },
   'mini-close': () => { if (!T) S.mini = { id: null, title: null, full: false }; invoke('mini_close'); render(); },
   dock: (v) => {
@@ -1106,9 +1128,10 @@ function demo() {
   }
 }
 
-buddy.innerHTML = bugIcon(20);
+showMood();
 setInterval(() => {
   tickTimers();
+  showMood();
   if (S.toast && Date.now() > S.toast.until) S.toast = null;
   render();
 }, 500);

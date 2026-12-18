@@ -73,7 +73,4 @@ function icon(name, size = 18) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
 }
 
-// Жучок — значок Claude в островке (свой рисунок, не логотип).
-function bugIcon(size = 18) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7 6 3.500M16 7l2-3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><circle cx="5.8" cy="3.2" r="1.3" fill="currentColor"/><circle cx="18.2" cy="3.2" r="1.3" fill="currentColor"/><path d="M3.5 18.500a8.5 8.5 0 0 1 17 0v.500a1.5 1.5 0 0 1-1.5 1.500H5a1.5 1.5 0 0 1-1.5-1.500z" fill="currentColor"/><circle cx="8.8" cy="14.8" r="2.3" fill="#fff"/><circle cx="15.2" cy="14.8" r="2.3" fill="#fff"/><circle cx="8.8" cy="15.5" r="1.1" fill="#17120f"/><circle cx="15.2" cy="15.5" r="1.1" fill="#17120f"/></svg>`;
-}
+// Жучок Claude — в src/bug.js.

@@ -143,7 +143,7 @@ img { display: block; }
 
 /* ---------- карточка ---------- */
 #card {
-  position: absolute; top: 0; left: 50%; width: 384px;
+  position: absolute; top: 0; left: 50%; width: 560px;
   transform: translateX(-50%);
   padding: 18px 20px 12px;
   opacity: 0; filter: blur(10px); scale: 0.94; pointer-events: none;
@@ -198,7 +198,7 @@ img { display: block; }
 .tab.on { color: var(--tab, var(--text)); }
 .foot { position: relative; }
 .foot > * { position: relative; z-index: 1; }
-.foot > .tabglow { position: absolute; z-index: 0; left: 0; top: 8px; height: 36px; border-radius: 18px; background: var(--fill-hover); transform-origin: left center; pointer-events: none; }
+.nav > .tabglow { position: absolute; z-index: 0; left: 0; top: 0; height: 54px; border-radius: 17px; background: var(--fill-hover); transform-origin: left center; pointer-events: none; }
 .tab img { width: 22px; height: 22px; border-radius: 7px; object-fit: cover; }
 
 .c-label b { font-weight: 600; color: var(--text); }
@@ -312,7 +312,7 @@ kbd { font: inherit; font-size: 11.5px; padding: 3px 7px; border-radius: 7px; ba
 
 .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .field.area.short { height: 96px; }
-.ops { margin-top: 10px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ops { margin-top: 10px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .ops .cap { height: 36px; padding: 0 6px; font-size: 12px; white-space: nowrap; }
 .vol { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-radius: 22px; background: var(--fill); color: var(--system); }
 .vol b { min-width: 26px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -348,3 +348,30 @@ kbd { font: inherit; font-size: 11.5px; padding: 3px 7px; border-radius: 7px; ba
 
 /* Только для просмотра в браузере, без программы */
 html.demo body { background: linear-gradient(160deg, #6d8fb3, #c9a5b8 60%, #e8c9a0); }
+
+/* ---------- вкладки сверху (широкая панель) ---------- */
+.nav { position: relative; display: flex; gap: 2px; margin: -4px -6px 14px; padding-bottom: 10px; border-bottom: 0.5px solid rgba(255, 255, 255, 0.12); }
+.nav > * { position: relative; z-index: 1; }
+.nt { flex: 1 1 auto; padding: 0 9px; height: 54px; border-radius: 17px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; color: var(--muted); font-size: 11px; letter-spacing: 0.1px; white-space: nowrap; transition: color 0.15s ease, background 0.15s ease, scale 0.2s ease; }
+.nt:hover { color: var(--text); background: var(--fill); }
+.nt:active { scale: 0.94; }
+.nt.on { color: var(--text); }
+.nt.on svg { color: var(--system); }
+.foot .tab.on { background: var(--fill-hover); }
+.tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.t-clip { font-size: 12.5px; line-height: 1.38; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+
+/* ---------- жучок: моргание и настроение ---------- */
+.bug { display: block; overflow: visible; }
+.bug .bc { opacity: 0; }
+.bug.blink .bc { animation: bug-shut 4.8s steps(1, end) infinite; }
+@keyframes bug-shut { 0%, 94% { opacity: 0; } 95%, 99% { opacity: 1; } 100% { opacity: 0; } }
+.bug[data-mood="happy"] { animation: bug-hop 0.56s steps(2, end) infinite; }
+.bug[data-mood="surprised"] { animation: bug-jump 0.5s steps(3, end) 3; }
+.bug[data-mood="sleepy"] { animation: bug-doze 3.2s steps(2, end) infinite; }
+.bug[data-mood="love"], .bug[data-mood="wink"] { animation: bug-jump 0.4s steps(3, end) 1; }
+@keyframes bug-hop { 0% { translate: 0 0; } 50% { translate: 0 -2px; } 100% { translate: 0 0; } }
+@keyframes bug-jump { 0% { translate: 0 0; } 34% { translate: 0 -3px; } 100% { translate: 0 0; } }
+@keyframes bug-doze { 0% { translate: 0 0; } 50% { translate: 0 1px; } 100% { translate: 0 0; } }
+#buddy.lit { --bug-eye: var(--claude); }
+@media (prefers-reduced-motion: reduce) { .bug, .bug.blink .bc { animation: none; } }
