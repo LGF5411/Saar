@@ -46,6 +46,8 @@ struct Shared {
     snip: Mutex<String>,
     /// Интерфейс попросил перечитать заряд мыши прямо сейчас.
     logi_refresh: AtomicBool,
+    /// Картинки из истории буфера: (отпечаток, картинка). Только в памяти, не больше шести.
+    clip_images: Mutex<Vec<(u64, saar_sys::Shot)>>,
 }
 
 #[tauri::command]
@@ -517,6 +519,111 @@ fn set_audio_output(id: String) -> bool {
     ok
 }
 
+/* ---------- картинки в истории буфера ---------- */
+
+/// Новая картинка в буфере: в историю — уменьшенная копия для показа, сама картинка остаётся в памяти программы.
+fn clip_image(app: &AppHandle, shot: saar_sys::Shot) {
+    let id = shot.hash();
+    let (w, h) = (shot.w, shot.h);
+    let Some(png) = shot.fit(360, 220).png() else { return };
+    {
+        let state = app.state::<Shared>();
+        let mut list = state.clip_images.lock().unwrap();
+        list.retain(|(old, _)| *old != id);
+        list.insert(0, (id, shot));
+        list.truncate(6);
+    }
+    selftest(format!("clip image {w}x{h} thumb={}", png.len()));
+    let url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
+    let _ = app.emit("clip-image", serde_json::json!({ "id": id.to_string(), "url": url, "w": w, "h": h }));
+}
+
+fn clip_find(state: &State<Shared>, id: &str) -> Option<saar_sys::Shot> {
+    state.clip_images.lock().unwrap().iter().find(|(k, _)| k.to_string() == id).map(|(_, shot)| shot.clone())
+}
+
+/// Вернуть картинку из истории в буфер обмена.
+#[tauri::command(async)]
+fn clip_image_copy(state: State<Shared>, id: String) -> bool {
+    let ok = clip_find(&state, &id).is_some_and(|shot| saar_sys::set_clipboard_image(&shot));
+    selftest(format!("clip image copy ok={ok}"));
+    ok
+}
+
+/// Сохранить картинку из истории в «Изображения\Saar» — путь к файлу или ничего.
+#[tauri::command(async)]
+fn clip_image_save(app: AppHandle, state: State<Shared>, id: String) -> Option<String> {
+    let png = clip_find(&state, &id)?.png()?;
+    let dir = app.path().picture_dir().ok()?.join("Saar");
+    let _ = std::fs::create_dir_all(&dir);
+    let file = dir.join(format!("Saar {}.png", stamp()));
+    std::fs::write(&file, png).ok()?;
+    selftest(format!("clip image saved {}", file.display()));
+    Some(file.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn clip_images_clear(state: State<Shared>) {
+    state.clip_images.lock().unwrap().clear();
+}
+
+/* ---------- связь: Wi-Fi и Bluetooth ---------- */
+
+#[tauri::command(async)]
+fn radios() -> saar_sys::Radios {
+    saar_sys::init_thread();
+    saar_sys::radios()
+}
+
+#[tauri::command(async)]
+fn set_radio(kind: String, on: bool) -> Option<bool> {
+    saar_sys::init_thread();
+    let done = saar_sys::set_radio(&kind, on);
+    selftest(format!("set_radio {kind} on={on} -> {done:?}"));
+    done
+}
+
+/* ---------- диски и очистка ---------- */
+
+#[derive(serde::Serialize)]
+struct CleanScan {
+    disks: Vec<saar_sys::DiskInfo>,
+    temp_bytes: u64,
+    temp_files: u32,
+    /// Корзина: None — Windows не ответила.
+    bin: Option<(u64, u64)>,
+}
+
+#[tauri::command(async)]
+fn clean_scan() -> CleanScan {
+    saar_sys::init_thread();
+    let (temp_bytes, temp_files) = saar_sys::temp_scan();
+    let scan = CleanScan { disks: saar_sys::disks(), temp_bytes, temp_files, bin: saar_sys::recycle_bin() };
+    selftest(format!("clean scan disks={} temp={}B/{} bin={:?}", scan.disks.len(), scan.temp_bytes, scan.temp_files, scan.bin));
+    scan
+}
+
+/// Очистить временные файлы (temp) или корзину (bin). В проверочном запуске ничего не удаляется — только считается.
+#[tauri::command(async)]
+fn clean(what: String) -> serde_json::Value {
+    saar_sys::init_thread();
+    let dry = std::env::var("SAAR_SELFTEST").is_ok();
+    let out = match what.as_str() {
+        "temp" => {
+            let (freed, removed, skipped) = saar_sys::temp_clean(dry);
+            serde_json::json!({ "freed": freed, "removed": removed, "skipped": skipped, "dry": dry })
+        }
+        "bin" => {
+            let before = saar_sys::recycle_bin().map(|b| b.0).unwrap_or(0);
+            let ok = dry || saar_sys::empty_recycle_bin();
+            serde_json::json!({ "freed": if ok { before } else { 0 }, "ok": ok, "dry": dry })
+        }
+        _ => serde_json::json!({}),
+    };
+    selftest(format!("clean {what} {out}"));
+    out
+}
+
 /* ---------- полка файлов ---------- */
 
 #[derive(serde::Serialize)]
@@ -591,8 +698,8 @@ fn shelf_drag(app: AppHandle, paths: Vec<String>) {
         #[cfg(not(windows))]
         let hwnd = 0isize;
         let effect = saar_sys::drag_files(hwnd, &paths);
-        selftest(format!("shelf drag {} effect={effect:?}", paths.len()));
-        let _ = handle.emit("shelf-dragged", serde_json::json!({ "count": paths.len(), "effect": effect.unwrap_or(0), "started": effect.is_some() }));
+        selftest(format!("shelf drag {} result={effect:?}", paths.len()));
+        let _ = handle.emit("shelf-dragged", serde_json::json!({ "count": paths.len(), "effect": effect.as_ref().copied().unwrap_or(0), "started": effect.is_ok() }));
     });
 }
 
@@ -811,6 +918,7 @@ fn poll_loop(app: AppHandle) {
     selftest(format!("probe apps={:?}", saar_sys::running_apps().iter().map(|a| (&a.name, saar_sys::app_icon(&a.path).map(|i| i.len()))).collect::<Vec<_>>()));
     selftest(format!("probe audio={:?}", saar_sys::audio()));
     selftest(format!("probe outputs={:?}", saar_sys::audio_outputs()));
+    selftest(format!("probe radios={:?}", saar_sys::radios()));
     selftest(format!("probe power={:?}", saar_sys::power()));
     selftest(format!("probe media={:?}", saar_sys::media()));
     selftest(format!("probe fullscreen={} cursor={:?}", saar_sys::fullscreen(), saar_sys::cursor()));
@@ -844,6 +952,8 @@ fn poll_loop(app: AppHandle) {
                     selftest(format!("clip len={}", text.chars().count()));
                     let _ = app.emit("clip", text);
                 }
+            } else if let Some(shot) = saar_sys::clipboard_image() {
+                clip_image(&app, shot);
             }
         }
 
@@ -981,7 +1091,8 @@ pub fn run() {
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
-            audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag
+            audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
+            clip_image_copy, clip_image_save, clip_images_clear, radios, set_radio, clean_scan, clean
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -990,6 +1101,14 @@ pub fn run() {
                     api.prevent_close();
                     mini_hide(window.app_handle());
                 }
+            }
+            if let WindowEvent::DragDrop(drag) = event {
+                selftest(format!("window {} dragdrop {drag:?}", window.label()));
+            }
+        })
+        .on_webview_event(|webview, event| {
+            if let tauri::WebviewEvent::DragDrop(drag) = event {
+                selftest(format!("webview {} dragdrop {drag:?}", webview.label()));
             }
         })
         .setup(|app| {

@@ -205,8 +205,92 @@ pub fn close_app(name: &str) -> u32 {
     closed
 }
 
+/* ---------- диски и очистка ---------- */
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct DiskInfo {
+    /// «C:» — как диск подписан в Проводнике.
+    pub mount: String,
+    /// Метка тома, если есть.
+    pub name: String,
+    pub total: u64,
+    pub free: u64,
+    pub removable: bool,
+}
+
+/// Диски компьютера (флешки и всё меньше гигабайта — в конце списка и без мелочи).
+pub fn disks() -> Vec<DiskInfo> {
+    let list = sysinfo::Disks::new_with_refreshed_list();
+    let mut out: Vec<DiskInfo> = list
+        .list()
+        .iter()
+        .filter(|d| d.total_space() >= 1 << 30)
+        .map(|d| DiskInfo {
+            mount: d.mount_point().to_string_lossy().trim_end_matches(['\\', '/']).to_string(),
+            name: d.name().to_string_lossy().to_string(),
+            total: d.total_space(),
+            free: d.available_space(),
+            removable: d.is_removable(),
+        })
+        .collect();
+    out.sort_by(|a, b| a.removable.cmp(&b.removable).then(a.mount.cmp(&b.mount)));
+    out.dedup_by(|a, b| a.mount == b.mount);
+    out.truncate(4);
+    out
+}
+
+/// Старые временные файлы: старше суток, без ярлыков и переходов в другие папки (их не трогаем вовсе).
+fn walk_old(dir: &std::path::Path, cutoff: std::time::SystemTime, budget: &mut u32, found: &mut dyn FnMut(&std::path::Path, u64)) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        if *budget == 0 {
+            return;
+        }
+        *budget -= 1;
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            walk_old(&path, cutoff, budget, found);
+        } else if meta.modified().is_ok_and(|m| m < cutoff) {
+            found(&path, meta.len());
+        }
+    }
+}
+
+fn temp_cutoff() -> std::time::SystemTime {
+    std::time::SystemTime::now() - std::time::Duration::from_secs(24 * 3600)
+}
+
+/// Сколько места занимают старые временные файлы: (байт, файлов).
+pub fn temp_scan() -> (u64, u32) {
+    let (mut bytes, mut files, mut budget) = (0u64, 0u32, 300_000u32);
+    walk_old(&std::env::temp_dir(), temp_cutoff(), &mut budget, &mut |_, len| {
+        bytes += len;
+        files += 1;
+    });
+    (bytes, files)
+}
+
+/// Удалить старые временные файлы. Занятые программами пропускаются — Windows их не отдаст, и это нормально.
+/// dry — только посчитать (проверочный запуск). Ответ: (освобождено байт, удалено, пропущено).
+pub fn temp_clean(dry: bool) -> (u64, u32, u32) {
+    let (mut freed, mut removed, mut skipped, mut budget) = (0u64, 0u32, 0u32, 300_000u32);
+    walk_old(&std::env::temp_dir(), temp_cutoff(), &mut budget, &mut |path, len| {
+        if dry || std::fs::remove_file(path).is_ok() {
+            freed += len;
+            removed += 1;
+        } else {
+            skipped += 1;
+        }
+    });
+    (freed, removed, skipped)
+}
+
 /* ---------- экран: снимки, QR ---------- */
 /// Картинка с экрана: пиксели RGBA, строки сверху вниз.
+#[derive(Clone)]
 pub struct Shot {
     pub w: u32,
     pub h: u32,
@@ -244,6 +328,108 @@ impl Shot {
             }
         }
         Shot { w: self.w * 2, h: self.h * 2, rgba }
+    }
+
+    /// Картинка из DIB — так Windows хранит картинки в буфере обмена: 24 или 32 бита на точку,
+    /// строки снизу вверх (или сверху вниз при отрицательной высоте), цвета по маскам при BI_BITFIELDS.
+    pub fn from_dib(b: &[u8]) -> Option<Shot> {
+        let u32at = |o: usize| b.get(o..o + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+        let header = u32at(0)? as usize;
+        let width = u32at(4)? as i32;
+        let height = u32at(8)? as i32;
+        let bits = b.get(14..16).map(|s| u16::from_le_bytes([s[0], s[1]]))?;
+        let compression = u32at(16)?;
+        let colors = u32at(32)? as usize;
+        if header < 40 || width <= 0 || height == 0 || width > 16384 || height.unsigned_abs() > 16384 {
+            return None;
+        }
+        // 0 — BI_RGB, 3 — BI_BITFIELDS; сжатые и палитровые картинки в буфере почти не встречаются.
+        if !matches!(compression, 0 | 3) || !matches!(bits, 24 | 32) {
+            return None;
+        }
+        let (w, h) = (width as usize, height.unsigned_abs() as usize);
+        // Маски цветов: в коротком заголовке идут сразу после него, в длинном (V4/V5) — внутри, на тех же местах.
+        let masks = if compression == 3 { [u32at(40)?, u32at(44)?, u32at(48)?, if header >= 56 { u32at(52)? } else { 0 }] } else { [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000] };
+        let extra = if compression == 3 && header == 40 { 12 } else { 0 };
+        let offset = header + extra + colors.min(256) * 4;
+        let stride = (w * bits as usize / 8 + 3) & !3;
+        if b.len() < offset + stride * h {
+            return None;
+        }
+        let channel = |v: u32, m: u32| -> u8 {
+            if m == 0 {
+                return 0;
+            }
+            let shift = m.trailing_zeros();
+            let max = m >> shift;
+            let x = (v & m) >> shift;
+            if max == 255 { x as u8 } else { ((x as u64 * 255 + max as u64 / 2) / max as u64) as u8 }
+        };
+        let mut rgba = vec![0u8; w * h * 4];
+        for y in 0..h {
+            let row = if height > 0 { h - 1 - y } else { y };
+            let line = &b[offset + row * stride..];
+            for x in 0..w {
+                let to = (y * w + x) * 4;
+                if bits == 24 {
+                    let p = &line[x * 3..x * 3 + 3];
+                    rgba[to..to + 4].copy_from_slice(&[p[2], p[1], p[0], 255]);
+                } else {
+                    let v = u32::from_le_bytes([line[x * 4], line[x * 4 + 1], line[x * 4 + 2], line[x * 4 + 3]]);
+                    rgba[to..to + 4].copy_from_slice(&[channel(v, masks[0]), channel(v, masks[1]), channel(v, masks[2]), channel(v, masks[3])]);
+                }
+            }
+        }
+        // У большинства программ четвёртый байт пустой — тогда картинка непрозрачная.
+        if bits == 32 && rgba.chunks_exact(4).all(|p| p[3] == 0) {
+            rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        }
+        Some(Shot { w: w as u32, h: h as u32, rgba })
+    }
+
+    /// Уменьшить, чтобы влезло в рамку (среднее по площади — без «лесенки»). Меньше рамки — как есть.
+    pub fn fit(&self, max_w: u32, max_h: u32) -> Shot {
+        let k = (max_w as f64 / self.w as f64).min(max_h as f64 / self.h as f64);
+        if k >= 1.0 {
+            return self.clone();
+        }
+        let tw = ((self.w as f64 * k).round() as u32).max(1);
+        let th = ((self.h as f64 * k).round() as u32).max(1);
+        let mut rgba = vec![0u8; (tw * th * 4) as usize];
+        for ty in 0..th {
+            let y0 = (ty as u64 * self.h as u64 / th as u64) as u32;
+            let y1 = (((ty + 1) as u64 * self.h as u64 / th as u64) as u32).max(y0 + 1);
+            for tx in 0..tw {
+                let x0 = (tx as u64 * self.w as u64 / tw as u64) as u32;
+                let x1 = (((tx + 1) as u64 * self.w as u64 / tw as u64) as u32).max(x0 + 1);
+                let mut sum = [0u64; 4];
+                for y in y0..y1 {
+                    let from = ((y * self.w + x0) * 4) as usize;
+                    for p in self.rgba[from..from + ((x1 - x0) * 4) as usize].chunks_exact(4) {
+                        for c in 0..4 {
+                            sum[c] += p[c] as u64;
+                        }
+                    }
+                }
+                let n = ((y1 - y0) * (x1 - x0)) as u64;
+                let to = ((ty * tw + tx) * 4) as usize;
+                for c in 0..4 {
+                    rgba[to + c] = ((sum[c] + n / 2) / n) as u8;
+                }
+            }
+        }
+        Shot { w: tw, h: th, rgba }
+    }
+
+    /// Отпечаток картинки: одинаковые картинки в истории буфера не повторяются.
+    pub fn hash(&self) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ ((self.w as u64) << 32 | self.h as u64);
+        for (i, b) in self.rgba.iter().enumerate() {
+            if i % 7 == 0 {
+                h = (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        h
     }
 
     pub fn png(&self) -> Option<Vec<u8>> {
@@ -305,12 +491,35 @@ pub struct PeripheralScan {
     pub note: String,
 }
 
+/// Связь: Wi-Fi, Bluetooth и сеть, через которую сейчас интернет.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Radios {
+    /// Разрешено ли программам переключать радио (настройка конфиденциальности Windows).
+    pub access: bool,
+    /// None — такого модуля нет; Some(включён ли).
+    pub wifi: Option<bool>,
+    pub bluetooth: Option<bool>,
+    /// Имя сети, через которую идёт интернет (у Wi-Fi обычно это и есть название сети).
+    pub network: Option<String>,
+    /// Интернет сейчас через Wi-Fi.
+    pub wlan: bool,
+    /// Сила сигнала Wi-Fi: 0–5 делений.
+    pub bars: Option<u8>,
+    pub online: bool,
+    /// Что подключено по Bluetooth сейчас (имена).
+    pub devices: Vec<String>,
+}
+
 #[cfg(windows)]
 mod logi;
 #[cfg(windows)]
+mod net;
+#[cfg(windows)]
+pub use net::{radios, set_radio};
+#[cfg(windows)]
 mod shelf;
 #[cfg(windows)]
-pub use shelf::{clipboard_files, drag_files, file_thumb, set_clipboard_files, show_in_folder};
+pub use shelf::{clipboard_files, clipboard_image, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder};
 #[cfg(windows)]
 pub use logi::peripherals;
 #[cfg(windows)]
@@ -355,9 +564,14 @@ mod stub {
     pub fn ocr(_shot: &Shot) -> Option<String> { None }
     pub fn clipboard_files() -> Vec<String> { Vec::new() }
     pub fn set_clipboard_files(_paths: &[String]) -> bool { false }
-    pub fn drag_files(_hwnd: isize, _paths: &[String]) -> Option<u32> { None }
+    pub fn drag_files(_hwnd: isize, _paths: &[String]) -> Result<u32, String> { Err("только Windows".into()) }
     pub fn show_in_folder(_path: &str) -> bool { false }
     pub fn file_thumb(_path: &str, _size: i32) -> Option<Vec<u8>> { None }
+    pub fn clipboard_image() -> Option<Shot> { None }
+    pub fn radios() -> Radios { Radios::default() }
+    pub fn recycle_bin() -> Option<(u64, u64)> { None }
+    pub fn empty_recycle_bin() -> bool { false }
+    pub fn set_radio(_kind: &str, _on: bool) -> Option<bool> { None }
     pub struct Meter;
     impl Meter {
         pub fn open() -> Option<Self> { None }
@@ -366,3 +580,80 @@ mod stub {
 }
 #[cfg(not(windows))]
 pub use stub::*;
+
+#[cfg(test)]
+mod tests {
+    use super::Shot;
+
+    fn dib(w: i32, h: i32, bits: u16, compression: u32, masks: Option<[u32; 3]>, pixels: &[u8]) -> Vec<u8> {
+        let mut b = Vec::new();
+        for v in [40u32, w as u32, h as u32] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&bits.to_le_bytes());
+        b.extend_from_slice(&compression.to_le_bytes());
+        b.extend_from_slice(&[0u8; 20]);
+        if let Some(m) = masks {
+            for v in m {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        b.extend_from_slice(pixels);
+        b
+    }
+
+    #[test]
+    fn dib_24_bottom_up_with_padding() {
+        // 2×2, строки снизу вверх, каждая строка 6 байт + 2 байта выравнивания.
+        let px = [0, 0, 255, 0, 255, 0, 0, 0, /* низ: красный, зелёный */ 255, 0, 0, 255, 255, 255, 0, 0 /* верх: синий, белый */];
+        let s = Shot::from_dib(&dib(2, 2, 24, 0, None, &px)).unwrap();
+        assert_eq!((s.w, s.h), (2, 2));
+        assert_eq!(&s.rgba[0..8], &[0, 0, 255, 255, 255, 255, 255, 255]);
+        assert_eq!(&s.rgba[8..16], &[255, 0, 0, 255, 0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn dib_32_bitfields_top_down_empty_alpha() {
+        let px = [10, 20, 30, 0, 40, 50, 60, 0];
+        let s = Shot::from_dib(&dib(2, -1, 32, 3, Some([0x00FF_0000, 0x0000_FF00, 0x0000_00FF]), &px)).unwrap();
+        assert_eq!(s.rgba, vec![30, 20, 10, 255, 60, 50, 40, 255]);
+    }
+
+    #[test]
+    fn dib_rejects_short_or_odd() {
+        assert!(Shot::from_dib(&[0u8; 10]).is_none());
+        assert!(Shot::from_dib(&dib(4, 4, 24, 0, None, &[0u8; 8])).is_none());
+        assert!(Shot::from_dib(&dib(1, 1, 8, 0, None, &[0u8; 4])).is_none());
+    }
+
+    #[test]
+    fn temp_walk_counts_only_old_files_and_skips_links() {
+        let root = std::env::temp_dir().join(format!("saar-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("deep")).unwrap();
+        std::fs::write(root.join("old.txt"), b"12345").unwrap();
+        std::fs::write(root.join("deep/old2.bin"), b"123").unwrap();
+        std::fs::write(root.join("new.txt"), b"1").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 3600);
+        for f in ["old.txt", "deep/old2.bin"] {
+            std::fs::File::options().write(true).open(root.join(f)).unwrap().set_modified(old).unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc", root.join("link")).unwrap();
+        let (mut bytes, mut files, mut budget) = (0u64, 0u32, 1000u32);
+        super::walk_old(&root, super::temp_cutoff(), &mut budget, &mut |_, len| { bytes += len; files += 1; });
+        assert_eq!((bytes, files), (8, 2));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn fit_averages_and_keeps_small() {
+        let s = Shot { w: 4, h: 2, rgba: [[0u8, 0, 0, 255], [255, 255, 255, 255]].iter().cycle().take(8).flatten().copied().collect() };
+        let t = s.fit(2, 2);
+        assert_eq!((t.w, t.h), (2, 1));
+        assert!(t.rgba.chunks_exact(4).all(|p| p[0] == 128 && p[3] == 255));
+        assert_eq!(s.fit(100, 100).w, 4);
+        assert_ne!(s.hash(), t.hash());
+    }
+}

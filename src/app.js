@@ -37,6 +37,10 @@ const S = {
   outs: null, periph: null, periphLast: {}, periphPrev: {},
   shelf: store.get('shelf', []).filter((f) => f && f.path),   // полка: только пути, сами файлы лежат на своих местах
   thumbs: {}, shelfSel: [], dropping: 0, dropOpened: false, dragOut: 0, shelfMsg: null,
+  clipImgs: [], clipLast: 'text', cimgMsg: null,   // картинки из буфера: только уменьшенные копии, сами — в памяти программы
+  radios: null, radiosAt: 0, radioDenied: false,
+  notes: loadNotes(), noteCur: store.get('noteCur', null), noteRename: null,   // заметки и списки дел — вкладками
+  clean: null, cleanMsg: '',
   mode: 'compact',   // hidden · compact · open
   kind: 'idle',      // что показано в капсуле: idle · timer · alarm · media · system · mini · notice
   page: null,        // страница карточки: null (текущая задача или «дом») · home · new · weather · pc · add · city
@@ -64,6 +68,14 @@ const S = {
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
 };
 
+/* ---------- заметки и списки дел ---------- */
+// Каждая вкладка — заметка (текст) или список дел. Старая единственная заметка становится первой вкладкой.
+function loadNotes() {
+  const list = store.get('notes', null);
+  if (Array.isArray(list) && list.length) return list;
+  return [{ id: 'n1', kind: 'text', title: '', text: store.get('note', ''), items: [] }];
+}
+
 /* ---------- мелочи ---------- */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -79,7 +91,7 @@ function today() {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 const deg = (t) => `${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(Math.round(t))}°`;
-const speed = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} МБ/с` : `${Math.round(b / 1024)} КБ/с`);
+const speed = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} МБ/с` : `${Math.round(b / 1024)} КБ/с`);
 const saveTimers = () => store.set('timers', S.timers);
 const leftOf = (t) => (t.done ? 0 : t.end ? t.end - Date.now() : t.left);
 const eq = (on, big) => `<span class="eq ${on ? '' : 'off'} ${big ? 'big' : ''}"><i></i><i></i><i></i><i></i><i></i></span>`;
@@ -215,6 +227,104 @@ function watchPeriph(list) {
     S.periphPrev[d.name] = d;
   });
 }
+
+/* ---------- диски и очистка ---------- */
+function loadClean() {
+  if (isDemo || !T) { S.clean = S.clean || { disks: [{ mount: 'C:', name: '', total: 511e9, free: 61e9, removable: false }, { mount: 'D:', name: 'Игры', total: 1000e9, free: 402e9, removable: false }], temp_bytes: 1.32e9, temp_files: 4210, bin: [3.4e8, 27] }; render(); return; }
+  invoke('clean_scan').then((r) => { S.clean = r; render(); }).catch(() => {});
+}
+function cleanHTML() {
+  const c = S.clean;
+  const head = `<div class="sect">${icon('drive', 13)}Диски и место<span class="grow"></span><button class="cap small" data-a="open-uri" data-v="ms-settings:storagesense">${icon('gear', 14)}Очистка Windows</button><button class="tab" data-a="clean-scan" aria-label="Пересчитать" title="Пересчитать">${icon('restart')}</button></div>`;
+  if (!c) return `${head}<div class="hint pad">${icon('drive', 13)}считаю место…</div>`;
+  const disks = c.disks.map((d) => {
+    const used = d.total ? 1 - d.free / d.total : 0, hot = used >= 0.9;
+    return `<div class="disk ${hot ? 'hot' : ''}">${icon(d.removable ? 'upload' : 'drive', 18)}<div class="p-main"><div class="p-head"><span>${esc(d.mount)}${d.name ? ` <small>${esc(d.name)}</small>` : ''}</span><b>${bytes(d.free)} свободно</b></div><div class="track"><i class="${hot ? 'hot' : ''}" style="width:${Math.round(used * 100)}%"></i></div><small>занято ${Math.round(used * 100)}% из ${bytes(d.total)}</small></div></div>`;
+  }).join('');
+  const ask = S.confirm;
+  const row = (id, ic, title, sub, size) => `<div class="cl-row">${icon(ic, 18)}<span class="grow"><b>${title}</b><small>${sub}</small></span><button class="cap small ${ask === 'clean:' + id ? 'ask' : ''}" data-a="clean" data-v="${id}" ${size ? '' : 'disabled'}>${ask === 'clean:' + id ? 'Удалить навсегда?' : 'Очистить'}</button></div>`;
+  const bin = c.bin ? row('bin', 'trash', 'Корзина', c.bin[1] ? `${bytes(c.bin[0])} · ${c.bin[1]} шт.` : 'пустая', c.bin[1] ? Math.max(1, c.bin[0]) : 0) : '';
+  return `${head}
+    <div class="ctl-grid half">
+      <div class="disks">${disks || `<div class="hint pad">${icon('info', 13)}дисков не нашёл</div>`}</div>
+      <div class="cleans">
+        ${row('temp', 'clock', 'Временные файлы', c.temp_files ? `${bytes(c.temp_bytes)} · ${c.temp_files} шт. старше суток` : 'старых нет', c.temp_bytes)}
+        ${bin}
+        ${S.cleanMsg ? `<div class="hint">${icon('check', 13)}${esc(S.cleanMsg)}</div>` : ''}
+      </div>
+    </div>`;
+}
+
+/* ---------- связь: Wi-Fi и Bluetooth ---------- */
+function loadRadios() {
+  S.radiosAt = Date.now();
+  if (isDemo || !T) { S.radios = S.radios || { access: true, wifi: true, bluetooth: true, network: 'Telia-5G-2F', wlan: true, bars: 4, online: true, devices: ['WH-1000XM5', 'MX Keys Mini'] }; render(); return; }
+  invoke('radios').then((r) => { S.radios = r; render(); }).catch(() => {});
+}
+// Деления сигнала: видно силу Wi-Fi, даже не читая подпись.
+function barsGlyph(n) {
+  const level = Math.round(clamp((n ?? 0) / 5) * 4);
+  return `<svg class="bars" width="18" height="14" viewBox="0 0 18 14" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<rect x="${i * 4.6}" y="${10 - i * 3}" width="3" height="${4 + i * 3}" rx="1.2" fill="currentColor" opacity="${i < level ? 1 : 0.25}"/>`).join('')}</svg>`;
+}
+const btIcon = (name) => (/bud|pod|head|наушн|wh-|wf-|jbl|beats|sony|airdots|tws/i.test(name) ? 'headphones' : /mouse|мыш|mx master|mx anywhere/i.test(name) ? 'mouse' : /key|клав/i.test(name) ? 'keyboard' : /speaker|колонк|boom|charge|flip/i.test(name) ? 'speaker' : 'bluetooth');
+function linkCard(kind) {
+  const r = S.radios, wifi = kind === 'wifi', on = r && (wifi ? r.wifi : r.bluetooth);
+  const absent = r && on == null;
+  const sw = r && !absent ? `<button class="switch ${on ? 'on' : ''}" data-a="radio" data-v="${kind}" role="switch" aria-checked="${!!on}" aria-label="${wifi ? 'Wi-Fi' : 'Bluetooth'}"><i></i></button>` : '';
+  let status, extra = '';
+  if (!r) status = 'проверяю…';
+  else if (absent) status = wifi ? 'модуля Wi-Fi нет' : 'модуля Bluetooth нет';
+  else if (!on) status = wifi && r.online && !r.wlan ? 'выключен · интернет по кабелю' : 'выключен';
+  else if (wifi) status = r.wlan && r.network ? esc(r.network) : r.online ? 'интернет по кабелю' : 'не подключено';
+  else status = r.devices.length ? `подключено: ${r.devices.length}` : 'ничего не подключено';
+  if (r && on && wifi && r.wlan) extra = barsGlyph(r.bars);
+  const s = S.stats;
+  const devs = !wifi && r && on && r.devices.length ? `<div class="l-devs">${r.devices.map((d) => `<span>${icon(btIcon(d), 14)}${esc(d)}</span>`).join('')}</div>`
+    : wifi && r && r.online && s ? `<div class="l-devs"><span>${icon('down', 14)}<b data-b="netdown">${speed(s.down)}</b></span><span>${icon('upload', 14)}<b data-b="netup">${speed(s.up)}</b></span></div>` : '';
+  const ic = wifi ? (on ? 'wifi' : 'wifioff') : 'bluetooth';
+  // Нажатие на название открывает окно Windows (сети рядом, устройства), переключатель — включает и выключает.
+  return `<div class="link ${on ? 'on' : ''}">
+      <div class="l-top">${icon(ic, 20)}<button class="l-main" data-a="open-uri" data-v="${wifi ? 'ms-availablenetworks:' : 'ms-settings:bluetooth'}" title="${wifi ? 'Сети рядом' : 'Устройства Bluetooth'}"><span class="grow"><b>${wifi ? 'Wi-Fi' : 'Bluetooth'}</b><small>${status}</small></span>${icon('chev', 15)}</button>${extra}${sw}</div>
+      ${devs}
+    </div>`;
+}
+function linksHTML() {
+  const denied = S.radioDenied || (S.radios && !S.radios.access && (S.radios.wifi != null || S.radios.bluetooth != null));
+  return `<div class="sect">${icon('wifi', 13)}Связь</div>
+    <div class="links">${linkCard('wifi')}${linkCard('bluetooth')}</div>
+    ${denied ? `<div class="buttons"><span class="hint grow">${icon('lock', 13)}Windows не даёт программам переключать радио</span><button class="cap small" data-a="open-uri" data-v="ms-settings:privacy-radios">${icon('gear', 14)}Разрешить</button></div>` : ''}`;
+}
+
+/* ---------- картинки в истории буфера ---------- */
+// Скопировал картинку (скриншот, фото из браузера) — она в истории: клик возвращает её в буфер,
+// можно сохранить файлом или положить на полку и тянуть в чат. Хранится только в памяти, до выключения Saar.
+function cimgSay(id, text) {
+  const until = Date.now() + 2200;
+  S.cimgMsg = { id, text, until };
+  render();
+  setTimeout(() => { if (S.cimgMsg && S.cimgMsg.until === until) { S.cimgMsg = null; render(); } }, 2300);
+}
+function clipImgsHTML() {
+  if (!S.clipImgs.length) return '';
+  const msg = S.cimgMsg && Date.now() < S.cimgMsg.until ? S.cimgMsg : null;
+  return `<div class="cimgs">${S.clipImgs.map((m, i) => {
+    const done = msg && msg.id === m.id;
+    const width = Math.round(Math.min(220, Math.max(112, (112 * m.w) / Math.max(1, m.h))));
+    return `<div class="cimg ${done ? 'done' : ''}" style="--i:${i};width:${width}px" data-a="cimg-copy" data-v="${m.id}" title="Клик — снова в буфер">
+      <img src="${m.url}" alt="">
+      <span class="cimg-tag">${done ? `${icon('check', 12)}${esc(msg.text)}` : `${icon('image', 12)}${m.w}×${m.h}`}</span>
+      <span class="sf-acts"><button data-a="cimg-save" data-v="${m.id}" title="Сохранить в «Изображения» → Saar" aria-label="Сохранить файлом">${icon('down', 16)}</button><button data-a="cimg-shelf" data-v="${m.id}" title="На полку — потом тяни в любой чат или папку" aria-label="Положить на полку">${icon('tray', 16)}</button></span>
+    </div>`;
+  }).join('')}</div>`;
+}
+listen('clip-image', (e) => {
+  const img = e.payload;
+  if (!img || !img.id) return;
+  S.clipImgs = [img, ...S.clipImgs.filter((x) => x.id !== img.id)].slice(0, 6);
+  S.clipLast = 'image';
+  invoke('note', { text: `ui clip-image ${img.w}x${img.h}` });
+  render();
+});
 
 /* ---------- полка файлов ---------- */
 // Полка хранит только пути: сами файлы остаются там, где лежали. С полки файл тянут в папку, Telegram или письмо —
@@ -559,13 +669,42 @@ function tickReminders() {
   due.forEach((r) => notify(r.id, 'bell', r.text, 'Напоминание · ' + clock(new Date(r.at)), 30 * 60e3));
   beep();
 }
+const saveNotes = () => { store.set('notes', S.notes); store.set('noteCur', S.noteCur); };
+const curNote = () => S.notes.find((n) => n.id === S.noteCur) || S.notes[0];
+function noteTitle(n) {
+  if (n.title) return n.title;
+  if (n.kind === 'list') return 'Список';
+  const first = (n.text || '').split('\n').find((l) => l.trim()) || '';
+  return first.trim().slice(0, 20) || 'Заметка';
+}
+function listHTML(n) {
+  const items = [...n.items.filter((i) => !i.done), ...n.items.filter((i) => i.done)];
+  const rows = items.map((i) => `<div class="todo ${i.done ? 'done' : ''}" data-a="todo-tick" data-v="${i.id}" role="checkbox" aria-checked="${!!i.done}"><span class="tick">${icon('check', 13)}</span><span class="grow">${esc(i.text)}</span><button class="x" data-a="todo-del" data-v="${i.id}" aria-label="Удалить пункт">${icon('x', 15)}</button></div>`).join('');
+  const done = n.items.filter((i) => i.done).length;
+  return `<div class="row gap"><input class="field grow" id="todo" type="text" placeholder="Новый пункт — Enter" autocomplete="off" spellcheck="false" aria-label="Новый пункт"><button class="cap" data-a="todo-add">${icon('plus', 16)}Добавить</button></div>
+    <div class="todos scroll">${rows || `<div class="hint pad">${icon('info', 13)}Пока пусто — напиши первый пункт и нажми Enter</div>`}</div>
+    ${done ? `<div class="buttons tight"><span class="hint grow">${icon('check', 13)}Сделано ${done} из ${n.items.length}</span><button class="cap small" data-a="todo-clear">${icon('trash', 14)}Убрать сделанные</button></div>` : ''}`;
+}
 function pageNote() {
+  const cur = curNote();
+  const tabs = S.notes.map((n) => {
+    const count = n.kind === 'list' && n.items.length ? `<small>${n.items.filter((i) => i.done).length}/${n.items.length}</small>` : '';
+    if (S.noteRename === n.id) return `<input class="field ntitle" id="ntitle" type="text" value="${esc(noteTitle(n))}" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Название">`;
+    return `<button class="ntab ${n === cur ? 'on' : ''}" data-a="note-tab" data-v="${n.id}" title="${n === cur ? 'Нажми ещё раз — переименовать' : ''}">${icon(n.kind === 'list' ? 'todo' : 'edit', 15)}<span>${esc(noteTitle(n))}</span>${count}</button>`;
+  }).join('');
+  const roomy = S.notes.length <= 3;
+  const add = S.notes.length < 8 ? `<button class="ntab add" data-a="note-new" data-v="text" title="Новая заметка">${icon('plus', 14)}${roomy ? 'Заметка' : icon('edit', 15)}</button><button class="ntab add" data-a="note-new" data-v="list" title="Новый список дел">${icon('plus', 14)}${roomy ? 'Список' : icon('todo', 15)}</button>` : '';
+  const ask = S.confirm === 'note-del';
+  const empty = cur.kind === 'list' ? !cur.items.length : !cur.text;
+  const del = S.notes.length > 1 || !empty ? `<button class="tab ${ask ? 'ask' : ''}" data-a="note-del" aria-label="Удалить вкладку" title="${ask ? 'Нажми ещё раз — удалить' : 'Удалить вкладку'}">${icon('trash', 16)}</button>` : '';
+  const body = cur.kind === 'list' ? listHTML(cur) : `<textarea class="field area" id="note" placeholder="Быстрая заметка — сохраняется сама" spellcheck="false" aria-label="Заметка">${esc(cur.text)}</textarea>`;
   const list = S.reminders.slice().sort((a, b) => a.at - b.at).map((r) => `<div class="proc"><span class="p-name">${esc(r.text)}</span><span class="p-val">${icon('bell', 13)}${remWhen(r.at)}</span><button class="cap small" data-a="rem-del" data-v="${r.id}" aria-label="Удалить напоминание">${icon('trash', 14)}</button></div>`).join('');
-  return `<textarea class="field area" id="note" placeholder="Быстрая заметка — сохраняется сама" spellcheck="false" aria-label="Заметка">${esc(S.note)}</textarea>
+  return `<div class="ntabs">${tabs}${add}<span class="grow"></span>${ask ? `<span class="hint bad">${icon('info', 13)}${empty ? 'удалить пустую вкладку?' : 'удалить вместе с текстом?'}</span>` : ''}${del}</div>
+    ${body}
     <div class="sect">${icon('bell', 13)}Напоминания</div>
     <div class="row gap"><input class="field grow" id="remind" type="text" placeholder="в 18:00 позвонить маме · через 20 мин выключить плиту" autocomplete="off" spellcheck="false" aria-label="Новое напоминание"><button class="cap" data-a="rem-add">${icon('plus', 16)}Добавить</button></div>
     ${S.remError ? `<div class="hint pad bad">${icon('info', 13)}Не понял время. Напиши «в 18:00 …», «завтра в 9 …» или «через 20 мин …».</div>` : ''}
-    ${list ? `<div class="scroll">${list}</div>` : ''}`;
+    ${list ? `<div class="scroll short">${list}</div>` : ''}`;
 }
 
 /* ---------- экран: снимки, текст с экрана, QR-код, пипетка ---------- */
@@ -986,6 +1125,8 @@ function signature(list, cur) {
     S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state, S.snip && [S.snip.kind, S.snip.ok, S.snip.text, S.snip.path],
     S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.ai, S.aiOut, S.reminders.map((r) => r.id), S.remError,
     S.shelf.map((f) => [f.path, f.size, f.missing, f.dir]), S.shelfSel, S.dropping, S.dragOut, S.shelfMsg && S.shelfMsg.text,
+    S.clipImgs.map((m) => m.id), S.clipLast, S.cimgMsg && S.cimgMsg.text, S.radios && JSON.stringify(S.radios), S.radioDenied,
+    S.notes.map((n) => [n.id, n.kind, n.title, n.kind === 'list' ? n.items.map((i) => i.id + i.done) : '']), S.noteCur, S.noteRename, S.clean && JSON.stringify(S.clean), S.cleanMsg,
     S.outs && S.outs.map((o) => o.id + o.default), S.periph && JSON.stringify(S.periph.devices.map((d) => [d.name, periphPct(d), d.charging, d.full, !!d.stale])), S.periph && S.periph.note,
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
@@ -1195,7 +1336,10 @@ function pageHome() {
   const pc = s
     ? line('cpu', 'ЦП', 'cpu') + line('ram', 'ОЗУ', 'ram') + (s.gpu ? line('gpu', 'ГП', 'gpu') : line('down', 'Сеть', 'net'))
     : `<div class="t-name">Компьютер</div><div class="t-sub">${icon('cpu', 13)}собираю данные…</div>`;
-  const clip = S.clips.length
+  const lastImg = S.clipLast === 'image' && S.clipImgs[0];
+  const clip = lastImg
+    ? `<div class="t-img"><img src="${lastImg.url}" alt=""></div><div class="t-sub">${icon('image', 13)}картинка · ${lastImg.w}×${lastImg.h}</div>`
+    : S.clips.length
     ? `<div class="t-clip">${esc(S.clips[0].slice(0, 110))}</div><div class="t-sub">${icon('clip', 13)}в буфере · ${S.clips.length}</div>`
     : `<div class="t-top">${icon('clip', 26)}</div><div class="t-name">Буфер обмена</div><div class="t-sub">${icon('info', 13)}пока пусто</div>`;
   const ai = aiNow();
@@ -1217,13 +1361,16 @@ function pageHome() {
 }
 
 function pageClip() {
-  if (!S.clips.length) return `<div class="row"><div class="art">${icon('clip', 26)}</div><div class="grow"><div class="title">Буфер обмена</div><div class="sub wrap">Скопируй текст где угодно — он появится здесь. История живёт только до выключения Saar.</div></div></div>`;
+  if (!S.clips.length && !S.clipImgs.length) return `<div class="row"><div class="art">${icon('clip', 26)}</div><div class="grow"><div class="title">Буфер обмена</div><div class="sub wrap">Скопируй текст или картинку где угодно — они появятся здесь. История живёт только до выключения Saar.</div></div></div>`;
+  const imgs = clipImgsHTML();
+  const clear = `<button class="cap small" data-a="clip-clear">${icon('trash', 14)}Очистить</button>`;
+  if (!S.clips.length) return `${imgs}<div class="buttons"><span class="hint grow">${icon('info', 13)}Клик по картинке — снова в буфер · стрелка — сохранить файлом</span>${clear}</div>`;
   const q = S.clipQuery.trim().toLowerCase();
   const items = S.clips.map((text, i) => ({ text, i })).filter((c) => !q || c.text.toLowerCase().includes(q))
     .map((c) => `<button class="clipitem" data-a="clip" data-v="${c.i}">${icon(S.copied === c.i ? 'check' : /^https?:\/\//.test(c.text) ? 'globe' : 'clip', 15)}<span>${esc(c.text.slice(0, 160))}</span></button>`).join('');
-  return `<input class="field" id="clipq" type="text" placeholder="Поиск по истории" value="${esc(S.clipQuery)}" autocomplete="off" spellcheck="false" aria-label="Поиск по истории буфера" style="width:100%;margin-bottom:6px">
+  return `${imgs}<input class="field" id="clipq" type="text" placeholder="Поиск по истории" value="${esc(S.clipQuery)}" autocomplete="off" spellcheck="false" aria-label="Поиск по истории буфера" style="width:100%;margin-bottom:6px">
     <div class="scroll">${items || `<div class="hint pad">${icon('info', 13)}Ничего не найдено</div>`}</div>
-    <div class="buttons"><span class="hint grow">${icon('info', 13)}Клик — скопировать снова</span><button class="cap small" data-a="clip-clear">${icon('trash', 14)}Очистить</button></div>`;
+    <div class="buttons"><span class="hint grow">${icon('info', 13)}Клик — скопировать снова</span>${clear}</div>`;
 }
 
 // Преобразования текста: всё считается на месте, без интернета.
@@ -1277,9 +1424,9 @@ function pageControl() {
         ${devs}
       </div>
     </div>
-    <div class="sect">${icon('power', 13)}Питание</div>
-    <div class="tiles four">${power}</div>
-    <div class="hint" style="margin-top:10px">${icon('info', 13)}Сон, перезагрузка и выключение срабатывают со второго нажатия</div>`;
+    ${linksHTML()}
+    <div class="sect">${icon('power', 13)}Питание<span class="grow"></span><span class="hint">${icon('info', 13)}сон, перезагрузка и выключение — со второго нажатия</span></div>
+    <div class="tiles four power-row">${power}</div>`;
 }
 
 function pageSettings() {
@@ -1361,7 +1508,8 @@ function pagePc() {
     ${row('ram', 'Память', 'ram', '<small data-b="ramgb"></small>')}
     ${s.gpu ? row('gpu', esc(s.gpu.name || 'Видеокарта'), 'gpu', '<small data-b="gpuinfo"></small>') : ''}
     ${S.power && S.power.has_battery ? `<div class="p-net">${icon(S.power.plugged ? 'bolt' : 'battery', 16)}<span>Батарея</span><b>${S.power.percent}%</b><span>${S.power.plugged ? '· заряжается' : '· от батареи'}</span></div>` : ''}
-    <div class="p-net">${icon('down', 16)}<span>Загрузка</span><b data-b="netdown"></b><span class="dot"></span>${icon('upload', 16)}<span>Отдача</span><b data-b="netup"></b></div>`;
+    <div class="p-net">${icon('down', 16)}<span>Загрузка</span><b data-b="netdown"></b><span class="dot"></span>${icon('upload', 16)}<span>Отдача</span><b data-b="netup"></b></div>
+    ${cleanHTML()}`;
 }
 
 function pageAdd() {
@@ -1493,7 +1641,9 @@ function go(page) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
   if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); }
-  if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); }
+  if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); loadRadios(); }
+  if (page === 'pc') loadClean();
+  if (page !== 'note') S.noteRename = null;
   if (page === 'shelf') { S.shelfMsg = S.dropping ? null : S.shelfMsg; setTimeout(() => shelfRefresh(), 0); }
   if (page !== 'shelf') S.shelfSel = [];
   S.remError = false;
@@ -1522,7 +1672,7 @@ document.addEventListener('pointerdown', (e) => {
 document.addEventListener('input', (e) => {
   if (e.target.id === 'ask') calcShow();
   if (e.target.id === 'aiq') { S.aiq = e.target.value; store.set('aiq', S.aiq); }
-  if (e.target.id === 'note') { S.note = e.target.value; store.set('note', S.note); }
+  if (e.target.id === 'note') { const n = curNote(); n.text = e.target.value; saveNotes(); }
   if (e.target.id === 'clipq') { S.clipQuery = e.target.value; render(); }
   if (e.target.id === 'text') { S.text = e.target.value; store.set('text', S.text); S.textDone = ''; update(); }
   if (e.target.id === 'vol') { const v = Number(e.target.value); if (S.audio) S.audio.volume = v; volSetAt = Date.now(); invoke('set_volume', { percent: v }); update(); }
@@ -1530,10 +1680,20 @@ document.addEventListener('input', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'tname') actions.start();
   if (e.key === 'Enter' && e.target.id === 'remind') actions['rem-add']();
+  if (e.key === 'Enter' && e.target.id === 'todo') actions['todo-add']();
+  if (e.key === 'Enter' && e.target.id === 'ntitle') e.target.blur();
   if (e.key === 'Enter' && e.target.id === 'city') actions['city-save']();
   if (e.key === 'Enter' && e.target.id === 'ask') { if (!e.ctrlKey && calcCopy()) return; ask(e.ctrlKey ? 'ai' : 'google'); }
   if (e.key === 'Enter' && e.target.id === 'url') actions['pin-url']();
   if (e.key === 'Escape') { typing(false); setMode('compact'); }
+});
+
+// Название вкладки заметки: ушёл из поля — сохранилось.
+document.addEventListener('focusout', (e) => {
+  if (e.target.id !== 'ntitle') return;
+  const n = S.notes.find((x) => x.id === S.noteRename);
+  if (n) { const t = e.target.value.trim(); n.title = t && t !== noteTitle({ ...n, title: '' }) ? t.slice(0, 24) : ''; saveNotes(); }
+  S.noteRename = null; render();
 });
 
 // Картинка не загрузилась (нет сети, у сайта нет значка) — показать нейтральный значок.
@@ -1564,6 +1724,77 @@ function togglePin(item) {
   saveDock(); render();
 }
 const actions = {
+  'note-tab': (v) => {
+    if (S.noteCur === v || (!S.noteCur && S.notes[0] && S.notes[0].id === v)) {
+      S.noteRename = v; render();
+      setTimeout(() => { const el = $('#ntitle'); if (el) { typing(true); el.focus(); el.select(); } }, 30);
+      return;
+    }
+    S.noteCur = v; S.noteRename = null; S.confirm = null; saveNotes(); render();
+  },
+  'note-new': (v) => {
+    const n = { id: 'n' + Date.now().toString(36), kind: v === 'list' ? 'list' : 'text', title: '', text: '', items: [] };
+    S.notes.push(n); S.noteCur = n.id; S.confirm = null; saveNotes(); render();
+    setTimeout(() => { const el = $(n.kind === 'list' ? '#todo' : '#note'); if (el) { typing(true); el.focus(); } }, 60);
+  },
+  'note-del': () => {
+    if (S.confirm !== 'note-del') { S.confirm = 'note-del'; render(); setTimeout(() => { if (S.confirm === 'note-del') { S.confirm = null; render(); } }, 4000); return; }
+    S.confirm = null;
+    const cur = curNote(), i = S.notes.indexOf(cur);
+    S.notes.splice(i, 1);
+    if (!S.notes.length) S.notes.push({ id: 'n' + Date.now().toString(36), kind: 'text', title: '', text: '', items: [] });
+    S.noteCur = S.notes[Math.max(0, i - 1)].id; saveNotes(); render();
+  },
+  'todo-add': () => {
+    const el = $('#todo'), text = el ? el.value.trim() : '';
+    if (!text) return;
+    const n = curNote();
+    n.items.push({ id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), text: text.slice(0, 200), done: false });
+    saveNotes(); render();
+    setTimeout(() => { const f = $('#todo'); if (f) { f.value = ''; typing(true); f.focus(); } }, 20);
+  },
+  'todo-tick': (v) => { const i = curNote().items.find((x) => x.id === v); if (i) { i.done = !i.done; saveNotes(); render(); } },
+  'todo-del': (v) => { const n = curNote(); n.items = n.items.filter((x) => x.id !== v); saveNotes(); render(); },
+  'todo-clear': () => { const n = curNote(); n.items = n.items.filter((x) => !x.done); saveNotes(); render(); },
+  clean: (v) => {
+    const key = 'clean:' + v;
+    if (S.confirm !== key) { S.confirm = key; render(); setTimeout(() => { if (S.confirm === key) { S.confirm = null; render(); } }, 4000); return; }
+    S.confirm = null;
+    if (!T || isDemo) { S.cleanMsg = 'в просмотре ничего не удаляется'; render(); return; }
+    S.cleanMsg = 'чищу…'; render();
+    invoke('clean', { what: v }).then((r) => {
+      S.cleanMsg = r.dry ? `проверка: освободилось бы ${bytes(r.freed)}`
+        : v === 'bin' ? (r.ok ? `корзина пуста · освобождено ${bytes(r.freed)}` : 'Windows не дала очистить корзину')
+        : `освобождено ${bytes(r.freed)}${r.skipped ? ` · ${r.skipped} заняты программами — пропущены` : ''}`;
+      loadClean();
+      setTimeout(() => { S.cleanMsg = ''; render(); }, 7000);
+    });
+  },
+  'clean-scan': () => loadClean(),
+  'cimg-copy': (v) => {
+    if (!T) { cimgSay(v, 'в буфере'); return; }
+    invoke('clip_image_copy', { id: v }).then((ok) => cimgSay(v, ok ? 'снова в буфере' : 'не вышло'));
+  },
+  'cimg-save': (v) => {
+    if (!T) { cimgSay(v, 'сохранено'); return; }
+    invoke('clip_image_save', { id: v }).then((path) => cimgSay(v, path ? 'сохранено в «Изображения»' : 'не сохранилось'));
+  },
+  'cimg-shelf': (v) => {
+    if (!T) { cimgSay(v, 'на полке'); return; }
+    invoke('clip_image_save', { id: v }).then((path) => { if (!path) return cimgSay(v, 'не сохранилось'); shelfAdd([path], 'clip-image'); cimgSay(v, 'на полке'); });
+  },
+  radio: (v) => {
+    const r = S.radios, key = v === 'bluetooth' ? 'bluetooth' : 'wifi';
+    if (!r || r[key] == null) return;
+    const want = !r[key];
+    r[key] = want; render();
+    if (!T || isDemo) return;
+    invoke('set_radio', { kind: key, on: want }).then((done) => {
+      if (done === false) { r[key] = !want; S.radioDenied = true; render(); return; }
+      setTimeout(loadRadios, 900); setTimeout(loadRadios, 3500);
+    });
+  },
+  'open-uri': (v) => { invoke('launch_app', { path: v }); setMode('compact'); },
   'shelf-paste': () => {
     if (!T || isDemo) { shelfSay('в просмотре буфер пустой', 'info'); return; }
     invoke('shelf_paste').then((paths) => shelfAdd(paths, 'paste'));
@@ -1695,7 +1926,7 @@ const actions = {
     if (v !== 'lock' && S.confirm !== v) { S.confirm = v; render(); setTimeout(() => { if (S.confirm === v) { S.confirm = null; render(); } }, 4000); return; }
     S.confirm = null; invoke('power_action', { action: v }); setMode('compact');
   },
-  'clip-clear': () => { S.clips = []; S.copied = -1; render(); },
+  'clip-clear': () => { S.clips = []; S.copied = -1; S.clipImgs = []; S.clipLast = 'text'; invoke('clip_images_clear'); render(); },
   'mic-toggle': () => { invoke('mic_toggle').then((muted) => { if (muted != null) { S.mic = { ...S.mic, muted }; render(); } }); },
   'pin-app': (v) => { const a = S.running && S.running[Number(v)]; if (a) togglePin({ type: 'app', path: a.path, name: a.name, icon: a.icon }); },
   'pin-web': (v) => { const w = WEB_PRESETS[Number(v)]; if (w) togglePin({ type: 'web', ...w }); },
@@ -1790,7 +2021,7 @@ let ownCopy = null, volSetAt = 0;
 listen('clip', (e) => {
   const text = e.payload; if (!text) return;
   if (text === ownCopy) { ownCopy = null; return; }      // это мы сами вернули текст из истории
-  S.clips = [text, ...S.clips.filter((t) => t !== text)].slice(0, 12); S.copied = -1;
+  S.clips = [text, ...S.clips.filter((t) => t !== text)].slice(0, 12); S.copied = -1; S.clipLast = 'text';
   render();
 });
 listen('mic', (e) => {
@@ -1855,6 +2086,7 @@ setInterval(() => {
   tickReminders();
   showMood();
   if (S.toast && Date.now() > S.toast.until) S.toast = null;
+  if (S.mode === 'open' && S.page === 'control' && Date.now() - S.radiosAt > 6000) loadRadios();
   render();
 }, 500);
 setInterval(loadWeather, 15 * 60e3);

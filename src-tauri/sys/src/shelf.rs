@@ -1,8 +1,8 @@
-//! Полка файлов: файлы через буфер обмена (как Ctrl+C / Ctrl+V в Проводнике), перетаскивание из островка
+//! Полка файлов и картинки в буфере. Файлы — через буфер обмена (как Ctrl+C / Ctrl+V в Проводнике), перетаскивание из островка
 //! в другие окна, миниатюры и «показать в папке». Сами файлы остаются на месте — полка хранит только пути.
 
 use windows::core::{HSTRING, PCWSTR};
-use windows::Win32::Foundation::{HANDLE, HWND, SIZE};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, SIZE};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
 };
@@ -10,13 +10,13 @@ use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, IDataObject, C
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::{IDropSource, DROPEFFECT_COPY, DROPEFFECT_LINK};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     DragQueryFileW, ILCreateFromPathW, ILFree, IShellItemImageFactory, SHCreateItemFromParsingName,
-    SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHOpenFolderAndSelectItems, BHID_DataObject, HDROP,
-    SIIGBF_RESIZETOFIT,
+    SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHEmptyRecycleBinW, SHOpenFolderAndSelectItems, SHQueryRecycleBinW,
+    BHID_DataObject, HDROP, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHQUERYRBINFO, SIIGBF_RESIZETOFIT,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -24,6 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const CF_HDROP: u32 = 15;
+const CF_DIB: u32 = 8;
 
 /// Оболочка Windows (миниатюры, Проводник) любит однопоточную квартиру COM — делаем работу в своём коротком потоке.
 fn on_sta<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
@@ -70,6 +71,28 @@ pub fn clipboard_files() -> Vec<String> {
         let _ = CloseClipboard();
     }
     out
+}
+
+/// Картинка из буфера обмена (скриншот, скопированное фото) — для истории буфера островка.
+pub fn clipboard_image() -> Option<crate::Shot> {
+    unsafe {
+        if IsClipboardFormatAvailable(CF_DIB).is_err() || !open_clipboard() {
+            return None;
+        }
+        let shot = GetClipboardData(CF_DIB).ok().and_then(|handle| {
+            let global = HGLOBAL(handle.0);
+            let size = GlobalSize(global);
+            let ptr = GlobalLock(global) as *const u8;
+            if ptr.is_null() {
+                return None;
+            }
+            let shot = if size >= 40 { crate::Shot::from_dib(std::slice::from_raw_parts(ptr, size)) } else { None };
+            let _ = GlobalUnlock(global);
+            shot
+        });
+        let _ = CloseClipboard();
+        shot
+    }
 }
 
 /// Положить файлы в буфер так же, как это делает Проводник: Ctrl+V вставит их в папку, Telegram или письмо.
@@ -126,17 +149,18 @@ unsafe fn pidls(paths: &[String]) -> Vec<*mut ITEMIDLIST> {
 /// Перетащить файлы из островка в другое окно (Проводник, Telegram, браузер).
 /// Вызывать в главном потоке окна, пока кнопка мыши ещё нажата: Windows сама ведёт перетаскивание до отпускания.
 /// Разрешено только копирование и ярлык: исходные файлы никуда не переезжают.
-/// Ответ: None — перетаскивание не началось; Some(действие) — 0 отменено, 1 копия, 4 ярлык.
-pub fn drag_files(hwnd: isize, paths: &[String]) -> Option<u32> {
+/// Ответ: действие (0 — отменено, 1 — копия, 4 — ярлык) или почему перетаскивание не началось.
+pub fn drag_files(hwnd: isize, paths: &[String]) -> Result<u32, String> {
     unsafe {
         // Кнопку уже отпустили (быстрый рывок) — не начинаем: иначе Windows сразу «бросит» файл туда, где курсор.
         let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { 2 } else { 1 };
-        if GetAsyncKeyState(button) as u16 & 0x8000 == 0 {
-            return None;
+        let pressed = GetAsyncKeyState(button) as u16;
+        if pressed & 0x8000 == 0 {
+            return Err(format!("кнопка уже отпущена ({pressed:#06x})"));
         }
         let list = pidls(paths);
         if list.is_empty() {
-            return None;
+            return Err("файлов нет на месте".into());
         }
         let consts: Vec<*const ITEMIDLIST> = list.iter().map(|p| *p as *const ITEMIDLIST).collect();
         let window = HWND(hwnd as _);
@@ -147,15 +171,16 @@ pub fn drag_files(hwnd: isize, paths: &[String]) -> Option<u32> {
             SetWindowLongW(window, GWL_EXSTYLE, style | (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as i32);
         }
         let result = SHCreateShellItemArrayFromIDLists(&consts)
-            .and_then(|array| array.BindToHandler::<_, IDataObject>(None, &BHID_DataObject))
-            .and_then(|data| SHDoDragDrop(window, &data, None::<&IDropSource>, DROPEFFECT_COPY | DROPEFFECT_LINK));
+            .map_err(|e| format!("список: {e}"))
+            .and_then(|array| array.BindToHandler::<_, IDataObject>(None, &BHID_DataObject).map_err(|e| format!("данные: {e}")))
+            .and_then(|data| SHDoDragDrop(window, &data, None::<&IDropSource>, DROPEFFECT_COPY | DROPEFFECT_LINK).map_err(|e| format!("перетаскивание: {e}")));
         if hwnd != 0 {
             SetWindowLongW(window, GWL_EXSTYLE, style);
         }
         for pidl in list {
             ILFree(Some(pidl as *const ITEMIDLIST));
         }
-        result.ok().map(|effect| effect.0)
+        result.map(|effect| effect.0)
     }
 }
 
@@ -222,4 +247,17 @@ fn thumb_now(path: &str, size: i32) -> Option<Vec<u8>> {
         let shot = crate::Shot { w: w as u32, h: h as u32, rgba };
         shot.png()
     }
+}
+
+/// Корзина на всех дисках: (байт, файлов). None — Windows не ответила.
+pub fn recycle_bin() -> Option<(u64, u64)> {
+    let mut info = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    unsafe { SHQueryRecycleBinW(None, &mut info) }.ok()?;
+    Some((info.i64Size.max(0) as u64, info.i64NumItems.max(0) as u64))
+}
+
+/// Очистить корзину на всех дисках — без окна подтверждения Windows: подтверждение уже было в островке.
+pub fn empty_recycle_bin() -> bool {
+    let empty = recycle_bin().is_some_and(|(_, items)| items == 0);
+    empty || unsafe { SHEmptyRecycleBinW(None, None, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND) }.is_ok()
 }
