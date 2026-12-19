@@ -763,6 +763,8 @@ listen('rec', (e) => {
   else {
     S.rec = null; S.recLast = p.result || null;
     if (S.current === 'rec') S.current = null;
+    // Раскрытая карточка сразу показывает, что сохранилось и куда; свёрнутая — короткой всплывашкой.
+    if (S.mode === 'open') { go('screen'); return; }
     if (S.recLast && S.recLast.ok) toast('check', 'Запись сохранена', fmt(S.recLast.secs * 1000), null);
   }
   invoke('note', { text: `ui rec on=${!!p.on}` });
