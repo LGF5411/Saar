@@ -142,7 +142,7 @@ Tap "#text" 2
 [System.Windows.Forms.SendKeys]::SendWait("hello world"); Start-Sleep 1
 Tap "text-op:1" 2; Shot "32-text-upper"
 Tap "page:home" 2
-Tap "page:control" 3; Shot "33-control"
+Tap "page:control" 6; Shot "33-control"
 Tap "power:lock" 2
 Tap "open" 3
 Tap "page:home" 2

@@ -12,6 +12,7 @@ sysinfo = { version = "0.33", default-features = false, features = ["system", "n
 [target.'cfg(windows)'.dependencies]
 nvml-wrapper = "0.10"
 winreg = "0.55"
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.58"

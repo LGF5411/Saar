@@ -1,4 +1,4 @@
-use super::{App, Audio, Media, Power, Shot};
+use super::{App, Audio, AudioOut, Media, Power, Shot};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::{w, HSTRING, PCWSTR, PWSTR};
 use windows::Media::Control::{
@@ -22,10 +22,13 @@ use windows::Win32::Graphics::Gdi::{
     MONITOR_DEFAULTTONEAREST, ROP_CODE, SRCCOPY,
 };
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
-use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::Media::Audio::{
+    eCapture, eCommunications, eConsole, eMultimedia, eRender, ERole, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
+    DEVICE_STATE_ACTIVE,
+};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Threading::{
@@ -790,4 +793,63 @@ pub fn power_plan(high: bool) -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+/* ---------- устройства вывода звука ---------- */
+unsafe fn device_id(device: &IMMDevice) -> Option<String> {
+    let id = device.GetId().ok()?;
+    let text = id.to_string().ok();
+    CoTaskMemFree(Some(id.0 as *const _));
+    text
+}
+
+/// Все включённые устройства вывода: колонки, наушники, мониторы. Отмечено то, куда звук идёт сейчас.
+pub fn audio_outputs() -> Vec<AudioOut> {
+    unsafe {
+        let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
+            return Vec::new();
+        };
+        let current = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok().and_then(|d| device_id(&d));
+        let Ok(list) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else { return Vec::new() };
+        let mut out = Vec::new();
+        for i in 0..list.GetCount().unwrap_or(0) {
+            let Ok(device) = list.Item(i) else { continue };
+            let Some(id) = device_id(&device) else { continue };
+            let name = device
+                .OpenPropertyStore(STGM_READ)
+                .and_then(|store| store.GetValue(&PKEY_Device_FriendlyName))
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            out.push(AudioOut { default: current.as_deref() == Some(id.as_str()), id, name });
+        }
+        out
+    }
+}
+
+/// Сделать устройство звуком по умолчанию — как выбор в «Параметрах звука».
+/// Открытого API для этого в Windows нет: работает недокументированный IPolicyConfig, им же пользуются SoundSwitch и EarTrumpet.
+pub fn set_audio_output(id: &str) -> bool {
+    use windows::core::{Interface, IUnknown, GUID, HRESULT};
+    const CLSID_POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+    const IID_POLICY_CONFIG: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
+    type SetDefaultEndpoint = unsafe extern "system" fn(*mut core::ffi::c_void, PCWSTR, ERole) -> HRESULT;
+    type Release = unsafe extern "system" fn(*mut core::ffi::c_void) -> u32;
+    unsafe {
+        let Ok(unknown) = CoCreateInstance::<_, IUnknown>(&CLSID_POLICY_CONFIG, None, CLSCTX_ALL) else { return false };
+        let mut raw: *mut core::ffi::c_void = std::ptr::null_mut();
+        if unknown.query(&IID_POLICY_CONFIG, &mut raw).is_err() || raw.is_null() {
+            return false;
+        }
+        // Таблица методов: 3 от IUnknown, затем 10 методов форматов и свойств, 14-й — SetDefaultEndpoint.
+        let vtable = *(raw as *const *const usize);
+        let set: SetDefaultEndpoint = std::mem::transmute(*vtable.add(13));
+        let release: Release = std::mem::transmute(*vtable.add(2));
+        let wide = HSTRING::from(id);
+        let mut ok = true;
+        for role in [eConsole, eMultimedia, eCommunications] {
+            ok &= set(raw, PCWSTR(wide.as_ptr()), role).is_ok();
+        }
+        release(raw);
+        ok
+    }
 }

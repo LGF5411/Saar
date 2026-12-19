@@ -489,3 +489,44 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .calc.on { display: flex; animation: surface 0.4s var(--spring) both; }
 .calc b { flex: 1; color: var(--text); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calc span { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+
+/* ---------- «Управление»: звук и устройства в две колонки ---------- */
+.ctl-grid { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 18px; }
+.sect.first { margin-top: 0; padding-top: 0; border-top: 0; }
+.sect .tab { margin-left: auto; width: 36px; height: 36px; color: var(--muted); }
+.outs { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.out { width: 100%; min-height: 48px; padding: 6px 12px; border-radius: 16px; display: flex; align-items: center; gap: 12px; text-align: left; color: var(--muted); transition: background 0.15s ease; }
+.out:hover { background: var(--fill); }
+.out.on { background: var(--fill); color: var(--system); }
+.out .grow { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.out b { color: var(--text); font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.out small { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.out > svg:last-child { color: var(--system); flex: none; }
+.dev { margin-top: 6px; padding: 12px 14px 12px; border-radius: 20px; background: var(--fill); color: var(--text); --tone: var(--system); }
+.dev + .dev { margin-top: 8px; }
+.dev.low { --tone: var(--alarm); }
+.dev.charge { --tone: var(--media); }
+.dev.stale { opacity: 0.55; }
+.dev-top { display: flex; align-items: center; gap: 9px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.dev-top svg { color: var(--tone); flex: none; }
+.dev-top .grow { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dev-big { margin-top: 8px; display: flex; align-items: baseline; gap: 2px; color: var(--tone); }
+.dev-big b { font-size: 34px; line-height: 1; font-weight: 300; letter-spacing: -1px; color: var(--text); font-variant-numeric: tabular-nums; }
+.dev-big i { font-style: normal; font-size: 15px; color: var(--muted); margin-right: auto; }
+.dev-bar { margin-top: 10px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.dev-bar i { display: block; height: 100%; border-radius: 3px; background: var(--tone); transition: width 0.6s var(--spring); }
+.dev-sub { margin-top: 9px; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.dev-sub svg { color: var(--tone); }
+.dev.empty { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; color: var(--system); font-size: 12.5px; line-height: 1.4; }
+.dev.empty span { color: var(--text); }
+.dev.empty small { font-size: 11.5px; color: var(--muted); }
+.batt { flex: none; }
+/* Строка мыши на «Главной» */
+.devrow { width: 100%; margin-top: 10px; height: 44px; padding: 0 16px; border-radius: 22px; background: var(--fill); display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--system); text-align: left; transition: background 0.15s ease, scale 0.2s ease; --tone: var(--system); }
+.devrow:hover { background: var(--fill-hover); }
+.devrow:active { scale: 0.98; }
+.devrow .grow { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.devrow b { min-width: 38px; text-align: right; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.devrow.low { color: var(--alarm); }
+.devrow.charge { color: var(--media); }
+.devrow.stale { opacity: 0.55; }

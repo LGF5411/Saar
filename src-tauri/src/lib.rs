@@ -44,6 +44,8 @@ struct Shared {
     game_mode: AtomicBool,
     /// Режим окна выделения области: area · text · qr · color.
     snip: Mutex<String>,
+    /// Интерфейс попросил перечитать заряд мыши прямо сейчас.
+    logi_refresh: AtomicBool,
 }
 
 #[tauri::command]
@@ -498,6 +500,53 @@ fn power_action(action: String) {
     }
 }
 
+/* ---------- устройства: выход звука, мышь и клавиатура Logitech ---------- */
+/// Куда может идти звук и куда идёт сейчас.
+#[tauri::command(async)]
+fn audio_outputs() -> Vec<saar_sys::AudioOut> {
+    saar_sys::init_thread();
+    saar_sys::audio_outputs()
+}
+
+/// Переключить звук на другое устройство (колонки, наушники).
+#[tauri::command(async)]
+fn set_audio_output(id: String) -> bool {
+    saar_sys::init_thread();
+    let ok = saar_sys::set_audio_output(&id);
+    selftest(format!("set_audio_output ok={ok}"));
+    ok
+}
+
+/// Перечитать заряд устройств сейчас, не дожидаясь минуты.
+#[tauri::command]
+fn peripherals_refresh(state: State<Shared>) {
+    state.logi_refresh.store(true, Ordering::Relaxed);
+}
+
+/// Заряд устройств Logitech: раз в минуту, пока заряжается — раз в полминуты, по просьбе интерфейса — сразу.
+fn logi_loop(app: AppHandle) {
+    let mut last: Option<saar_sys::PeripheralScan> = None;
+    let mut force = true;
+    loop {
+        let scan = saar_sys::peripherals();
+        if force || last.as_ref() != Some(&scan) {
+            selftest(format!("peripherals receivers={} devices={:?} note={}", scan.receivers, scan.devices, scan.note));
+            let _ = app.emit("peripherals", &scan);
+        }
+        let charging = scan.devices.iter().any(|d| d.charging);
+        last = Some(scan);
+        force = false;
+        let pause = if charging { 30 } else { 60 };
+        for _ in 0..pause {
+            std::thread::sleep(Duration::from_secs(1));
+            if app.state::<Shared>().logi_refresh.swap(false, Ordering::Relaxed) {
+                force = true;
+                break;
+            }
+        }
+    }
+}
+
 /* ---------- игровой режим и «перед игрой» ---------- */
 #[tauri::command]
 fn game_mode(state: State<Shared>, on: bool) {
@@ -682,6 +731,7 @@ fn poll_loop(app: AppHandle) {
     let mut monitor = saar_sys::Monitor::new();
     selftest(format!("probe apps={:?}", saar_sys::running_apps().iter().map(|a| (&a.name, saar_sys::app_icon(&a.path).map(|i| i.len()))).collect::<Vec<_>>()));
     selftest(format!("probe audio={:?}", saar_sys::audio()));
+    selftest(format!("probe outputs={:?}", saar_sys::audio_outputs()));
     selftest(format!("probe power={:?}", saar_sys::power()));
     selftest(format!("probe media={:?}", saar_sys::media()));
     selftest(format!("probe fullscreen={} cursor={:?}", saar_sys::fullscreen(), saar_sys::cursor()));
@@ -851,7 +901,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
-            snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open
+            snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
+            audio_outputs, set_audio_output, peripherals_refresh
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -905,6 +956,8 @@ pub fn run() {
             std::thread::spawn(move || poll_loop(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || level_loop(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || logi_loop(handle));
             Ok(())
         })
         .run(tauri::generate_context!())

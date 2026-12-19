@@ -34,6 +34,7 @@ const store = {
 let persist = true;
 
 const S = {
+  outs: null, periph: null, periphLast: {}, periphPrev: {},
   mode: 'compact',   // hidden · compact · open
   kind: 'idle',      // что показано в капсуле: idle · timer · alarm · media · system · mini · notice
   page: null,        // страница карточки: null (текущая задача или «дом») · home · new · weather · pc · add · city
@@ -150,6 +151,69 @@ async function loadWeather() {
   }
 }
 
+/* ---------- устройства: куда идёт звук, заряд мыши Logitech ---------- */
+const outIcon = (name) => (/науш|headphone|headset|airpods|buds|гарнитур/i.test(name) ? 'headphones'
+  : /hdmi|monitor|монитор|display|nvidia|amd high|tv\b|телевиз/i.test(name) ? 'monitor' : 'speaker');
+// «Динамики (Realtek(R) Audio)» → крупно «Динамики», мелко «Realtek(R) Audio».
+const outName = (name) => { const m = String(name || '').match(/^(.*?)\s*\((.+)\)\s*$/); return m && m[1] ? [m[1], m[2]] : [name || 'Устройство', '']; };
+function loadOuts() {
+  if (isDemo || !T) { S.outs = S.outs || [{ id: 'a', name: 'Динамики (Realtek(R) Audio)', default: true }, { id: 'b', name: 'Наушники (PRO X Wireless)', default: false }, { id: 'c', name: 'VG27AQ (NVIDIA High Definition Audio)', default: false }]; render(); return; }
+  invoke('audio_outputs').then((list) => { S.outs = list || []; render(); });
+}
+const kindIcon = (k) => ({ mouse: 'mouse', keyboard: 'keyboard', headset: 'headphones' }[k] || 'bolt');
+const periphPct = (d) => (d.percent != null ? d.percent : ({ full: 100, good: 60, low: 20, critical: 5 }[d.level] ?? null));
+const periphTone = (d) => (d.charging || d.full ? 'charge' : periphPct(d) != null && periphPct(d) <= 15 ? 'low' : '');
+// Батарейка рисуется по проценту: видно уровень, даже не читая цифру.
+function battGlyph(p) {
+  const w = Math.max(2, Math.round(15 * clamp((p ?? 0) / 100)));
+  return `<svg class="batt" width="26" height="14" viewBox="0 0 26 14" aria-hidden="true"><rect x="1" y="1.5" width="20.5" height="11" rx="3.4" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".45"/><rect x="22.6" y="5" width="2" height="4" rx="1" fill="currentColor" opacity=".45"/><rect x="3.2" y="3.7" width="${w}" height="6.6" rx="1.8" fill="currentColor"/></svg>`;
+}
+function periphStatus(d) {
+  if (d.stale) return `${icon('moon', 13)}спит · заряд ${Math.max(1, Math.round((Date.now() - d.at) / 60e3))} мин назад`;
+  if (d.full) return `${icon('check', 13)}заряжена полностью`;
+  if (d.charging) return `${icon('bolt', 13)}заряжается`;
+  return `${icon('battery', 13)}${periphPct(d) != null && periphPct(d) <= 15 ? 'пора зарядить' : 'работает от батареи'}`;
+}
+function devCard(d) {
+  const p = periphPct(d);
+  return `<div class="dev ${periphTone(d)} ${d.stale ? 'stale' : ''}">
+      <div class="dev-top">${icon(kindIcon(d.kind), 18)}<span class="grow">${esc(d.name)}</span></div>
+      <div class="dev-big"><b>${p != null ? p : '—'}</b><i>%</i>${battGlyph(p)}</div>
+      <div class="dev-bar"><i style="width:${p ?? 0}%"></i></div>
+      <div class="dev-sub">${periphStatus(d)}</div>
+    </div>`;
+}
+// Строка на «Главной»: мышь и её заряд, нажатие — подробно в «Управлении».
+function devRow() {
+  const d = S.periph && S.periph.devices[0];
+  if (!d) return '';
+  const p = periphPct(d);
+  return `<button class="devrow ${periphTone(d)} ${d.stale ? 'stale' : ''}" data-a="page" data-v="control">${icon(kindIcon(d.kind), 16)}<span class="grow">${esc(d.name)}</span>${d.charging ? icon('bolt', 14) : ''}${battGlyph(p)}<b>${p != null ? p + '%' : '—'}</b></button>`;
+}
+listen('peripherals', (e) => {
+  const scan = e.payload || { receivers: 0, devices: [], note: '' };
+  invoke('note', { text: `ui peripherals ${scan.devices.length} ${scan.note}` });
+  if (isDemo) return;
+  const now = Date.now(), seen = {};
+  scan.devices.forEach((d) => { seen[d.name] = true; S.periphLast[d.name] = { ...d, at: now }; });
+  // Мышь уснула и не ответила: показываем последнее значение с пометкой «спит», а не пустоту.
+  const asleep = scan.receivers ? Object.values(S.periphLast).filter((d) => !seen[d.name] && now - d.at < 12 * 3600e3).map((d) => ({ ...d, stale: true })) : [];
+  S.periph = { ...scan, devices: [...scan.devices, ...asleep] };
+  watchPeriph(scan.devices);
+  render();
+});
+function watchPeriph(list) {
+  list.forEach((d) => {
+    const p = periphPct(d), prev = S.periphPrev[d.name];
+    d.warned = prev ? prev.warned : false;
+    if (p != null && p <= 15 && !d.charging && !d.warned) { notify('periph-low', kindIcon(d.kind), d.name, `${p}% — пора зарядить`, 30 * 60e3); d.warned = true; }
+    if (d.charging || (p != null && p > 20)) d.warned = false;
+    if (prev && !prev.charging && d.charging) toast('bolt', d.name, 'заряжается', (p ?? 0) / 100);
+    if (prev && !prev.full && d.full) toast('check', d.name, 'заряжена', 1);
+    S.periphPrev[d.name] = d;
+  });
+}
+
 /* ---------- быстрый расчёт в строке поиска ---------- */
 // «2400*0.15», «15% от 2400», «1200 + 20%», «100 usd в eur» — ответ появляется под строкой, Enter копирует его.
 const CUR = { usd: 'USD', '$': 'USD', доллар: 'USD', eur: 'EUR', '€': 'EUR', евро: 'EUR', uah: 'UAH', грн: 'UAH', гривн: 'UAH', pln: 'PLN', злот: 'PLN', gbp: 'GBP', фунт: 'GBP', rub: 'RUB', руб: 'RUB', kzt: 'KZT', тенге: 'KZT', chf: 'CHF', sek: 'SEK', nok: 'NOK', czk: 'CZK', try: 'TRY', лир: 'TRY', jpy: 'JPY', иен: 'JPY', cny: 'CNY', юан: 'CNY' };
@@ -248,6 +312,8 @@ function gameBar() {
   const parts = [];
   if (s && s.gpu) parts.push(`<span${hot(s.gpu.temp, 85)}>${icon('gpu', 12)}${s.gpu.temp}° · ${s.gpu.load}%</span>`);
   if (s) parts.push(`<span${hot(s.cpu, 95)}>${icon('cpu', 12)}${s.cpu}%</span>`, `<span${hot(s.ram, 92)}>${icon('ram', 12)}${s.ram}%</span>`);
+  const m = S.periph && S.periph.devices.find((d) => !d.stale && periphPct(d) != null);
+  if (m) parts.push(`<span${periphPct(m) <= 15 && !m.charging ? ' class="hot"' : ''}>${icon(kindIcon(m.kind), 12)}${periphPct(m)}%</span>`);
   if (S.power && S.power.has_battery) parts.push(`<span${S.power.percent <= 15 && !S.power.plugged ? ' class="hot"' : ''}>${icon('battery', 12)}${S.power.percent}%</span>`);
   parts.push(`<span>${icon('clock', 12)}${clock(new Date())}</span>`);
   const html = parts.join('');
@@ -730,6 +796,7 @@ function signature(list, cur) {
     list.map((a) => a.id + a.kind), cur && cur.id, S.page, S.newMin, S.mode,
     S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state, S.snip && [S.snip.kind, S.snip.ok, S.snip.text, S.snip.path],
     S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.ai, S.aiOut, S.reminders.map((r) => r.id), S.remError,
+    S.outs && S.outs.map((o) => o.id + o.default), S.periph && JSON.stringify(S.periph.devices.map((d) => [d.name, periphPct(d), d.charging, d.full, !!d.stale])), S.periph && S.periph.note,
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
@@ -953,6 +1020,7 @@ function pageHome() {
       <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
       <button class="tile" data-a="page" data-v="clip" aria-label="Буфер обмена">${clip}</button>
     </div>
+    ${devRow()}
     ${S.mic.app ? `<div class="microw">${icon(S.mic.muted ? 'micoff' : 'mic', 16)}<span class="grow">Микрофон: <b>${esc(S.mic.app)}</b>${S.mic.muted ? ' · выключен' : ''}</span><button class="cap small" data-a="mic-toggle">${icon(S.mic.muted ? 'mic' : 'micoff', 14)}${S.mic.muted ? 'Включить' : 'Выключить'}</button></div>` : ''}
     ${dockHTML()}`;
 }
@@ -1000,9 +1068,25 @@ function pageControl() {
   const a = S.audio, ask = S.confirm;
   const power = [['lock', 'lock', 'Блокировка'], ['sleep', 'moon', 'Сон'], ['restart', 'restart', 'Перезагрузка'], ['shutdown', 'power', 'Выключение']]
     .map(([id, ic, name]) => `<button class="tile small ${ask === id ? 'ask' : ''}" data-a="power" data-v="${id}">${icon(ic, 20)}<span>${ask === id ? 'Нажми ещё раз' : name}</span></button>`).join('');
+  const outs = S.outs == null ? `<div class="hint pad">${icon('volume', 13)}ищу устройства…</div>`
+    : !S.outs.length ? `<div class="hint pad">${icon('info', 13)}Устройств вывода звука нет</div>`
+    : S.outs.map((o) => { const [title, sub] = outName(o.name); return `<button class="out ${o.default ? 'on' : ''}" data-a="out" data-v="${esc(o.id)}">${icon(outIcon(o.name), 18)}<span class="grow"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${o.default ? icon('check', 16) : ''}</button>`; }).join('');
+  const P = S.periph;
+  const devs = P && P.devices.length ? P.devices.map(devCard).join('')
+    : `<div class="dev empty">${icon('mouse', 22)}<span>${esc(P ? P.note || 'Устройств Logitech не найдено' : 'Ищу мышь…')}</span><small>Заряд читается прямо с приёмника Lightspeed — G HUB не нужен</small></div>`;
   return `
-    <div class="vol">${icon(a && a.muted ? 'mute' : 'volume', 18)}<input type="range" id="vol" min="0" max="100" value="${a ? a.volume : 50}" aria-label="Громкость" ${a ? '' : 'disabled'}><b data-b="vol">${a ? a.volume : '—'}</b></div>
-    <div class="hint" style="margin:2px 2px 12px">${icon('headphones', 13)}${esc(a && a.device ? a.device : 'Устройство звука не найдено')}</div>
+    <div class="ctl-grid">
+      <div>
+        <div class="sect first">${icon('volume', 13)}Звук</div>
+        <div class="vol">${icon(a && a.muted ? 'mute' : 'volume', 18)}<input type="range" id="vol" min="0" max="100" value="${a ? a.volume : 50}" aria-label="Громкость" ${a ? '' : 'disabled'}><b data-b="vol">${a ? a.volume : '—'}</b></div>
+        <div class="outs">${outs}</div>
+      </div>
+      <div>
+        <div class="sect first">${icon('mouse', 13)}Устройства<span class="grow"></span><button class="tab" data-a="periph-refresh" aria-label="Обновить заряд" title="Обновить заряд">${icon('restart')}</button></div>
+        ${devs}
+      </div>
+    </div>
+    <div class="sect">${icon('power', 13)}Питание</div>
     <div class="tiles four">${power}</div>
     <div class="hint" style="margin-top:10px">${icon('info', 13)}Сон, перезагрузка и выключение срабатывают со второго нажатия</div>`;
 }
@@ -1218,6 +1302,7 @@ function go(page) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
   if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); }
+  if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); }
   S.remError = false;
   if (page === 'settings') invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); });
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
@@ -1299,6 +1384,13 @@ const actions = {
   'game-toggle': () => { S.gameOn = !S.gameOn; store.set('game', S.gameOn); invoke('game_mode', { on: S.gameOn }); render(); },
   'perf-toggle': () => { const want = !S.perf; invoke('power_plan', { high: want }).then((ok) => { if (ok || !T) { S.perf = want; S.perfFail = false; } else S.perfFail = true; render(); }); },
   'proc-refresh': () => loadProcs(),
+  out: (v) => {
+    const o = (S.outs || []).find((x) => x.id === v);
+    if (!o || o.default) return;
+    S.outs = S.outs.map((x) => ({ ...x, default: x.id === v })); render();      // отмечаем сразу, не дожидаясь Windows
+    invoke('set_audio_output', { id: v }).then((ok) => { if (ok === false) toast('info', 'Не удалось переключить звук', '', null); setTimeout(loadOuts, 600); });
+  },
+  'periph-refresh': () => { invoke('peripherals_refresh'); toast('mouse', 'Проверяю заряд', '', null); },
   'proc-close': (v) => {
     const key = 'close:' + v;
     if (S.confirm !== key) { S.confirm = key; render(); setTimeout(() => { if (S.confirm === key) { S.confirm = null; render(); } }, 4000); return; }
@@ -1459,7 +1551,7 @@ listen('audio', (e) => {
   S.audio = value;
   if (initial || !value || !prev) return;
   if (Date.now() - volSetAt < 1500 && value.device === prev.device) return render();     // это мы сами двигаем ползунок
-  if (value.device !== prev.device) toast('headphones', value.device || 'Новое устройство звука', 'подключено', null);
+  if (value.device !== prev.device) { toast(outIcon(value.device || ''), outName(value.device)[0] || 'Новое устройство звука', 'звук идёт сюда', null); if (S.page === 'control') loadOuts(); }
   else if (value.muted) toast('mute', 'Звук выключен', '0%', 0);
   else toast('volume', 'Громкость', value.volume + '%', value.volume / 100);
 });
@@ -1506,6 +1598,7 @@ function demo() {
   isDemo = true; persist = false; S.timers = [];
   S.media = { title: 'Midnight City', artist: 'M83', app: 'Spotify.exe', playing: true, position_ms: 84000, duration_ms: 243000 };
   addTimer(25);
+  S.periph = { receivers: 1, note: '', devices: [{ name: 'PRO X SUPERLIGHT 2', kind: 'mouse', percent: 73, charging: false, full: false, level: 'good' }] };
   // В примере — выдуманные строки, только чтобы показать, как выглядит блок текста.
   S.lyrics = { state: 'ok', lines: ['Первая строка примера', 'Здесь идёт текст песни в такт музыке', 'Текущая строка всегда крупная и яркая', 'Следующая ждёт своей очереди', 'А спетая уходит наверх и гаснет', 'Так текст видно, не открывая плеер'].flatMap((text, i) => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => ({ t: (k * 6 + i) * 4000, text }))).sort((a, b) => a.t - b.t) };
   setInterval(() => { if (S.media && S.media.playing) S.media.position_ms = Math.min(S.media.duration_ms, S.media.position_ms + 500); }, 500);
@@ -1544,6 +1637,7 @@ setInterval(loadWeather, 15 * 60e3);
   flow(2500);
   invoke('ready');
   invoke('mini_state');
+  invoke('peripherals_refresh');
   invoke('game_mode', { on: S.gameOn });
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
   loadRates();

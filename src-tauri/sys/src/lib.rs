@@ -271,6 +271,44 @@ impl Shot {
     }
 }
 
+/* ---------- устройства: выход звука, мышь и клавиатура Logitech ---------- */
+/// Устройство вывода звука (колонки, наушники, монитор по HDMI).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct AudioOut {
+    pub id: String,
+    pub name: String,
+    /// Сейчас звук идёт сюда.
+    pub default: bool,
+}
+
+/// Устройство Logitech с батареей: мышь, клавиатура, гарнитура.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Peripheral {
+    pub name: String,
+    /// mouse · keyboard · headset · other
+    pub kind: String,
+    /// Точный процент, если устройство его отдаёт.
+    pub percent: Option<u8>,
+    pub charging: bool,
+    pub full: bool,
+    /// Грубый уровень (critical · low · good · full), когда процента нет.
+    pub level: String,
+}
+
+/// Итог поиска устройств Logitech.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PeripheralScan {
+    /// Сколько приёмников (или устройств на проводе) с HID++ нашлось.
+    pub receivers: u32,
+    pub devices: Vec<Peripheral>,
+    /// Пояснение, если устройств нет: его видно в «Управлении».
+    pub note: String,
+}
+
+#[cfg(windows)]
+mod logi;
+#[cfg(windows)]
+pub use logi::peripherals;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
@@ -301,6 +339,9 @@ mod stub {
     pub fn mic_toggle() -> Option<bool> { None }
     pub fn round_corners(_hwnd: isize, _width: i32, _height: i32, _radius: i32) {}
     pub fn set_volume(_percent: u8) -> bool { false }
+    pub fn audio_outputs() -> Vec<AudioOut> { Vec::new() }
+    pub fn set_audio_output(_id: &str) -> bool { false }
+    pub fn peripherals() -> PeripheralScan { PeripheralScan { note: "только Windows".into(), ..Default::default() } }
     pub fn power_action(_action: &str) {}
     pub fn screen_grab() -> Option<Shot> { None }
     pub fn foreground_exe() -> Option<String> { None }
