@@ -687,6 +687,26 @@ fn shelf_thumb(path: String) -> Option<String> {
     saar_sys::file_thumb(&path, 128).map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
+/// Свой приёмник файлов на окне островка: тянешь файлы из Проводника — интерфейс узнаёт о них событием «file-drag».
+fn accept_files(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        #[cfg(windows)]
+        let hwnd = handle.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+        #[cfg(not(windows))]
+        let hwnd = 0isize;
+        if hwnd == 0 {
+            return;
+        }
+        let emitter = handle.clone();
+        let on: saar_sys::FileDragHandler = std::sync::Arc::new(move |kind: &'static str, paths: Vec<String>| {
+            selftest(format!("file-drag {kind} {}", paths.len()));
+            let _ = emitter.emit("file-drag", serde_json::json!({ "kind": kind, "paths": paths }));
+        });
+        selftest(format!("accept_files {:?}", saar_sys::accept_files(hwnd, on)));
+    });
+}
+
 /// Перетаскивание файлов с полки наружу. Windows ведёт его своим циклом до отпускания кнопки,
 /// поэтому запускаем в главном потоке — но уже после ответа на вызов: внутри обработчика WebView2 вложенный цикл нельзя.
 #[tauri::command]
@@ -1156,6 +1176,12 @@ pub fn run() {
             std::thread::spawn(move || level_loop(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || logi_loop(handle));
+            // Свой приёмник файлов — когда окна WebView2 уже созданы.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(1500));
+                accept_files(&handle);
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -293,6 +293,7 @@ function TapFirst($prefix, $wait = 2) {
   if (-not $key) { "tapfirst $prefix : not found" | Out-File -Append shots\info.txt; return }
   Tap $key $wait
 }
+Tap "open" 3
 & $ps5 -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; [System.Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromFile('$src\photo.png'))"
 Start-Sleep 2
 Tap "page:clip" 3; Shot "46-clip-image"

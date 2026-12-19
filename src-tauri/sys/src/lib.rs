@@ -519,7 +519,7 @@ pub use net::{radios, set_radio};
 #[cfg(windows)]
 mod shelf;
 #[cfg(windows)]
-pub use shelf::{clipboard_files, clipboard_image, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder};
+pub use shelf::{accept_files, clipboard_files, clipboard_image, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder, FileDragHandler};
 #[cfg(windows)]
 pub use logi::peripherals;
 #[cfg(windows)]
@@ -568,6 +568,8 @@ mod stub {
     pub fn show_in_folder(_path: &str) -> bool { false }
     pub fn file_thumb(_path: &str, _size: i32) -> Option<Vec<u8>> { None }
     pub fn clipboard_image() -> Option<Shot> { None }
+    pub type FileDragHandler = std::sync::Arc<dyn Fn(&'static str, Vec<String>) + Send + Sync>;
+    pub fn accept_files(_hwnd: isize, _on: FileDragHandler) -> Vec<String> { Vec::new() }
     pub fn radios() -> Radios { Radios::default() }
     pub fn recycle_bin() -> Option<(u64, u64)> { None }
     pub fn empty_recycle_bin() -> bool { false }

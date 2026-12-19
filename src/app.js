@@ -486,32 +486,39 @@ listen('shelf-dragged', (e) => {
   else render();
 });
 // Файлы, которые тянут из Проводника: над островком он раскрывается на полке, отпустил — файлы на полке.
-listen('tauri://drag-enter', (e) => {
-  const n = ((e.payload && e.payload.paths) || []).length;
-  invoke('note', { text: `shelf drag-enter ${n}` });
-  if (S.dragOut || S.mode === 'hidden' || S.game) return;
-  S.dropping = n || 1;
-  S.dropOpened = S.dropOpened || S.mode !== 'open';
-  if (S.mode !== 'open') setMode('open');
-  if (S.page !== 'shelf') go('shelf'); else render();
-});
-listen('tauri://drag-leave', () => {
-  if (!S.dropping) return;
-  S.dropping = 0; render();
-  // Пронёс файлы мимо — возвращаем капсулу, если карточку раскрыло само перетаскивание.
-  setTimeout(() => {
-    if (!S.dropping && S.dropOpened && S.mode === 'open' && S.page === 'shelf' && !island.matches(':hover')) { S.dropOpened = false; setMode('compact'); }
-  }, 1400);
-});
-listen('tauri://drag-drop', (e) => {
-  const paths = (e.payload && e.payload.paths) || [];
-  invoke('note', { text: `shelf drop ${paths.length}` });
-  S.dropping = 0; S.dropOpened = false;
-  if (S.dragOut || !paths.length) return render();
-  if (S.mode !== 'open') setMode('open');
-  if (S.page !== 'shelf') go('shelf');
-  shelfAdd(paths, 'drop');
-});
+// Событие приходит от своего приёмника (file-drag); встроенное tauri://drag-* — запасной путь, дубли отсекаются.
+let dropSeen = { key: '', at: 0 };
+function fileDrag(kind, paths, from) {
+  if (kind === 'enter') {
+    invoke('note', { text: `shelf drag-enter ${paths.length} via=${from}` });
+    if (S.dragOut || S.mode === 'hidden' || S.game) return;
+    S.dropping = paths.length || 1;
+    S.dropOpened = S.dropOpened || S.mode !== 'open';
+    if (S.mode !== 'open') setMode('open');
+    if (S.page !== 'shelf') go('shelf'); else render();
+  } else if (kind === 'leave') {
+    if (!S.dropping) return;
+    S.dropping = 0; render();
+    // Пронёс файлы мимо — возвращаем капсулу, если карточку раскрыло само перетаскивание.
+    setTimeout(() => {
+      if (!S.dropping && S.dropOpened && S.mode === 'open' && S.page === 'shelf' && !island.matches(':hover')) { S.dropOpened = false; setMode('compact'); }
+    }, 1400);
+  } else if (kind === 'drop') {
+    const key = paths.join('|');
+    if (key && dropSeen.key === key && Date.now() - dropSeen.at < 2500) return;
+    dropSeen.key = key; dropSeen.at = Date.now();
+    invoke('note', { text: `shelf drop ${paths.length} via=${from}` });
+    S.dropping = 0; S.dropOpened = false;
+    if (S.dragOut || !paths.length) return render();
+    if (S.mode !== 'open') setMode('open');
+    if (S.page !== 'shelf') go('shelf');
+    shelfAdd(paths, 'drop');
+  }
+}
+listen('file-drag', (e) => fileDrag(e.payload.kind, e.payload.paths || [], 'own'));
+listen('tauri://drag-enter', (e) => fileDrag('enter', (e.payload && e.payload.paths) || [], 'tauri'));
+listen('tauri://drag-leave', () => fileDrag('leave', [], 'tauri'));
+listen('tauri://drag-drop', (e) => fileDrag('drop', (e.payload && e.payload.paths) || [], 'tauri'));
 
 /* ---------- быстрый расчёт в строке поиска ---------- */
 // «2400*0.15», «15% от 2400», «1200 + 20%», «100 usd в eur» — ответ появляется под строкой, Enter копирует его.
