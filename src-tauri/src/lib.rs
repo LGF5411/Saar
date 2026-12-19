@@ -48,6 +48,8 @@ struct Shared {
     logi_refresh: AtomicBool,
     /// Картинки из истории буфера: (отпечаток, картинка). Только в памяти, не больше шести.
     clip_images: Mutex<Vec<(u64, saar_sys::Shot)>>,
+    /// Идущая запись экрана.
+    recorder: Mutex<Option<saar_sys::Recorder>>,
 }
 
 #[tauri::command]
@@ -567,6 +569,63 @@ fn clip_images_clear(state: State<Shared>) {
     state.clip_images.lock().unwrap().clear();
 }
 
+/* ---------- запись экрана ---------- */
+
+fn main_hwnd(app: &AppHandle) -> isize {
+    #[cfg(windows)]
+    return app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        0
+    }
+}
+
+/// Начать запись всего экрана в «Видео → Saar». Островок на записи не виден.
+#[tauri::command(async)]
+fn rec_start(app: AppHandle, state: State<Shared>, audio: bool) -> Result<String, String> {
+    let mut slot = state.recorder.lock().unwrap();
+    if slot.is_some() {
+        return Err("запись уже идёт".into());
+    }
+    let dir = app.path().video_dir().map_err(|e| e.to_string())?.join("Saar");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(format!("Saar {}.mp4", stamp())).to_string_lossy().to_string();
+    let hidden = saar_sys::hide_from_capture(main_hwnd(&app), true);
+    let rec = saar_sys::rec_start(&path, 30, audio).inspect_err(|_| {
+        saar_sys::hide_from_capture(main_hwnd(&app), false);
+    })?;
+    *slot = Some(rec);
+    selftest(format!("rec start audio={audio} hidden={hidden} path={path}"));
+    let _ = app.emit("rec", serde_json::json!({ "on": true, "audio": audio }));
+    Ok(path)
+}
+
+/// Остановить запись и сохранить файл.
+#[tauri::command(async)]
+fn rec_stop(app: AppHandle, state: State<Shared>) -> serde_json::Value {
+    let Some(rec) = state.recorder.lock().unwrap().take() else { return serde_json::json!({ "ok": false, "error": "записи нет" }) };
+    let out = match rec.stop() {
+        Ok(i) => {
+            let size = std::fs::metadata(&i.path).map(|m| m.len()).unwrap_or(0);
+            serde_json::json!({ "ok": true, "path": i.path, "secs": i.secs, "frames": i.frames, "w": i.width, "h": i.height, "audio": i.audio, "note": i.note, "size": size })
+        }
+        Err(e) => serde_json::json!({ "ok": false, "error": e }),
+    };
+    saar_sys::hide_from_capture(main_hwnd(&app), false);
+    selftest(format!("rec stop {out}"));
+    let _ = app.emit("rec", serde_json::json!({ "on": false, "result": out.clone() }));
+    out
+}
+
+/// Выход из программы: идущую запись сначала сохранить, иначе файл останется битым.
+fn finish_and_exit(app: &AppHandle) {
+    if let Some(rec) = app.state::<Shared>().recorder.lock().unwrap().take() {
+        let _ = rec.stop();
+    }
+    app.exit(0);
+}
+
 /* ---------- связь: Wi-Fi и Bluetooth ---------- */
 
 #[tauri::command(async)]
@@ -827,7 +886,7 @@ fn autostart(app: AppHandle, on: Option<bool>) -> bool {
 
 #[tauri::command]
 fn quit(app: AppHandle) {
-    app.exit(0);
+    finish_and_exit(&app);
 }
 
 /// Включить или выключить поток уровня звука (нужен только пока островок танцует под музыку).
@@ -1088,7 +1147,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
                 let _ = if on { manager.disable() } else { manager.enable() };
                 let _ = auto.set_checked(manager.is_enabled().unwrap_or(!on));
             }
-            "quit" => app.exit(0),
+            "quit" => finish_and_exit(app),
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
@@ -1112,7 +1171,7 @@ pub fn run() {
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
-            clip_image_copy, clip_image_save, clip_images_clear, radios, set_radio, clean_scan, clean
+            clip_image_copy, clip_image_save, clip_images_clear, radios, set_radio, clean_scan, clean, rec_start, rec_stop
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -1178,9 +1237,12 @@ pub fn run() {
             std::thread::spawn(move || logi_loop(handle));
             // Свой приёмник файлов — когда окна WebView2 уже созданы.
             let handle = app.handle().clone();
+            // Окна WebView2 появляются не сразу — ставим ещё раз чуть позже.
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(1500));
-                accept_files(&handle);
+                for wait in [1500, 5000, 15000] {
+                    std::thread::sleep(Duration::from_millis(wait));
+                    accept_files(&handle);
+                }
             });
             Ok(())
         })

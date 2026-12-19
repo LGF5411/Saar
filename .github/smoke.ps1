@@ -315,6 +315,21 @@ Tap "note-new:list" 3
 TapFirst "todo-tick:" 2; Shot "49-note-list"
 Tap "page:pc" 8; Shot "50-pc-disks"
 Tap "clean:temp" 2; Tap "clean:temp" 6; Shot "51-pc-clean"
+# --- Часть 11: запись экрана — 4 секунды; островок на записи не виден ---
+"--- rec ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+Tap "open" 3
+Tap "page:screen" 3
+Tap "rec-start" 7; Shot "52-rec-capsule"
+Start-Sleep 4
+Tap "open" 3; Shot "53-rec-card"
+Tap "rec-stop" 12; Shot "54-rec-saved"
+$v = Get-ChildItem "$env:USERPROFILE\Videos\Saar" -Filter *.mp4 -ErrorAction SilentlyContinue | Select-Object -First 1
+"recording: $($v.Name) $($v.Length) bytes" | Out-File -Append shots\info.txt
+if ($v) {
+  # Первые байты MP4: 'ftyp' на 4-м месте — файл дописан и закрыт правильно.
+  $head = [System.IO.File]::ReadAllBytes($v.FullName)[4..7]
+  "recording ftyp: $([System.Text.Encoding]::ASCII.GetString($head))" | Out-File -Append shots\info.txt
+}
 "pictures: $((Get-ChildItem "$env:USERPROFILE\Pictures\Saar" -ErrorAction SilentlyContinue | Measure-Object).Count) files" | Out-File -Append shots\info.txt
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt

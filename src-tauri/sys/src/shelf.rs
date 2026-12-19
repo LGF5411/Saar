@@ -378,7 +378,7 @@ fn class_of(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..len])
 }
 
-/// Поставить свой приёмник на окно островка и его окна в нашем процессе (вместо встроенного).
+/// Поставить свой приёмник на окно островка и все окна внутри него (вместо встроенного).
 /// Вызывать в главном потоке. Ответ — для журнала: какие окна и получилось ли.
 pub fn accept_files(hwnd: isize, on: FileDragHandler) -> Vec<String> {
     let target: IDropTarget = DropTarget { on, valid: std::cell::Cell::new(false) }.into();
@@ -387,17 +387,15 @@ pub fn accept_files(hwnd: isize, on: FileDragHandler) -> Vec<String> {
     unsafe {
         let _ = EnumChildWindows(top, Some(collect_window), LPARAM(&mut windows as *mut Vec<HWND> as isize));
     }
+    // И окна процесса WebView2 внутри островка: Windows ищет приёмник с самого нижнего окна под курсором.
     let me = unsafe { GetCurrentProcessId() };
     let mut log = Vec::new();
     for window in windows {
         let mut pid = 0u32;
         unsafe { GetWindowThreadProcessId(window, Some(&mut pid as *mut u32)) };
-        if pid != me {
-            continue;
-        }
         let revoked = unsafe { RevokeDragDrop(window) }.is_ok();
         let ok = unsafe { RegisterDragDrop(window, &target) }.is_ok();
-        log.push(format!("{}{}{}", class_of(window), if revoked { "~" } else { "" }, if ok { "+" } else { "!" }));
+        log.push(format!("{}{}{}{}", class_of(window), if pid == me { "" } else { "@" }, if revoked { "~" } else { "" }, if ok { "+" } else { "!" }));
     }
     log
 }

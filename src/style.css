@@ -69,6 +69,7 @@ img { display: block; }
 #island[data-kind="media"] { --accent: var(--media); }
 #island[data-kind="system"] { --accent: var(--system); }
 #island[data-kind="alarm"] { --accent: var(--alarm); }
+#island[data-kind="rec"] { --accent: #ff6b61; }
 #island[data-kind="mini"] { --accent: var(--system); }
 #island[data-kind="mini"][data-app="claude"] { --accent: var(--claude); }
 #island[data-mode="compact"]:hover { scale: 1.02; }
@@ -653,3 +654,20 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .cl-row .cap[disabled] { opacity: 0.4; pointer-events: none; }
 .sect .cap.small { height: 32px; padding: 0 12px; margin-left: auto; }
 .sect .cap.small + .tab { margin-left: 4px; }
+
+/* ---------- запись экрана ---------- */
+.recdot { display: block; width: 12px; height: 12px; border-radius: 50%; background: #ff453a; box-shadow: 0 0 0 0 rgba(255, 69, 58, 0.6); animation: recpulse 1.6s ease-out infinite; }
+@keyframes recpulse { 0% { box-shadow: 0 0 0 0 rgba(255, 69, 58, 0.55); } 70% { box-shadow: 0 0 0 9px rgba(255, 69, 58, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 69, 58, 0); } }
+.c-ic .recdot { margin: auto; }
+.recrow { margin-top: 12px; min-height: 64px; padding: 10px 10px 10px 16px; border-radius: 24px; background: var(--fill); display: flex; align-items: center; gap: 14px; }
+.recrow.on { background: color-mix(in srgb, #ff453a 16%, transparent); }
+.recrow .rr-ic { width: 26px; display: flex; justify-content: center; color: #ff6b61; flex: none; }
+.recrow .grow { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.recrow b { font-weight: 600; font-size: 13.5px; }
+.recrow small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.rr-audio { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; flex: none; }
+.recrow .cap.fill { --accent: #ff6b61; color: #1a0605; }
+.recrow .cap { flex: none; }
+.recrow .cap[disabled], .rec-stop[disabled] { opacity: 0.5; pointer-events: none; }
+.art.rec { color: #ff6b61; }
+.rec-stop { --accent: #ff6b61; color: #1a0605; }

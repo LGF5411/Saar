@@ -1,5 +1,7 @@
 // Иконки: один стиль — линия 1.7, скруглённые концы.
 const P = {
+  rec: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" stroke="none"/>',
   drive: '<rect x="3.5" y="13" width="17" height="6.5" rx="2"/><path d="M5.5 13l2.1-7.5h8.8l2.1 7.5M16.5 16.3h.01"/>',
   todo: '<path d="M10.5 6.5h9.5M10.5 12h9.5M10.5 17.5h9.5"/><path d="M3.8 6.4l1.4 1.4 2.4-2.6M3.8 11.9l1.4 1.4 2.4-2.6"/><circle cx="5.6" cy="17.5" r="1.6"/>',
   chev: '<path d="M9.5 5.5l6.5 6.5-6.5 6.5"/>',

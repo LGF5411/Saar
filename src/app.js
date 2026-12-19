@@ -14,7 +14,7 @@ const WIN_W = 760;      // ширина окна из tauri.conf.json — мен
 const TOP = 8;          // отступ капсулы от края экрана (--top в style.css)
 const CARD_W = 680;
 const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['shelf', 'tray', 'Полка'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['ai', 'spark', 'ИИ'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['settings', 'gear', 'Настройки']];
-const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316 };
+const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
 // Сервисы, которые удобно держать в мини-окне (предлагаются при добавлении в док).
@@ -41,6 +41,7 @@ const S = {
   radios: null, radiosAt: 0, radioDenied: false,
   notes: loadNotes(), noteCur: store.get('noteCur', null), noteRename: null,   // заметки и списки дел — вкладками
   clean: null, cleanMsg: '',
+  rec: null, recAudio: store.get('recAudio', true), recLast: null, recBusy: false,   // запись экрана
   mode: 'compact',   // hidden · compact · open
   kind: 'idle',      // что показано в капсуле: idle · timer · alarm · media · system · mini · notice
   page: null,        // страница карточки: null (текущая задача или «дом») · home · new · weather · pc · add · city
@@ -738,8 +739,35 @@ function pageScreen() {
       <div class="res-text">${esc(r.text)}</div>
       <div class="buttons">${r.kind === 'qr' && isLink(r.text) ? btn('snip-link', 'globe', 'Открыть ссылку') : ''}${btn('snip-translate', 'translate', 'Перевести')}${btn('snip-to-text', 'text', 'Править в «Тексте»')}</div></div>`;
   }
-  return `<div class="tiles five">${SNIPS.map(([v, ic, label]) => `<button class="tile small" data-a="snip" data-v="${v}">${icon(ic, 22)}<span>${label}</span></button>`).join('')}</div>${res}`;
+  return `<div class="tiles five">${SNIPS.map(([v, ic, label]) => `<button class="tile small" data-a="snip" data-v="${v}">${icon(ic, 22)}<span>${label}</span></button>`).join('')}</div>${recHTML()}${res}`;
 }
+// Запись экрана: строка с кнопкой, звук системы — переключателем; после записи — что получилось и куда.
+function recHTML() {
+  const L = S.recLast;
+  const last = L && L.ok ? `<div class="res"><div class="res-head">${icon('check', 16)}<b>Запись сохранена</b><span>${fmt(L.secs * 1000)} · ${bytes(L.size)}${L.audio ? ' · со звуком' : ''}</span></div>
+      <div class="res-sub">${icon('folder', 13)}${esc(L.path.split(/[\\/]/).slice(-2).join(' → '))}${L.note ? ` · ${esc(L.note)}` : ''}</div>
+      <div class="buttons"><button class="cap small" data-a="rec-open">${icon('open', 14)}Открыть</button><button class="cap small" data-a="rec-folder">${icon('folder', 14)}Папка</button><button class="cap small" data-a="rec-shelf">${icon('tray', 14)}На полку</button></div></div>`
+    : L && !L.ok ? `<div class="res"><div class="res-head bad">${icon('info', 16)}<b>Запись не получилась</b><span>${esc(L.error || '')}</span></div></div>` : '';
+  const on = !!S.rec;
+  return `<div class="recrow ${on ? 'on' : ''}">
+      <span class="rr-ic">${on ? '<i class="recdot"></i>' : icon('rec', 20)}</span>
+      <span class="grow"><b>${on ? 'Идёт запись' : 'Запись экрана'}</b><small>${on ? '<span data-b="recft"></span> · островок на записи не виден' : 'весь экран с курсором · MP4 в «Видео → Saar»'}</small></span>
+      ${on ? '' : `<span class="rr-audio">${icon(S.recAudio ? 'volume' : 'mute', 15)}Звук<button class="switch ${S.recAudio ? 'on' : ''}" data-a="rec-audio" role="switch" aria-checked="${S.recAudio}" aria-label="Записывать звук системы"><i></i></button></span>`}
+      <button class="cap ${on ? '' : 'fill'}" data-a="${on ? 'rec-stop' : 'rec-start'}" ${S.recBusy ? 'disabled' : ''}>${icon(on ? 'stop' : 'rec', 16)}${S.recBusy ? 'Подожди…' : on ? 'Стоп' : 'Записать'}</button>
+    </div>${last}`;
+}
+listen('rec', (e) => {
+  const p = e.payload || {};
+  S.recBusy = false;
+  if (p.on) { S.rec = { at: Date.now(), audio: !!p.audio }; S.recLast = null; S.current = 'rec'; }
+  else {
+    S.rec = null; S.recLast = p.result || null;
+    if (S.current === 'rec') S.current = null;
+    if (S.recLast && S.recLast.ok) toast('check', 'Запись сохранена', fmt(S.recLast.secs * 1000), null);
+  }
+  invoke('note', { text: `ui rec on=${!!p.on}` });
+  render();
+});
 listen('snip', (e) => {
   S.snip = e.payload; S.page = 'screen'; lastSig = '';
   const r = S.snip, image = r.kind === 'area' || r.kind === 'full';
@@ -918,7 +946,7 @@ function watchStats(s) {
 function stack() {
   const notices = S.notices.map((n) => ({ id: n.id, kind: 'notice', n }));
   const timers = [...S.timers].sort((a, b) => (b.done - a.done) || (leftOf(a) - leftOf(b)));
-  const list = [...notices, ...timers.map((t) => ({ id: t.id, kind: t.done ? 'alarm' : 'timer', t }))];
+  const list = [...notices, ...(S.rec ? [{ id: 'rec', kind: 'rec' }] : []), ...timers.map((t) => ({ id: t.id, kind: t.done ? 'alarm' : 'timer', t }))];
   if (S.media) list.push({ id: 'media', kind: 'media' });
   return list;
 }
@@ -932,13 +960,13 @@ function nextOf(list, cur) {
 function progressOf(a) {
   if (!a) return 0;
   if (a.kind === 'alarm') return 1;
-  if (a.kind === 'notice') return 0;
+  if (a.kind === 'notice' || a.kind === 'rec') return 0;
   if (a.kind === 'timer') return 1 - leftOf(a.t) / a.t.total;
   return S.media && S.media.duration_ms ? S.media.position_ms / S.media.duration_ms : 0;
 }
-const colorOf = (kind) => (kind === 'media' ? 'var(--media)' : kind === 'alarm' ? 'var(--alarm)' : kind === 'notice' ? 'var(--system)' : 'var(--timer)');
-const iconOf = (a, size) => (a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size)) : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : 'timer', size));
-const nameOf = (a) => (a.kind === 'media' ? 'Музыка' : a.kind === 'notice' ? a.n.title : a.t.name);
+const colorOf = (kind) => (kind === 'media' ? 'var(--media)' : kind === 'alarm' || kind === 'rec' ? 'var(--alarm)' : kind === 'notice' ? 'var(--system)' : 'var(--timer)');
+const iconOf = (a, size) => (a.kind === 'rec' ? icon('rec', size) : a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size)) : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : 'timer', size));
+const nameOf = (a) => (a.kind === 'rec' ? 'Запись экрана' : a.kind === 'media' ? 'Музыка' : a.kind === 'notice' ? a.n.title : a.t.name);
 
 /* ---------- таймеры ---------- */
 function addTimer(min, name) {
@@ -1134,6 +1162,7 @@ function signature(list, cur) {
     S.shelf.map((f) => [f.path, f.size, f.missing, f.dir]), S.shelfSel, S.dropping, S.dragOut, S.shelfMsg && S.shelfMsg.text,
     S.clipImgs.map((m) => m.id), S.clipLast, S.cimgMsg && S.cimgMsg.text, S.radios && JSON.stringify(S.radios), S.radioDenied,
     S.notes.map((n) => [n.id, n.kind, n.title, n.kind === 'list' ? n.items.map((i) => i.id + i.done) : '']), S.noteCur, S.noteRename, S.clean && JSON.stringify(S.clean), S.cleanMsg,
+    !!S.rec, S.rec && S.rec.audio, S.recAudio, S.recBusy, S.recLast && (S.recLast.path || S.recLast.error),
     S.outs && S.outs.map((o) => o.id + o.default), S.periph && JSON.stringify(S.periph.devices.map((d) => [d.name, periphPct(d), d.charging, d.full, !!d.stale])), S.periph && S.periph.note,
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
@@ -1229,6 +1258,8 @@ function compactHTML(cur) {
     ic = w ? icon(sky(w.code, w.day)[0]) : icon('calendar');
     label = (w ? `<b>${deg(w.t)}</b> <span>· ` : '<span>') + esc(today()) + '</span>';
     val = '<span data-b="now"></span>';
+  } else if (cur.kind === 'rec') {
+    ic = '<i class="recdot"></i>'; label = 'Запись'; val = '<span data-b="recft"></span>';
   } else if (cur.kind === 'notice') {
     ic = icon(cur.n.ic); label = esc(cur.n.title); val = icon('info', 16);
   } else if (cur.kind === 'alarm') {
@@ -1255,6 +1286,15 @@ function bubbleHTML(next) {
 
 /* --- страницы карточки --- */
 function pageAct(cur) {
+  if (cur.kind === 'rec') {
+    return `
+      <div class="row">
+        <div class="art rec">${icon('rec', 26)}</div>
+        <div class="grow"><div class="title">Идёт запись экрана</div><div class="sub">${icon(S.rec.audio ? 'volume' : 'mute', 14)}${S.rec.audio ? 'со звуком системы' : 'без звука'} · островок на записи не виден</div></div>
+        <div class="big" data-b="recft"></div>
+      </div>
+      <div class="buttons"><button class="cap fill grow rec-stop" data-a="rec-stop" ${S.recBusy ? 'disabled' : ''}>${icon('stop', 16)}${S.recBusy ? 'Сохраняю…' : 'Остановить и сохранить'}</button></div>`;
+  }
   if (cur.kind === 'notice') {
     return `
       <div class="row">
@@ -1558,6 +1598,7 @@ function update(list = stack(), cur = topOf(list)) {
   const set = (key, text) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { if (el.textContent !== text) el.textContent = text; });
   const width = (key, p) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { el.style.width = `${clamp(p) * 100}%`; el.classList.toggle('hot', p >= 0.9); });
   set('now', clock(new Date()));
+  if (S.rec) set('recft', fmt(Date.now() - S.rec.at));
   gameBar();
   if (!S.textDone) set('textstats', textStats());
   if (S.audio) set('vol', String(S.audio.volume));
@@ -1731,6 +1772,23 @@ function togglePin(item) {
   saveDock(); render();
 }
 const actions = {
+  'rec-start': () => {
+    if (S.rec || S.recBusy) return;
+    if (!T) { S.rec = { at: Date.now(), audio: S.recAudio }; S.current = 'rec'; setMode('compact'); return; }
+    S.recBusy = true; render();
+    invoke('rec_start', { audio: S.recAudio }).then(() => setMode('compact'))
+      .catch((e) => { S.recBusy = false; S.recLast = { ok: false, error: String(e) }; render(); });
+  },
+  'rec-stop': () => {
+    if (!S.rec || S.recBusy) return;
+    if (!T) { S.recLast = { ok: true, secs: (Date.now() - S.rec.at) / 1000, size: 12.4e6, path: 'C:\\Users\\Andrii\\Videos\\Saar\\Saar 2026-12-19 18-40-02.mp4', audio: S.rec.audio }; S.rec = null; S.current = null; render(); return; }
+    S.recBusy = true; render();
+    invoke('rec_stop');
+  },
+  'rec-audio': () => { S.recAudio = !S.recAudio; store.set('recAudio', S.recAudio); render(); },
+  'rec-open': () => { if (S.recLast && S.recLast.path) { invoke('launch_app', { path: S.recLast.path }); setMode('compact'); } },
+  'rec-folder': () => { if (S.recLast && S.recLast.path) invoke('shelf_reveal', { path: S.recLast.path }); },
+  'rec-shelf': () => { if (S.recLast && S.recLast.path) { shelfAdd([S.recLast.path], 'rec'); go('shelf'); } },
   'note-tab': (v) => {
     if (S.noteCur === v || (!S.noteCur && S.notes[0] && S.notes[0].id === v)) {
       S.noteRename = v; render();

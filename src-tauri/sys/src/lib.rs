@@ -510,6 +510,25 @@ pub struct Radios {
     pub devices: Vec<String>,
 }
 
+/// Что получилось после записи экрана.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct RecInfo {
+    pub path: String,
+    pub secs: f64,
+    pub frames: u32,
+    pub width: u32,
+    pub height: u32,
+    /// Звук системы попал в запись.
+    pub audio: bool,
+    /// Почему без звука, если просили со звуком.
+    pub note: String,
+}
+
+#[cfg(windows)]
+mod rec;
+#[cfg(windows)]
+pub use rec::{hide_from_capture, rec_start, Recorder};
+
 #[cfg(windows)]
 mod logi;
 #[cfg(windows)]
@@ -570,6 +589,12 @@ mod stub {
     pub fn clipboard_image() -> Option<Shot> { None }
     pub type FileDragHandler = std::sync::Arc<dyn Fn(&'static str, Vec<String>) + Send + Sync>;
     pub fn accept_files(_hwnd: isize, _on: FileDragHandler) -> Vec<String> { Vec::new() }
+    pub struct Recorder;
+    impl Recorder {
+        pub fn stop(self) -> Result<RecInfo, String> { Err("только Windows".into()) }
+    }
+    pub fn rec_start(_path: &str, _fps: u32, _audio: bool) -> Result<Recorder, String> { Err("только Windows".into()) }
+    pub fn hide_from_capture(_hwnd: isize, _hide: bool) -> bool { false }
     pub fn radios() -> Radios { Radios::default() }
     pub fn recycle_bin() -> Option<(u64, u64)> { None }
     pub fn empty_recycle_bin() -> bool { false }
