@@ -1,0 +1,225 @@
+//! Полка файлов: файлы через буфер обмена (как Ctrl+C / Ctrl+V в Проводнике), перетаскивание из островка
+//! в другие окна, миниатюры и «показать в папке». Сами файлы остаются на месте — полка хранит только пути.
+
+use windows::core::{HSTRING, PCWSTR};
+use windows::Win32::Foundation::{HANDLE, HWND, SIZE};
+use windows::Win32::Graphics::Gdi::{
+    DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, IDataObject, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
+};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Ole::{IDropSource, DROPEFFECT_COPY, DROPEFFECT_LINK};
+use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows::Win32::UI::Shell::{
+    DragQueryFileW, ILCreateFromPathW, ILFree, IShellItemImageFactory, SHCreateItemFromParsingName,
+    SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHOpenFolderAndSelectItems, BHID_DataObject, HDROP,
+    SIIGBF_RESIZETOFIT,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, SM_SWAPBUTTON, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+};
+
+const CF_HDROP: u32 = 15;
+
+/// Оболочка Windows (миниатюры, Проводник) любит однопоточную квартиру COM — делаем работу в своём коротком потоке.
+fn on_sta<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    std::thread::spawn(move || unsafe {
+        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let out = work();
+        if init.is_ok() {
+            CoUninitialize();
+        }
+        out
+    })
+    .join()
+    .ok()
+}
+
+/// Буфер обмена бывает занят другой программой на миг — пробуем несколько раз.
+unsafe fn open_clipboard() -> bool {
+    for _ in 0..10 {
+        if OpenClipboard(None).is_ok() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    false
+}
+
+/// Пути файлов, скопированных в Проводнике (Ctrl+C).
+pub fn clipboard_files() -> Vec<String> {
+    let mut out = Vec::new();
+    unsafe {
+        if IsClipboardFormatAvailable(CF_HDROP).is_err() || !open_clipboard() {
+            return out;
+        }
+        if let Ok(handle) = GetClipboardData(CF_HDROP) {
+            let drop = HDROP(handle.0);
+            let count = DragQueryFileW(drop, u32::MAX, None).min(200);
+            for i in 0..count {
+                let len = DragQueryFileW(drop, i, None) as usize;
+                let mut buf = vec![0u16; len + 1];
+                DragQueryFileW(drop, i, Some(buf.as_mut_slice()));
+                out.push(String::from_utf16_lossy(&buf[..len]));
+            }
+        }
+        let _ = CloseClipboard();
+    }
+    out
+}
+
+/// Положить файлы в буфер так же, как это делает Проводник: Ctrl+V вставит их в папку, Telegram или письмо.
+pub fn set_clipboard_files(paths: &[String]) -> bool {
+    if paths.is_empty() {
+        return false;
+    }
+    // DROPFILES: смещение списка (4), точка (8), fNC (4), fWide (4) — 20 байт, затем пути через ноль и ещё один ноль в конце.
+    const HEAD: usize = 20;
+    let mut wide: Vec<u16> = Vec::new();
+    for path in paths {
+        wide.extend(path.encode_utf16());
+        wide.push(0);
+    }
+    wide.push(0);
+    let mut data = vec![0u8; HEAD + wide.len() * 2];
+    data[0..4].copy_from_slice(&(HEAD as u32).to_le_bytes());
+    data[16..20].copy_from_slice(&1u32.to_le_bytes());
+    for (i, c) in wide.iter().enumerate() {
+        data[HEAD + i * 2..HEAD + i * 2 + 2].copy_from_slice(&c.to_le_bytes());
+    }
+    unsafe {
+        if !open_clipboard() {
+            return false;
+        }
+        let mut ok = false;
+        if EmptyClipboard().is_ok() {
+            if let Ok(global) = GlobalAlloc(GMEM_MOVEABLE, data.len()) {
+                let ptr = GlobalLock(global) as *mut u8;
+                if !ptr.is_null() {
+                    std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
+                    let _ = GlobalUnlock(global);
+                    ok = SetClipboardData(CF_HDROP, HANDLE(global.0)).is_ok();
+                }
+            }
+        }
+        let _ = CloseClipboard();
+        ok
+    }
+}
+
+/// Полные идентификаторы оболочки для путей (освобождать через ILFree).
+unsafe fn pidls(paths: &[String]) -> Vec<*mut ITEMIDLIST> {
+    paths
+        .iter()
+        .filter_map(|path| {
+            let wide = HSTRING::from(path.as_str());
+            let pidl = ILCreateFromPathW(PCWSTR(wide.as_ptr()));
+            (!pidl.is_null()).then_some(pidl)
+        })
+        .collect()
+}
+
+/// Перетащить файлы из островка в другое окно (Проводник, Telegram, браузер).
+/// Вызывать в главном потоке окна, пока кнопка мыши ещё нажата: Windows сама ведёт перетаскивание до отпускания.
+/// Разрешено только копирование и ярлык: исходные файлы никуда не переезжают.
+/// Ответ: None — перетаскивание не началось; Some(действие) — 0 отменено, 1 копия, 4 ярлык.
+pub fn drag_files(hwnd: isize, paths: &[String]) -> Option<u32> {
+    unsafe {
+        // Кнопку уже отпустили (быстрый рывок) — не начинаем: иначе Windows сразу «бросит» файл туда, где курсор.
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { 2 } else { 1 };
+        if GetAsyncKeyState(button) as u16 & 0x8000 == 0 {
+            return None;
+        }
+        let list = pidls(paths);
+        if list.is_empty() {
+            return None;
+        }
+        let consts: Vec<*const ITEMIDLIST> = list.iter().map(|p| *p as *const ITEMIDLIST).collect();
+        let window = HWND(hwnd as _);
+        // Пока тянем, островок не должен ловить файл сам и закрывать собой окна позади:
+        // делаем его «сквозным», после — возвращаем как было.
+        let style = if hwnd != 0 { GetWindowLongW(window, GWL_EXSTYLE) } else { 0 };
+        if hwnd != 0 {
+            SetWindowLongW(window, GWL_EXSTYLE, style | (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as i32);
+        }
+        let result = SHCreateShellItemArrayFromIDLists(&consts)
+            .and_then(|array| array.BindToHandler::<_, IDataObject>(None, &BHID_DataObject))
+            .and_then(|data| SHDoDragDrop(window, &data, None::<&IDropSource>, DROPEFFECT_COPY | DROPEFFECT_LINK));
+        if hwnd != 0 {
+            SetWindowLongW(window, GWL_EXSTYLE, style);
+        }
+        for pidl in list {
+            ILFree(Some(pidl as *const ITEMIDLIST));
+        }
+        result.ok().map(|effect| effect.0)
+    }
+}
+
+/// Открыть папку с файлом и выделить его в Проводнике.
+pub fn show_in_folder(path: &str) -> bool {
+    let path = path.to_string();
+    on_sta(move || unsafe {
+        let list = pidls(&[path]);
+        let Some(pidl) = list.first() else { return false };
+        let ok = SHOpenFolderAndSelectItems(*pidl as *const ITEMIDLIST, None, 0).is_ok();
+        ILFree(Some(*pidl as *const ITEMIDLIST));
+        ok
+    })
+    .unwrap_or(false)
+}
+
+/// Миниатюра файла в PNG: у картинок и видео — превью, у остальных — значок типа файла.
+pub fn file_thumb(path: &str, size: i32) -> Option<Vec<u8>> {
+    let path = path.to_string();
+    on_sta(move || thumb_now(&path, size)).flatten()
+}
+
+fn thumb_now(path: &str, size: i32) -> Option<Vec<u8>> {
+    unsafe {
+        let wide = HSTRING::from(path);
+        let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
+        let bitmap = factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT).ok()?;
+        let mut info = BITMAP::default();
+        GetObjectW(bitmap, std::mem::size_of::<BITMAP>() as i32, Some(&mut info as *mut BITMAP as *mut _));
+        let (w, h) = (info.bmWidth, info.bmHeight.abs());
+        if w <= 0 || h <= 0 || w > 1024 || h > 1024 {
+            let _ = DeleteObject(bitmap);
+            return None;
+        }
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // сверху вниз
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let hdc = GetDC(None);
+        let lines = GetDIBits(hdc, bitmap, 0, h as u32, Some(rgba.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
+        ReleaseDC(None, hdc);
+        let _ = DeleteObject(bitmap);
+        if lines == 0 {
+            return None;
+        }
+        // BGRA → RGBA; у фото прозрачности нет вовсе — тогда картинка непрозрачная.
+        // Края значков оставляем как есть: на тёмном островке тёмная кайма незаметна, а светлая была бы видна.
+        let no_alpha = rgba.chunks_exact(4).all(|p| p[3] == 0);
+        for p in rgba.chunks_exact_mut(4) {
+            p.swap(0, 2);
+            if no_alpha {
+                p[3] = 255;
+            }
+        }
+        let shot = crate::Shot { w: w as u32, h: h as u32, rgba };
+        shot.png()
+    }
+}

@@ -517,6 +517,85 @@ fn set_audio_output(id: String) -> bool {
     ok
 }
 
+/* ---------- полка файлов ---------- */
+
+#[derive(serde::Serialize)]
+struct ShelfFile {
+    path: String,
+    name: String,
+    size: u64,
+    dir: bool,
+    exists: bool,
+}
+
+/// Имя, размер и есть ли ещё файл: полка помнит только пути, а файл могли переместить или удалить.
+#[tauri::command(async)]
+fn shelf_info(paths: Vec<String>) -> Vec<ShelfFile> {
+    paths
+        .into_iter()
+        .take(200)
+        .map(|path| {
+            let meta = std::fs::metadata(&path).ok();
+            let name = std::path::Path::new(&path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.clone());
+            ShelfFile {
+                size: meta.as_ref().filter(|m| m.is_file()).map(|m| m.len()).unwrap_or(0),
+                dir: meta.as_ref().is_some_and(|m| m.is_dir()),
+                exists: meta.is_some(),
+                name,
+                path,
+            }
+        })
+        .collect()
+}
+
+/// Файлы, скопированные в Проводнике (Ctrl+C).
+#[tauri::command(async)]
+fn shelf_paste() -> Vec<String> {
+    let files = saar_sys::clipboard_files();
+    selftest(format!("shelf paste {}", files.len()));
+    files
+}
+
+/// Положить файлы в буфер: Ctrl+V вставит их в папку, чат или письмо.
+#[tauri::command(async)]
+fn shelf_copy(paths: Vec<String>) -> bool {
+    let ok = saar_sys::set_clipboard_files(&paths);
+    selftest(format!("shelf copy {} ok={ok}", paths.len()));
+    ok
+}
+
+#[tauri::command(async)]
+fn shelf_reveal(path: String) -> bool {
+    let ok = saar_sys::show_in_folder(&path);
+    selftest(format!("shelf reveal ok={ok}"));
+    ok
+}
+
+/// Миниатюра: у фото и видео — превью, у остальных — значок типа файла.
+#[tauri::command(async)]
+fn shelf_thumb(path: String) -> Option<String> {
+    saar_sys::file_thumb(&path, 128).map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+}
+
+/// Перетаскивание файлов с полки наружу. Windows ведёт его своим циклом до отпускания кнопки,
+/// поэтому запускаем в главном потоке — но уже после ответа на вызов: внутри обработчика WebView2 вложенный цикл нельзя.
+#[tauri::command]
+fn shelf_drag(app: AppHandle, paths: Vec<String>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        #[cfg(windows)]
+        let hwnd = handle.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+        #[cfg(not(windows))]
+        let hwnd = 0isize;
+        let effect = saar_sys::drag_files(hwnd, &paths);
+        selftest(format!("shelf drag {} effect={effect:?}", paths.len()));
+        let _ = handle.emit("shelf-dragged", serde_json::json!({ "count": paths.len(), "effect": effect.unwrap_or(0), "started": effect.is_some() }));
+    });
+}
+
 /// Перечитать заряд устройств сейчас, не дожидаясь минуты.
 #[tauri::command]
 fn peripherals_refresh(state: State<Shared>) {
@@ -902,7 +981,7 @@ pub fn run() {
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
-            audio_outputs, set_audio_output, peripherals_refresh
+            audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

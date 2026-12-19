@@ -178,6 +178,85 @@ Tap "#ask" 2
 Tap "ask-google" 12; Shot "41-google"
 ShellBtn 0 3
 Tap "open" 3
+# --- Часть 8: полка — файлы из буфера, копирование, «показать в папке», перетаскивание наружу и внутрь ---
+"--- shelf ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+$src = "$env:TEMP\saar-src"; New-Item -ItemType Directory -Force $src | Out-Null
+Copy-Item shots\17-home.png "$src\photo.png"
+"Saar shelf test" | Out-File -Encoding utf8 "$src\notes.txt"
+"inbound" | Out-File -Encoding utf8 "$src\inbound.txt"
+$ps5 = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+& $ps5 -NoProfile -STA -Command "Set-Clipboard -Path '$src\photo.png','$src\notes.txt'"
+Tap "page:shelf" 3
+Tap "shelf-paste" 6; Shot "43-shelf"
+& $ps5 -NoProfile -STA -Command "Set-Clipboard -Value 'saar reset'"
+Tap "shelf-copy:all" 3
+$cb = & $ps5 -NoProfile -STA -Command "(Get-Clipboard -Format FileDropList | ForEach-Object { `$_.FullName }) -join ' | '"
+"clipboard files: $cb" | Out-File -Append shots\info.txt
+Tap "shelf-reveal:1" 6
+$shell = New-Object -ComObject Shell.Application
+"explorer: $(($shell.Windows() | ForEach-Object { $_.LocationURL }) -join ' | ')" | Out-File -Append shots\info.txt
+$shell.Windows() | ForEach-Object { $_.Quit() }
+Start-Sleep 2
+
+# Окно-мишень: принимает файлы (проверка «наружу») и само отдаёт файл (проверка «внутрь»).
+$form = @'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$log = "$env:TEMP\saar-drop.txt"
+$f = New-Object System.Windows.Forms.Form
+$f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.TopMost = $true; $f.ShowInTaskbar = $false
+$f.Location = New-Object System.Drawing.Point(0, 300); $f.Size = New-Object System.Drawing.Size(120, 330)
+$f.BackColor = [System.Drawing.Color]::FromArgb(40, 90, 160); $f.AllowDrop = $true
+$p = New-Object System.Windows.Forms.Panel
+$p.Location = New-Object System.Drawing.Point(0, 0); $p.Size = New-Object System.Drawing.Size(120, 110)
+$p.BackColor = [System.Drawing.Color]::FromArgb(220, 130, 40)
+$f.Controls.Add($p)
+$f.Add_DragEnter({ param($s, $e) if ($e.Data.GetDataPresent([System.Windows.Forms.DataFormats]::FileDrop)) { $e.Effect = [System.Windows.Forms.DragDropEffects]::Copy } })
+$f.Add_DragDrop({ param($s, $e) "dropped: " + ($e.Data.GetData([System.Windows.Forms.DataFormats]::FileDrop) -join ' | ') | Out-File -Append -Encoding utf8 $log })
+$p.Add_MouseDown({
+  $c = New-Object System.Collections.Specialized.StringCollection
+  [void]$c.Add("$env:TEMP\saar-src\inbound.txt")
+  $d = New-Object System.Windows.Forms.DataObject; $d.SetFileDropList($c)
+  $r = $p.DoDragDrop($d, [System.Windows.Forms.DragDropEffects]::Copy)
+  "source result: $r" | Out-File -Append -Encoding utf8 $log
+})
+$f.Add_Shown({ "form ready" | Out-File -Append -Encoding utf8 $log })
+[System.Windows.Forms.Application]::Run($f)
+'@
+$form | Out-File -Encoding utf8 "$src\dropform.ps1"
+Remove-Item "$env:TEMP\saar-drop.txt" -ErrorAction SilentlyContinue
+$fp = Start-Process $ps5 -PassThru -ArgumentList "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", "$src\dropform.ps1"
+Start-Sleep 6
+
+# Настоящее движение мыши (не прыжки курсора) — перетаскивание Windows следит именно за ним.
+function MoveAbs($x, $y) { [M]::mouse_event(0x8001, [uint32][Math]::Round($x * 65535 / ($b.Width - 1)), [uint32][Math]::Round($y * 65535 / ($b.Height - 1)), 0, [UIntPtr]::Zero) }
+function DragPath($pts, $hold = 400) {
+  [M]::SetCursorPos($pts[0][0], $pts[0][1]) | Out-Null; Start-Sleep -Milliseconds 600
+  MoveAbs $pts[0][0] $pts[0][1]; Start-Sleep -Milliseconds 200
+  [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
+  for ($k = 1; $k -lt $pts.Count; $k++) {
+    $ax = $pts[$k - 1][0]; $ay = $pts[$k - 1][1]; $bx = $pts[$k][0]; $by = $pts[$k][1]
+    for ($i = 1; $i -le 20; $i++) { MoveAbs ($ax + ($bx - $ax) * $i / 20) ($ay + ($by - $ay) * $i / 20); Start-Sleep -Milliseconds 50 }
+    if ($pts[$k].Count -gt 2) { for ($j = 0; $j -lt $pts[$k][2] / 100; $j++) { MoveAbs ($bx + ($j % 2)) $by; Start-Sleep -Milliseconds 100 } }
+  }
+  Start-Sleep -Milliseconds $hold
+  [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
+function Pos($key) {
+  $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
+  if (-not $line) { return $null }
+  $pt = ($line.Substring(8) | ConvertFrom-Json).$key
+  if (-not $pt) { return $null }
+  return @(([int](($b.Width - 760) / 2) + $pt[0]), $pt[1])
+}
+Tap "page:shelf" 3
+$t = Pos "shelf-item:0"
+if ($t) { DragPath @(@($t[0], $t[1]), @(60, 520, 700)); Start-Sleep 3; Shot "44-shelf-drag-out" }
+else { "shelf-item:0 not in map" | Out-File -Append shots\info.txt }
+Tap "collapse" 3
+DragPath @(@(60, 350), @($cx, 24, 1800), @($cx, 330, 1200)) 600
+Start-Sleep 4; Shot "45-shelf-drop-in"
+"drop log: $((Get-Content "$env:TEMP\saar-drop.txt" -ErrorAction SilentlyContinue) -join ' / ')" | Out-File -Append shots\info.txt
+Stop-Process -Id $fp.Id -Force -ErrorAction SilentlyContinue
 "pictures: $((Get-ChildItem "$env:USERPROFILE\Pictures\Saar" -ErrorAction SilentlyContinue | Measure-Object).Count) files" | Out-File -Append shots\info.txt
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt

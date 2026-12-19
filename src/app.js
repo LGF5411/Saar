@@ -13,7 +13,7 @@ const goo = $('#goo'), twins = [[island, $('#g-island')], [bubble, $('#g-bubble'
 const WIN_W = 760;      // ширина окна из tauri.conf.json — менять вместе
 const TOP = 8;          // отступ капсулы от края экрана (--top в style.css)
 const CARD_W = 680;
-const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['ai', 'spark', 'ИИ'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['settings', 'gear', 'Настройки']];
+const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['shelf', 'tray', 'Полка'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['ai', 'spark', 'ИИ'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['settings', 'gear', 'Настройки']];
 const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
@@ -35,6 +35,8 @@ let persist = true;
 
 const S = {
   outs: null, periph: null, periphLast: {}, periphPrev: {},
+  shelf: store.get('shelf', []).filter((f) => f && f.path),   // полка: только пути, сами файлы лежат на своих местах
+  thumbs: {}, shelfSel: [], dropping: 0, dropOpened: false, dragOut: 0, shelfMsg: null,
   mode: 'compact',   // hidden · compact · open
   kind: 'idle',      // что показано в капсуле: idle · timer · alarm · media · system · mini · notice
   page: null,        // страница карточки: null (текущая задача или «дом») · home · new · weather · pc · add · city
@@ -213,6 +215,193 @@ function watchPeriph(list) {
     S.periphPrev[d.name] = d;
   });
 }
+
+/* ---------- полка файлов ---------- */
+// Полка хранит только пути: сами файлы остаются там, где лежали. С полки файл тянут в папку, Telegram или письмо —
+// Windows его копирует. Положить на полку: перетащить на островок или «Из буфера» после Ctrl+C в Проводнике.
+const SHELF_MAX = 60;
+const KINDS = [
+  ['image', 'Картинка', /^(jpe?g|png|gif|webp|bmp|heic|heif|avif|tiff?|svg|ico|psd|raw|cr2|nef|dng)$/],
+  ['film', 'Видео', /^(mp4|mov|mkv|avi|webm|m4v|wmv|flv)$/],
+  ['note', 'Аудио', /^(mp3|wav|flac|ogg|m4a|aac|opus|wma)$/],
+  ['archive', 'Архив', /^(zip|rar|7z|tar|gz|bz2|xz|cab|iso)$/],
+  ['doc', 'Документ', /^(pdf|docx?|txt|rtf|md|odt|xlsx?|csv|pptx?|key|pages|numbers|epub|fig)$/],
+  ['gear', 'Программа', /^(exe|msi|bat|cmd|ps1|lnk)$/],
+];
+const baseName = (p) => String(p).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || String(p);
+const extOf = (f) => (f.dir ? '' : ((/\.([^.\\/]+)$/.exec(f.name || f.path) || [])[1] || '').toLowerCase());
+function kindOfFile(f) {
+  if (f.dir) return ['folder', 'Папка'];
+  const ext = extOf(f), k = KINDS.find(([, , re]) => re.test(ext));
+  return k ? [k[0], k[1]] : ['file', ext ? ext.toUpperCase() : 'Файл'];
+}
+function bytes(n) {
+  if (!n) return '0 Б';
+  const u = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'], i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))), v = n / 1024 ** i;
+  return `${String(i === 0 || v >= 100 ? Math.round(v) : v.toFixed(1)).replace('.', ',')} ${u[i]}`;
+}
+const plural = (n, [one, few, many]) => { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; };
+const files = (n) => `${n} ${plural(n, ['файл', 'файла', 'файлов'])}`;
+const liveShelf = () => S.shelf.filter((f) => !f.missing);
+const shelfSize = () => liveShelf().reduce((sum, f) => sum + (f.size || 0), 0);
+function saveShelf() { store.set('shelf', S.shelf.map(({ path, added }) => ({ path, added }))); }
+// Короткий ответ полки: в раскрытой карточке — строкой под заголовком, в свёрнутой — всплывашкой.
+function shelfSay(text, ic = 'check') {
+  const until = Date.now() + 3200;
+  S.shelfMsg = { text, icon: ic, until };
+  toast(ic, 'Полка', text, null);
+  render();
+  setTimeout(() => { if (S.shelfMsg && S.shelfMsg.until === until) { S.shelfMsg = null; render(); } }, 3300);
+}
+async function shelfAdd(paths, from) {
+  const all = (paths || []).map(String).filter(Boolean);
+  const fresh = [...new Set(all)].filter((p) => !S.shelf.some((f) => f.path.toLowerCase() === p.toLowerCase()));
+  invoke('note', { text: `shelf add ${fresh.length}/${all.length} from=${from}` });
+  if (!fresh.length) { shelfSay(all.length ? 'эти файлы уже на полке' : 'в буфере нет файлов — скопируй их в Проводнике (Ctrl+C)', 'info'); return; }
+  S.shelf = [...fresh.map((path) => ({ path, added: Date.now(), name: baseName(path) })), ...S.shelf].slice(0, SHELF_MAX);
+  saveShelf();
+  shelfSay(`положил ${files(fresh.length)}`, 'tray');
+  await shelfRefresh(fresh);
+}
+async function shelfRefresh(only) {
+  const list = only || S.shelf.map((f) => f.path);
+  if (list.length && T && !isDemo) {
+    const info = await invoke('shelf_info', { paths: list }).catch(() => []);
+    (info || []).forEach((i) => { const f = S.shelf.find((x) => x.path === i.path); if (f) Object.assign(f, { name: i.name, size: i.size, dir: i.dir, missing: !i.exists }); });
+  }
+  render();
+  list.forEach(shelfThumb);
+}
+// Миниатюры по три за раз; готовая сразу встаёт на место, без перерисовки всей карточки.
+const thumbQueue = [];
+let thumbBusy = 0;
+function shelfThumb(path) {
+  if (!T || isDemo || path in S.thumbs) return;
+  S.thumbs[path] = '';
+  thumbQueue.push(path);
+  pumpThumbs();
+}
+function pumpThumbs() {
+  while (thumbBusy < 3 && thumbQueue.length) {
+    const path = thumbQueue.shift();
+    thumbBusy++;
+    invoke('shelf_thumb', { path }).then((url) => {
+      if (!url) return;
+      S.thumbs[path] = url;
+      document.querySelectorAll('[data-thumb]').forEach((el) => { if (el.dataset.thumb === path) el.innerHTML = `<img src="${url}" alt="">`; });
+    }).catch(() => {}).finally(() => { thumbBusy--; pumpThumbs(); });
+  }
+}
+// Что тянуть или копировать: выбранные, если среди них этот файл; иначе один файл; «all» — выбранные или все.
+function shelfPaths(v) {
+  const live = liveShelf(), picked = live.filter((f) => S.shelfSel.includes(f.path));
+  if (v === 'every') return live.map((f) => f.path);
+  if (v === 'all') return (picked.length ? picked : live).map((f) => f.path);
+  const f = S.shelf[+v];
+  if (!f || f.missing) return [];
+  return S.shelfSel.includes(f.path) ? picked.map((x) => x.path) : [f.path];
+}
+const thumbHTML = (f, size) => (S.thumbs[f.path] ? `<img src="${S.thumbs[f.path]}" alt="">` : icon(kindOfFile(f)[0], size));
+function shelfTile(f, i) {
+  const [ic, kind] = kindOfFile(f), on = S.shelfSel.includes(f.path);
+  const lifted = S.dragOut && (on || String(S.dragOutV) === String(i) || S.dragOutV === 'all' || S.dragOutV === 'every');
+  const acts = f.missing ? '' : `<button data-a="shelf-open" data-v="${i}" title="Открыть" aria-label="Открыть">${icon('open', 16)}</button><button data-a="shelf-reveal" data-v="${i}" title="Показать в папке" aria-label="Показать в папке">${icon('folder', 16)}</button>`;
+  const fresh = f.added && Date.now() - f.added < 1500;
+  return `<div class="sf ${on ? 'on' : ''} ${f.missing ? 'gone' : ''} ${lifted ? 'lifted' : ''} ${fresh ? 'fresh' : ''}" style="--i:${i}" data-a="shelf-item" data-v="${i}" ${f.missing ? '' : `data-drag="${i}"`} title="${esc(f.path)}">
+      <div class="sf-thumb ${ic === 'image' || ic === 'film' ? 'photo' : ''}" data-thumb="${esc(f.path)}">${thumbHTML(f, 30)}</div>
+      <span class="sf-check">${icon('check', 13)}</span>
+      <div class="sf-acts">${acts}<button data-a="shelf-remove" data-v="${i}" title="Убрать с полки — сам файл останется на месте" aria-label="Убрать с полки">${icon('x', 16)}</button></div>
+      <div class="sf-name">${esc(f.name || baseName(f.path))}</div>
+      <div class="sf-meta">${f.missing ? `${icon('info', 12)}файла больше нет` : `${icon(ic, 12)}${esc(kind)}${f.dir ? '' : ' · ' + bytes(f.size || 0)}`}</div>
+    </div>`;
+}
+function pageShelf() {
+  const n = S.shelf.length, sel = S.shelfSel.length, drop = S.dropping;
+  const msg = S.shelfMsg && Date.now() < S.shelfMsg.until ? S.shelfMsg : null;
+  if (!n) return `<div class="shelf-drop ${drop ? 'on' : ''}">
+      <div class="sd-icon">${icon(drop ? 'plus' : 'tray', 30)}</div>
+      <div class="title">${drop ? `Отпусти — положу ${files(drop)}` : 'Перетащи файлы сюда'}</div>
+      <div class="sub wrap">${drop ? 'Сами файлы останутся на своих местах' : 'или прямо на островок — он сам откроет полку. Потом тяни их отсюда в любую папку, чат или письмо'}</div>
+    </div>
+    <div class="buttons"><span class="hint grow">${icon(msg ? msg.icon : 'info', 13)}${msg ? esc(msg.text) : 'Скопировал файлы в Проводнике (Ctrl+C)? Забери их на полку'}</span><button class="cap small" data-a="shelf-paste">${icon('clip', 14)}Из буфера</button></div>`;
+  const head = `<div class="shelf-head">
+      <div class="grow"><div class="title">${sel ? `Выбрано ${sel} из ${n}` : files(n)}</div>
+        <div class="sub">${msg ? `${icon(msg.icon, 13)}${esc(msg.text)}` : sel ? `${icon('grip', 13)}${bytes(liveShelf().filter((f) => S.shelfSel.includes(f.path)).reduce((sum, f) => sum + (f.size || 0), 0))} · выбранные тянутся вместе` : `${icon('tray', 13)}${bytes(shelfSize())} · тяни в папку или чат`}</div></div>
+      <button class="cap small grab" data-a="shelf-grab" data-drag="all" title="Потяни эту кнопку — перенесёшь ${sel ? 'выбранные файлы' : 'все файлы'} разом">${icon('grip', 15)}${sel ? `Тяни ${sel}` : 'Тяни все'}</button>
+      <button class="cap small" data-a="shelf-copy" data-v="all" title="Потом Ctrl+V в папке, чате или письме">${icon('copy', 14)}Копировать</button>
+      ${sel ? `<button class="cap small" data-a="shelf-unsel">${icon('x', 14)}Снять выбор</button>` : `<button class="cap small" data-a="shelf-paste" title="Файлы, скопированные в Проводнике (Ctrl+C)">${icon('clip', 14)}Из буфера</button>`}
+    </div>`;
+  const ask = S.confirm === 'shelf-clear';
+  return `${head}
+    <div class="shelf-grid scroll ${drop ? 'dropping' : ''}">${drop ? `<div class="sf sf-new"><div class="sf-thumb">${icon('plus', 28)}</div><div class="sf-name">Отпусти — ещё ${files(drop)}</div></div>` : ''}${S.shelf.map(shelfTile).join('')}</div>
+    <div class="buttons"><span class="hint grow">${icon('info', 13)}Клик — выбрать несколько · двойной клик — открыть · файлы остаются на своих местах</span>
+      <button class="cap small ${ask ? 'ask' : ''}" data-a="shelf-clear">${icon('trash', 14)}${ask ? 'Точно очистить полку?' : 'Очистить'}</button></div>`;
+}
+// Строка на «Главной»: нажал — полка, потянул — все файлы разом.
+function shelfRow() {
+  if (!S.shelf.length) return '';
+  const strip = S.shelf.slice(0, 5).map((f) => `<span class="sr-th" data-thumb="${esc(f.path)}">${thumbHTML(f, 14)}</span>`).join('');
+  return `<button class="devrow shelfrow" data-a="page" data-v="shelf" data-drag="every" title="Нажми — открыть полку · потяни — перенести все файлы">${icon('tray', 16)}<span class="grow">На полке ${files(S.shelf.length)}${liveShelf().length ? ' · ' + bytes(shelfSize()) : ''}</span><span class="sr-strip">${strip}</span></button>`;
+}
+// Тянем с полки наружу: после сдвига на 7 px отдаём перетаскивание Windows — дальше всё как в Проводнике.
+let shelfPress = null, shelfDragEnd = 0;
+document.addEventListener('pointerdown', (e) => {
+  const el = e.button === 0 && e.target.closest('[data-drag]');
+  shelfPress = el && !e.target.closest('.sf-acts') ? { x: e.screenX, y: e.screenY, v: el.dataset.drag } : null;
+});
+document.addEventListener('pointermove', (e) => {
+  if (!shelfPress) return;
+  if (!(e.buttons & 1)) { shelfPress = null; return; }
+  if (Math.hypot(e.screenX - shelfPress.x, e.screenY - shelfPress.y) < 7) return;
+  const v = shelfPress.v, paths = shelfPaths(v);
+  shelfPress = null;
+  if (!paths.length) return;
+  S.dragOut = paths.length; S.dragOutV = v; render();
+  invoke('note', { text: `shelf drag-out ${paths.length}` });
+  if (T) invoke('shelf_drag', { paths });
+  else setTimeout(() => { S.dragOut = 0; render(); }, 900);
+});
+document.addEventListener('pointerup', () => { shelfPress = null; });
+document.addEventListener('dblclick', (e) => {
+  const el = e.target.closest('[data-a="shelf-item"]');
+  const f = el && !e.target.closest('.sf-acts') && S.shelf[+el.dataset.v];
+  if (f && !f.missing) { invoke('launch_app', { path: f.path }); setMode('compact'); }
+});
+listen('shelf-dragged', (e) => {
+  const r = e.payload || {};
+  S.dragOut = 0; shelfDragEnd = Date.now();
+  invoke('note', { text: `shelf dragged started=${r.started} effect=${r.effect}` });
+  if (r.effect & 1) shelfSay(`${files(r.count)} скопировано`, 'check');
+  else if (r.effect & 4) shelfSay('ярлык создан', 'check');
+  else render();
+});
+// Файлы, которые тянут из Проводника: над островком он раскрывается на полке, отпустил — файлы на полке.
+listen('tauri://drag-enter', (e) => {
+  const n = ((e.payload && e.payload.paths) || []).length;
+  invoke('note', { text: `shelf drag-enter ${n}` });
+  if (S.dragOut || S.mode === 'hidden' || S.game) return;
+  S.dropping = n || 1;
+  S.dropOpened = S.dropOpened || S.mode !== 'open';
+  if (S.mode !== 'open') setMode('open');
+  if (S.page !== 'shelf') go('shelf'); else render();
+});
+listen('tauri://drag-leave', () => {
+  if (!S.dropping) return;
+  S.dropping = 0; render();
+  // Пронёс файлы мимо — возвращаем капсулу, если карточку раскрыло само перетаскивание.
+  setTimeout(() => {
+    if (!S.dropping && S.dropOpened && S.mode === 'open' && S.page === 'shelf' && !island.matches(':hover')) { S.dropOpened = false; setMode('compact'); }
+  }, 1400);
+});
+listen('tauri://drag-drop', (e) => {
+  const paths = (e.payload && e.payload.paths) || [];
+  invoke('note', { text: `shelf drop ${paths.length}` });
+  S.dropping = 0; S.dropOpened = false;
+  if (S.dragOut || !paths.length) return render();
+  if (S.mode !== 'open') setMode('open');
+  if (S.page !== 'shelf') go('shelf');
+  shelfAdd(paths, 'drop');
+});
 
 /* ---------- быстрый расчёт в строке поиска ---------- */
 // «2400*0.15», «15% от 2400», «1200 + 20%», «100 usd в eur» — ответ появляется под строкой, Enter копирует его.
@@ -796,6 +985,7 @@ function signature(list, cur) {
     list.map((a) => a.id + a.kind), cur && cur.id, S.page, S.newMin, S.mode,
     S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state, S.snip && [S.snip.kind, S.snip.ok, S.snip.text, S.snip.path],
     S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.ai, S.aiOut, S.reminders.map((r) => r.id), S.remError,
+    S.shelf.map((f) => [f.path, f.size, f.missing, f.dir]), S.shelfSel, S.dropping, S.dragOut, S.shelfMsg && S.shelfMsg.text,
     S.outs && S.outs.map((o) => o.id + o.default), S.periph && JSON.stringify(S.periph.devices.map((d) => [d.name, periphPct(d), d.charging, d.full, !!d.stale])), S.periph && S.periph.note,
     S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
@@ -1020,6 +1210,7 @@ function pageHome() {
       <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
       <button class="tile" data-a="page" data-v="clip" aria-label="Буфер обмена">${clip}</button>
     </div>
+    ${shelfRow()}
     ${devRow()}
     ${S.mic.app ? `<div class="microw">${icon(S.mic.muted ? 'micoff' : 'mic', 16)}<span class="grow">Микрофон: <b>${esc(S.mic.app)}</b>${S.mic.muted ? ' · выключен' : ''}</span><button class="cap small" data-a="mic-toggle">${icon(S.mic.muted ? 'mic' : 'micoff', 14)}${S.mic.muted ? 'Включить' : 'Выключить'}</button></div>` : ''}
     ${dockHTML()}`;
@@ -1196,7 +1387,7 @@ function pageAdd() {
 function cardHTML(list, cur, page) {
   const body = page === 'act' ? pageAct(cur) : page === 'new' ? pageNew() : page === 'weather' ? pageWeather()
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
-    : page === 'clip' ? pageClip() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
+    : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl() : pageHome();
   // Вкладки сверху: большие, с подписями — всё главное в одно нажатие.
   const at = page === 'city' ? 'weather' : page === 'add' ? 'home' : page;
@@ -1303,6 +1494,8 @@ function go(page) {
   if (page === 'add' && !T) { render(); return; }
   if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); }
   if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); }
+  if (page === 'shelf') { S.shelfMsg = S.dropping ? null : S.shelfMsg; setTimeout(() => shelfRefresh(), 0); }
+  if (page !== 'shelf') S.shelfSel = [];
   S.remError = false;
   if (page === 'settings') invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); });
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
@@ -1371,6 +1564,37 @@ function togglePin(item) {
   saveDock(); render();
 }
 const actions = {
+  'shelf-paste': () => {
+    if (!T || isDemo) { shelfSay('в просмотре буфер пустой', 'info'); return; }
+    invoke('shelf_paste').then((paths) => shelfAdd(paths, 'paste'));
+  },
+  'shelf-copy': (v) => {
+    const paths = shelfPaths(v);
+    if (!paths.length) return;
+    if (!T) { shelfSay(`${files(paths.length)} в буфере — вставь Ctrl+V`, 'copy'); return; }
+    invoke('shelf_copy', { paths }).then((ok) => shelfSay(ok ? `${files(paths.length)} в буфере — вставь Ctrl+V` : 'буфер занят — попробуй ещё раз', ok ? 'copy' : 'info'));
+  },
+  'shelf-reveal': (v) => { const f = S.shelf[+v]; if (f) invoke('shelf_reveal', { path: f.path }).then((ok) => { if (ok === false) shelfSay('не нашёл файл', 'info'); }); },
+  'shelf-open': (v) => { const f = S.shelf[+v]; if (f) { invoke('launch_app', { path: f.path }); setMode('compact'); } },
+  'shelf-remove': (v) => {
+    const f = S.shelf[+v];
+    if (!f) return;
+    S.shelf.splice(+v, 1); S.shelfSel = S.shelfSel.filter((p) => p !== f.path);
+    saveShelf(); render();
+  },
+  'shelf-item': (v) => {
+    const f = S.shelf[+v];
+    if (!f || f.missing) return;
+    S.shelfSel = S.shelfSel.includes(f.path) ? S.shelfSel.filter((p) => p !== f.path) : [...S.shelfSel, f.path];
+    render();
+  },
+  'shelf-unsel': () => { S.shelfSel = []; render(); },
+  'shelf-grab': () => shelfSay(`потяни эту кнопку в папку или чат — перенесутся ${S.shelfSel.length ? 'выбранные' : 'все файлы'}`, 'grip'),
+  'shelf-clear': () => {
+    if (S.confirm !== 'shelf-clear') { S.confirm = 'shelf-clear'; render(); setTimeout(() => { if (S.confirm === 'shelf-clear') { S.confirm = null; render(); } }, 4000); return; }
+    S.confirm = null; S.shelf = []; S.shelfSel = []; saveShelf();
+    shelfSay('полка пуста — сами файлы на своих местах', 'check');
+  },
   open: () => setMode('open'),
   hide: () => setMode('hidden'),
   collapse: () => setMode('compact'),
@@ -1502,6 +1726,7 @@ const actions = {
 document.addEventListener('click', (e) => {
   if (S.mode === 'hidden') { if (e.target.closest('#island')) setMode('compact'); return; }
   const el = e.target.closest('[data-a]');
+  if (Date.now() - shelfDragEnd < 600) return;      // кнопку отпустили в конце перетаскивания — это не нажатие
   // После нажатия карточка может стать ниже и «уйти» из-под курсора — не сворачиваем сразу.
   graceUntil = Date.now() + 4000;
   if (el && actions[el.dataset.a]) actions[el.dataset.a](el.dataset.v);
@@ -1606,6 +1831,15 @@ function demo() {
     S.dock = [{ type: 'web', ...WEB_PRESETS[0] }, { type: 'web', ...WEB_PRESETS[1] }, { type: 'app', path: 'figma.exe', name: 'Figma' }];
     S.clips = ['https://github.com/LGF5411/saar', 'Привет! Это вторая строка из истории буфера обмена — длинный текст обрезается, чтобы список оставался аккуратным.', '#ffb340'];
     S.mic = { app: 'Lobby', muted: false };
+    S.shelf = [
+      { path: 'C:\\Users\\Andrii\\Pictures\\saar-island-v3.png', name: 'saar-island-v3.png', size: 1843200 },
+      { path: 'C:\\Users\\Andrii\\Videos\\Lobby-Battle-v5.mp4', name: 'Lobby-Battle-v5.mp4', size: 48234496 },
+      { path: 'C:\\Users\\Andrii\\Documents\\CV Andrii 2026.pdf', name: 'CV Andrii 2026.pdf', size: 312000 },
+      { path: 'C:\\Users\\Andrii\\Downloads\\Kontora.zip', name: 'Kontora.zip', size: 5400000 },
+      { path: 'C:\\Users\\Andrii\\Desktop\\Saar', name: 'Saar', size: 0, dir: true },
+      { path: 'C:\\Users\\Andrii\\Music\\demo-beat.wav', name: 'demo-beat.wav', size: 9100000 },
+      { path: 'C:\\Users\\Andrii\\Downloads\\old-draft.fig', name: 'old-draft.fig', size: 0, missing: true },
+    ];
     S.running = [{ name: 'Figma', path: 'figma.exe' }, { name: 'Chrome', path: 'chrome.exe' }, { name: 'Code', path: 'code.exe' }];
     setInterval(() => {
       const wave = (base, k) => Math.round(base + 18 * Math.sin(Date.now() / k) + 6 * Math.random());
@@ -1638,6 +1872,7 @@ setInterval(loadWeather, 15 * 60e3);
   invoke('ready');
   invoke('mini_state');
   invoke('peripherals_refresh');
+  if (S.shelf.length) shelfRefresh();
   invoke('game_mode', { on: S.gameOn });
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
   loadRates();

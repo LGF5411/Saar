@@ -308,6 +308,10 @@ pub struct PeripheralScan {
 #[cfg(windows)]
 mod logi;
 #[cfg(windows)]
+mod shelf;
+#[cfg(windows)]
+pub use shelf::{clipboard_files, drag_files, file_thumb, set_clipboard_files, show_in_folder};
+#[cfg(windows)]
 pub use logi::peripherals;
 #[cfg(windows)]
 mod win;
@@ -349,6 +353,11 @@ mod stub {
     pub fn pixel_at(_x: i32, _y: i32) -> Option<[u8; 3]> { None }
     pub fn set_clipboard_image(_shot: &Shot) -> bool { false }
     pub fn ocr(_shot: &Shot) -> Option<String> { None }
+    pub fn clipboard_files() -> Vec<String> { Vec::new() }
+    pub fn set_clipboard_files(_paths: &[String]) -> bool { false }
+    pub fn drag_files(_hwnd: isize, _paths: &[String]) -> Option<u32> { None }
+    pub fn show_in_folder(_path: &str) -> bool { false }
+    pub fn file_thumb(_path: &str, _size: i32) -> Option<Vec<u8>> { None }
     pub struct Meter;
     impl Meter {
         pub fn open() -> Option<Self> { None }
