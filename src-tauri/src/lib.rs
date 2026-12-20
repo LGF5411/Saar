@@ -1124,14 +1124,20 @@ fn poll_loop(app: AppHandle) {
         let seq = saar_sys::clipboard_seq();
         if seq != last_clip {
             last_clip = seq;
-            if let Some(text) = saar_sys::clipboard_text() {
+            if saar_sys::clipboard_private() {
+                // Пароль или инкогнито: Windows просит такое не запоминать — не читаем вовсе.
+                selftest("clip private: skipped".to_string());
+            } else if let Some(text) = saar_sys::clipboard_text() {
                 let text: String = text.chars().take(4000).collect();
-                if !text.trim().is_empty() {
+                // Буфер сменился, пока читали, — новое разберём на следующем круге.
+                if !text.trim().is_empty() && saar_sys::clipboard_seq() == seq {
                     selftest(format!("clip len={}", text.chars().count()));
                     let _ = app.emit("clip", text);
                 }
             } else if let Some(shot) = saar_sys::clipboard_image() {
-                clip_image(&app, shot);
+                if saar_sys::clipboard_seq() == seq {
+                    clip_image(&app, shot);
+                }
             }
         }
 

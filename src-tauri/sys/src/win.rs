@@ -12,9 +12,10 @@ use windows::Storage::Streams::{DataReader, DataWriter};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{BOOL, CloseHandle, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, GetPixel,
@@ -431,6 +432,44 @@ pub fn clipboard_text() -> Option<String> {
         }
         let _ = CloseClipboard();
         text
+    }
+}
+
+/// Скопированное помечено «не запоминать»: так делают менеджеры паролей, вкладки инкогнито
+/// в Chrome и Edge, Диспетчер учётных данных. Такое островок не читает и не хранит.
+pub fn clipboard_private() -> bool {
+    fn format(name: &str) -> u32 {
+        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe { RegisterClipboardFormatW(PCWSTR(wide.as_ptr())) }
+    }
+    let has = |f: u32| f != 0 && unsafe { IsClipboardFormatAvailable(f) }.is_ok();
+    let exclude = has(format("ExcludeClipboardContentFromMonitorProcessing"));
+    let ignore = has(format("Clipboard Viewer Ignore"));
+    let (history_f, cloud_f) = (format("CanIncludeInClipboardHistory"), format("CanUploadToCloudClipboard"));
+    let (has_history, has_cloud) = (has(history_f), has(cloud_f));
+    if exclude || ignore || !(has_history || has_cloud) {
+        return crate::clip_is_private(exclude, ignore, None, None);
+    }
+    // Флажки-числа: 0 — «не запоминать». Прочитать не вышло — считаем, что нельзя.
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return true;
+        }
+        let read = |f: u32| -> Option<u32> {
+            let handle = GetClipboardData(f).ok()?;
+            let global = HGLOBAL(handle.0);
+            let ptr = GlobalLock(global) as *const u32;
+            if ptr.is_null() {
+                return None;
+            }
+            let value = if GlobalSize(global) >= 4 { Some(ptr.read_unaligned()) } else { None };
+            let _ = GlobalUnlock(global);
+            value
+        };
+        let history = has_history.then(|| read(history_f).unwrap_or(0));
+        let cloud = has_cloud.then(|| read(cloud_f).unwrap_or(0));
+        let _ = CloseClipboard();
+        crate::clip_is_private(false, false, history, cloud)
     }
 }
 

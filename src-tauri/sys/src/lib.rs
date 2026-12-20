@@ -544,6 +544,13 @@ mod shelf;
 pub use shelf::{accept_files, clipboard_files, clipboard_image, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder, FileDragHandler};
 #[cfg(windows)]
 pub use logi::peripherals;
+/// Решение «не запоминать» по форматам истории буфера Windows (их ставят менеджеры паролей
+/// и инкогнито): есть ExcludeClipboardContentFromMonitorProcessing или «Clipboard Viewer Ignore»,
+/// либо CanIncludeInClipboardHistory / CanUploadToCloudClipboard равны 0.
+pub fn clip_is_private(exclude: bool, viewer_ignore: bool, history: Option<u32>, cloud: Option<u32>) -> bool {
+    exclude || viewer_ignore || history == Some(0) || cloud == Some(0)
+}
+
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
@@ -568,6 +575,7 @@ mod stub {
     pub fn launch_app(_path: &str) {}
     pub fn clipboard_seq() -> u32 { 0 }
     pub fn clipboard_text() -> Option<String> { None }
+    pub fn clipboard_private() -> bool { false }
     pub fn set_clipboard_text(_text: &str) -> bool { false }
     pub fn mic_in_use() -> Option<String> { None }
     pub fn mic_muted() -> Option<bool> { None }
@@ -631,6 +639,17 @@ mod tests {
         }
         b.extend_from_slice(pixels);
         b
+    }
+
+    #[test]
+    fn clipboard_private_flags() {
+        use super::clip_is_private as private;
+        assert!(!private(false, false, None, None), "обычное копирование");
+        assert!(private(true, false, None, None), "менеджер паролей: Exclude…");
+        assert!(private(false, true, None, None), "Clipboard Viewer Ignore");
+        assert!(private(false, false, Some(0), Some(0)), "инкогнито Chrome/Edge");
+        assert!(private(false, false, None, Some(0)), "запрет облака — тоже не храним");
+        assert!(!private(false, false, Some(1), Some(1)), "явно разрешено");
     }
 
     #[test]

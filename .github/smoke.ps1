@@ -119,6 +119,14 @@ Tap "#city" 2
 # --- Часть 6: буфер обмена, заметка, таймер с названием ---
 "--- tools ---" | Out-File -Append -Encoding utf8 shots\selftest.log
 Set-Clipboard "saar first"; Start-Sleep 2
+# Пароль из менеджера паролей и копия из инкогнито: Windows помечает «не запоминать» — в историю не попадают.
+$ps5 = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+& $ps5 -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms; `$d = New-Object System.Windows.Forms.DataObject; `$d.SetText('saar secret one'); `$d.SetData('ExcludeClipboardContentFromMonitorProcessing', (New-Object System.IO.MemoryStream(,[byte[]](0)))); [System.Windows.Forms.Clipboard]::SetDataObject(`$d, `$true)"
+Start-Sleep 2
+& $ps5 -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms; `$d = New-Object System.Windows.Forms.DataObject; `$d.SetText('saar secret two'); `$d.SetData('CanIncludeInClipboardHistory', (New-Object System.IO.MemoryStream(,[byte[]](0,0,0,0)))); [System.Windows.Forms.Clipboard]::SetDataObject(`$d, `$true)"
+Start-Sleep 2
+$log = Get-Content shots\selftest.log -Encoding utf8
+"private clipboard: skipped=$(($log | Where-Object { $_ -like '*clip private: skipped*' }).Count) leaked=$(($log | Where-Object { $_ -like '*clip len=15*' }).Count)" | Out-File -Append shots\info.txt
 Set-Clipboard "saar second"; Start-Sleep 2
 Tap "open" 3
 Tap "page:home" 2; Shot "25-home-tools"
