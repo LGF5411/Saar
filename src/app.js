@@ -1426,6 +1426,7 @@ function signature(list, cur) {
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
     S.clips.length, S.clips[0], S.copied, S.mic, S.auto, S.power, S.clipQuery, S.textDone, S.confirm, S.audio && S.audio.device,
     S.upd.state, S.upd.pct, S.upd.version, S.upd.error,
+    S.tip && [S.tip.kind, S.tip.busy, S.tip.out, S.tip.failed], S.tipCopied, S.tips, S.homeCur, S.quickHot,
   ]);
 }
 

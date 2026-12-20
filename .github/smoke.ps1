@@ -347,10 +347,12 @@ function AltSpace {
   [M]::keybd_event(0x20, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
 }
 function Keys($k, $wait = 2) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
-[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 2    # курсор далеко от островка: строку открывает клавиша, а не мышь
+# Курсор далеко от островка: строку открывает клавиша, а не мышь. Сначала щелчок по Блокноту — после Enter фокус должен вернуться к нему.
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1; Click; Start-Sleep 2
 AltSpace; Start-Sleep 3; Shot "60-quick-open"
 Keys "timer 1 tea"; Shot "61-quick-timer"
 Keys "{ENTER}" 3; Shot "62-quick-timer-started"
+"--- quick: after enter ---" | Out-File -Append -Encoding utf8 shots\selftest.log
 AltSpace; Start-Sleep 3
 Keys "15{%} of 2400"; Shot "63-quick-calc"
 Keys "{ESC}"
@@ -368,6 +370,9 @@ Tap "collapse" 2
 Set-Clipboard '#ff8800'; Start-Sleep 3; Shot "68-tip-color"
 Set-Clipboard 'The quick brown fox jumps over the lazy dog'; Start-Sleep 3; Shot "69-tip-translate"
 Tap "open" 3; Tap "tip-tr" 8; Shot "70-tip-translated"
+Tap "tip-copy:out" 2
+"clipboard after tip copy: $(Get-Clipboard)" | Out-File -Append shots\info.txt
+Tap "page:settings" 3; Shot "71-settings"
 Tap "collapse" 2
 $log = Get-Content shots\selftest.log -Encoding utf8
 "quick and tips: $(($log | Where-Object { $_ -match 'hotkey quick|quick open|quick |tip |start apps|rates ' }) -join ' | ')" | Out-File -Append shots\info.txt
