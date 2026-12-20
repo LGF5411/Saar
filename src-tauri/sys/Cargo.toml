@@ -8,6 +8,9 @@ serde = { version = "1", features = ["derive"] }
 png = "0.17"
 rqrr = "0.9"
 sysinfo = { version = "0.33", default-features = false, features = ["system", "network", "disk"] }
+# Обновление: ответ GitHub о выпуске и проверка SHA-256 скачанного установщика.
+serde_json = "1"
+sha2 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 nvml-wrapper = "0.10"

@@ -20,13 +20,26 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm install
+      # «Что нового» для выпуска — сообщение коммита без служебных строк; его показывает кнопка «Обновить» в Saar.
+      - name: Что нового
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'text<<SAAR_NOTES_EOF'
+            git log -1 --format=%B | awk '/^(Co-Authored-By|Claude-Session):/ { exit } { print }'
+            echo 'SAAR_NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
           releaseName: Saar v__VERSION__
-          releaseBody: Установщик для Windows — файл, который заканчивается на setup.exe.
+          releaseBody: |
+            ${{ steps.notes.outputs.text }}
+
+            Установщик для Windows — файл, который заканчивается на setup.exe.
           releaseDraft: false
           prerelease: false
       - name: Проверочный запуск

@@ -66,6 +66,7 @@ const S = {
   reminders: store.get('reminders', []), remError: false,
   gameOn: store.get('game', true), game: false, perf: false, perfFail: false, procs: null,
   auto: null, version: '',
+  upd: { state: 'idle' }, updSeen: store.get('updSeen', ''), updLater: false,   // обновление: состояние проверки и скачивания
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
 };
 
@@ -922,13 +923,62 @@ function showMood() {
 }
 ['click', 'wheel', 'mousemove'].forEach((ev) => document.addEventListener(ev, () => { lastTouch = Date.now(); }, true));
 
+/* ---------- обновление в одно нажатие ---------- */
+// Saar сам раз в 6 часов спрашивает GitHub о новой версии. Найденную показывает один раз сообщением,
+// дальше она ждёт в «Настройках». Скачивается и ставится только по нажатию «Обновить».
+const firstLine = (text) => String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
+const whatsNew = (notes) => firstLine(notes).replace(/^Saar\s+v?[\d.]+\s*:\s*/i, '');
+let updLogged = '';
+listen('update', (e) => {
+  const p = e.payload || {};
+  S.upd = { ...S.upd, ...p };
+  if (p.state !== 'error') S.upd.error = '';
+  if (p.state === 'available') S.upd.target = p.version;   // есть что ставить
+  if (p.state === 'latest') S.upd.target = '';
+  if (p.state === 'available' && p.version !== S.updSeen) {
+    S.updSeen = p.version; store.set('updSeen', p.version);
+    if (S.game) S.updLater = true;    // в игре не отвлекать — покажу, когда игра закончится
+    else updNotice();
+  }
+  const line = `${p.state} ${p.version || ''}${p.error ? ' ' + p.error : ''}`;
+  if (p.state !== 'download' && line !== updLogged) { updLogged = line; invoke('note', { text: 'update ' + line }); }
+  render();
+});
+function updNotice() {
+  S.updLater = false;
+  const news = whatsNew(S.upd.notes);
+  notify('update', 'download', `Вышла версия ${S.upd.version}`, news ? news.charAt(0).toUpperCase() + news.slice(1) : 'Обновление Saar', 3600e3, true);
+}
+function updStatus() {
+  const u = S.upd, news = whatsNew(u.notes);
+  if (u.state === 'checking') return 'Проверяю, нет ли новой версии…';
+  if (u.state === 'latest') return 'Это последняя версия';
+  if (u.state === 'available') return `Вышла версия ${u.version}` + (news ? ` · ${news}` : '');
+  if (u.state === 'download') return `Скачиваю ${u.version}… ${u.pct || 0}%`;
+  if (u.state === 'install') return 'Устанавливаю — Saar перезапустится сам через несколько секунд';
+  if (u.state === 'error') return u.error === 'rec' ? 'Сначала останови запись экрана' : u.error === 'none' ? 'Новая версия не найдена — проверь ещё раз' : `Не получилось: ${u.error}`;
+  return 'Saar сам проверяет обновления раз в 6 часов';
+}
+// Кнопка: «Обновить», когда есть что ставить; «Проверить» — в остальное время.
+function updButton(big) {
+  const u = S.upd, going = u.state === 'download' || u.state === 'install';
+  const ready = u.state === 'available' || (u.state === 'error' && u.target && u.error !== 'none');
+  if (going || ready) {
+    const label = u.state === 'install' ? 'Устанавливаю…' : going ? `Скачиваю ${u.pct || 0}%` : 'Обновить';
+    return `<button class="cap ${big ? 'fill grow' : 'small fill'} upd-go" data-a="update-install" ${going ? 'disabled' : ''}>${icon('download', big ? 16 : 14)}${label}</button>`;
+  }
+  return `<button class="cap small" data-a="update-check" ${u.state === 'checking' ? 'disabled' : ''}>${icon('restart', 14)}${u.state === 'checking' ? 'Проверяю…' : 'Проверить'}</button>`;
+}
+const updBar = () => (S.upd.state === 'download' || S.upd.state === 'install' ? `<div class="upd-bar"><i style="width:${S.upd.state === 'install' ? 100 : S.upd.pct || 0}%"></i></div>` : '');
+
 /* ---------- важные сообщения ---------- */
 const told = {};
-function notify(key, ic, title, text, ttl = 10 * 60e3) {
+function notify(key, ic, title, text, ttl = 10 * 60e3, quiet = false) {
   S.notices = S.notices.filter((n) => n.key !== key);
   const n = { id: 'n' + Date.now(), key, ic, title, text, at: Date.now(), until: Date.now() + ttl };
-  S.notices.push(n); S.current = n.id; S.page = null;
-  if (S.mode === 'hidden' && !(S.game && key !== 'gpu')) setMode('compact');      // в игре пробивается только перегрев
+  S.notices.push(n);
+  if (!(quiet && S.mode === 'open')) { S.current = n.id; S.page = null; }   // тихое сообщение не перебивает открытую карточку
+  if (!quiet && S.mode === 'hidden' && !(S.game && key !== 'gpu')) setMode('compact');      // в игре пробивается только перегрев
   render();
 }
 function watchStats(s) {
@@ -1170,6 +1220,7 @@ function signature(list, cur) {
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
     S.clips.length, S.clips[0], S.copied, S.mic, S.auto, S.power, S.clipQuery, S.textDone, S.confirm, S.audio && S.audio.device,
+    S.upd.state, S.upd.pct, S.upd.version, S.upd.error,
   ]);
 }
 
@@ -1296,6 +1347,16 @@ function pageAct(cur) {
         <div class="big" data-b="recft"></div>
       </div>
       <div class="buttons"><button class="cap fill grow rec-stop" data-a="rec-stop" ${S.recBusy ? 'disabled' : ''}>${icon('stop', 16)}${S.recBusy ? 'Сохраняю…' : 'Остановить и сохранить'}</button></div>`;
+  }
+  if (cur.kind === 'notice' && cur.n.key === 'update') {
+    const going = S.upd.state === 'download' || S.upd.state === 'install' || S.upd.state === 'error';
+    return `
+      <div class="row">
+        <div class="art">${icon('download', 26)}</div>
+        <div class="grow"><div class="title">${esc(cur.n.title)}</div><div class="sub wrap">${esc(going ? updStatus() : cur.n.text || '')}</div></div>
+      </div>
+      ${updBar()}
+      <div class="buttons">${updButton(true)}<button class="cap" data-a="dismiss" data-v="${cur.id}" ${S.upd.state === 'install' ? 'disabled' : ''}>Позже</button></div>`;
   }
   if (cur.kind === 'notice') {
     return `
@@ -1481,11 +1542,12 @@ function pageControl() {
 function pageSettings() {
   const key = (k) => `<kbd>${k}</kbd>`;
   return `
+    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}</small></span>${updButton(false)}${updBar()}</div>
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок</span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('info', 18)}<span class="grow">Колесо мыши над островком: вверх — спрятать, вниз — раскрыть</span></div>
-    <div class="buttons"><span class="hint grow">${icon('info', 13)}Saar ${esc(S.version)}</span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
+    <div class="buttons"><span class="grow"></span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
 }
 
 
@@ -1588,7 +1650,8 @@ function cardHTML(list, cur, page) {
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl() : pageHome();
   // Вкладки сверху: большие, с подписями — всё главное в одно нажатие.
   const at = page === 'city' ? 'weather' : page === 'add' ? 'home' : page;
-  const nav = NAV.map(([v, ic, label]) => `<button class="nt ${at === v ? 'on' : ''}" data-a="page" data-v="${v === 'weather' && !S.city && T ? 'city' : v}">${icon(ic, 19)}<span>${label}</span></button>`).join('');
+  const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
+  const nav = NAV.map(([v, ic, label]) => `<button class="nt ${at === v ? 'on' : ''}" data-a="page" data-v="${v === 'weather' && !S.city && T ? 'city' : v}">${icon(ic, 19)}<span>${label}</span>${v === 'settings' && updDot ? '<i class="nt-dot" aria-label="Есть обновление"></i>' : ''}</button>`).join('');
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
   const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="Новый таймер">${icon('timer')}<sup>+</sup></button>`;
   const player = page === 'act' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
@@ -1982,6 +2045,12 @@ const actions = {
   },
   auto: () => { const want = !S.auto; S.auto = want; render(); invoke('autostart', { on: want }).then((on) => { if (T) { S.auto = !!on; render(); } }); },
   quit: () => invoke('quit'),
+  'update-check': () => { S.upd = { ...S.upd, state: 'checking', error: '' }; render(); invoke('update_check'); },
+  'update-install': () => {
+    if (!T) return;
+    S.upd = { ...S.upd, state: 'download', pct: 0, error: '' }; render();
+    invoke('update_install').catch((e) => { S.upd = { ...S.upd, state: 'error', error: String(e) }; if (String(e) === 'none') S.upd.target = ''; render(); });
+  },
   'text-op': (v) => {
     const op = TEXT_OPS[Number(v)]; if (!op) return;
     try { S.text = op[1](S.text); S.textDone = `${op[0]} — готово`; } catch { S.textDone = `${op[0]}: текст не подходит`; }
@@ -2154,6 +2223,7 @@ setInterval(() => {
   showMood();
   if (S.toast && Date.now() > S.toast.until) S.toast = null;
   if (S.mode === 'open' && S.page === 'control' && Date.now() - S.radiosAt > 6000) loadRadios();
+  if (S.updLater && !S.game) updNotice();
   render();
 }, 500);
 setInterval(loadWeather, 15 * 60e3);

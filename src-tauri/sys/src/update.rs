@@ -1,0 +1,317 @@
+//! Обновление Saar: последняя версия из Releases на GitHub, проверка целостности и тихая установка.
+//!
+//! Откуда брать обновление, зашито здесь, а не приходит из интерфейса: окно островка
+//! не может подсунуть другой адрес. Сеть — через curl из Windows (есть в Windows 10 1803+
+//! и Windows 11), без новых библиотек; сертификаты — системные.
+
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// Последний выпуск в репозитории (черновики и предварительные GitHub сюда не отдаёт).
+const LATEST_API: &str = "https://api.github.com/repos/LGF5411/saar/releases/latest";
+/// Установщик скачивается только отсюда (сравнение без учёта регистра: репозиторий переименовывали в Saar).
+const DOWNLOAD_PREFIX: &str = "https://github.com/lgf5411/saar/releases/download/";
+/// Строка, которую сборка дописывает в каждый выпуск, — в «что нового» она не нужна.
+const BOILERPLATE: &str = "Установщик для Windows";
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Release {
+    /// Версия без «v»: 0.22.0.
+    pub version: String,
+    /// Что нового — текст выпуска без служебной строки.
+    pub notes: String,
+    /// Имя файла установщика: Saar_0.22.0_x64-setup.exe.
+    pub name: String,
+    pub url: String,
+    pub size: u64,
+    /// SHA-256 установщика, который GitHub сам посчитал при загрузке (строчные hex-цифры).
+    pub sha256: Option<String>,
+}
+
+/// Версия как три числа; «v» в начале и хвост вроде «-beta» не мешают.
+fn triple(version: &str) -> Option<(u64, u64, u64)> {
+    let core = version.trim().trim_start_matches(['v', 'V']).split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let mut next = || -> Option<u64> { parts.next().map(|p| p.parse().ok()).unwrap_or(Some(0)) };
+    let triple = (next()?, next()?, next()?);
+    parts.next().is_none().then_some(triple)
+}
+
+/// Новее ли `candidate`, чем `current`.
+pub fn is_newer(candidate: &str, current: &str) -> bool {
+    matches!((triple(candidate), triple(current)), (Some(a), Some(b)) if a > b)
+}
+
+/// «Что нового»: без служебной строки сборки, без пустых строк по краям, не длиннее 600 символов.
+fn clean_notes(body: &str) -> String {
+    let text = body
+        .lines()
+        .filter(|line| !line.trim_start().starts_with(BOILERPLATE))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let text = text.trim();
+    match text.char_indices().nth(600) {
+        Some((cut, _)) => format!("{}…", text[..cut].trim_end()),
+        None => text.to_string(),
+    }
+}
+
+/// Разобрать ответ GitHub о последнем выпуске.
+pub fn parse_release(json: &str) -> Result<Release, String> {
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("ответ GitHub не разобрался: {e}"))?;
+    let tag = v["tag_name"].as_str().ok_or("в ответе GitHub нет версии")?;
+    let (a, b, c) = triple(tag).ok_or_else(|| format!("странная версия: {tag}"))?;
+    let version = format!("{a}.{b}.{c}");
+    // Имя файла собираем сами из чисел версии — оно же станет именем файла на диске.
+    let name = format!("Saar_{version}_x64-setup.exe");
+    let asset = v["assets"]
+        .as_array()
+        .and_then(|list| list.iter().find(|x| x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&name))))
+        .ok_or_else(|| format!("в выпуске {version} нет файла {name}"))?;
+    let url = asset["browser_download_url"].as_str().unwrap_or_default().to_string();
+    if !url.to_ascii_lowercase().starts_with(DOWNLOAD_PREFIX) {
+        return Err(format!("чужой адрес установщика: {url}"));
+    }
+    let size = asset["size"].as_u64().unwrap_or(0);
+    if !(100_000..=300_000_000).contains(&size) {
+        return Err(format!("странный размер установщика: {size}"));
+    }
+    let sha256 = asset["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()))
+        .map(|h| h.to_ascii_lowercase());
+    Ok(Release { version, notes: clean_notes(v["body"].as_str().unwrap_or_default()), name, url, size, sha256 })
+}
+
+/// SHA-256 строкой из строчных hex-цифр.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Совпадает ли скачанный файл с тем, что обещал GitHub: размер и, если GitHub его дал, SHA-256.
+pub fn verify(release: &Release, bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() as u64 != release.size {
+        return Err(format!("скачалось {} байт вместо {}", bytes.len(), release.size));
+    }
+    if let Some(want) = &release.sha256 {
+        let got = sha256_hex(bytes);
+        if &got != want {
+            return Err("контрольная сумма не совпала — файл повреждён".into());
+        }
+    }
+    Ok(())
+}
+
+fn curl_command(revoke_best_effort: bool) -> Command {
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let mut cmd = Command::new(Path::new(&root).join("System32").join("curl.exe"));
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: без мигающей консоли
+        cmd
+    };
+    #[cfg(not(windows))]
+    let mut cmd = Command::new("curl");
+    cmd.args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "-A", "Saar-updater"]);
+    if revoke_best_effort {
+        // Сеть, где не видно серверов отзыва сертификатов, — частая причина ошибки 35 у curl в Windows.
+        cmd.arg("--ssl-revoke-best-effort");
+    }
+    cmd
+}
+
+fn curl_error(code: Option<i32>, stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let line = text.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("");
+    match code {
+        Some(6) | Some(7) | Some(28) => "нет связи с GitHub — проверь интернет".into(),
+        Some(22) => format!("GitHub ответил ошибкой ({line})"),
+        Some(code) => format!("curl {code}: {line}"),
+        None => "curl остановлен".into(),
+    }
+}
+
+/// Спросить GitHub о последнем выпуске.
+pub fn latest() -> Result<Release, String> {
+    let mut last = String::new();
+    for revoke_best_effort in [false, true] {
+        let out = curl_command(revoke_best_effort)
+            .args(["--max-time", "25", "-H", "Accept: application/vnd.github+json", LATEST_API])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("не запустился curl: {e}"))?;
+        if out.status.success() {
+            return parse_release(&String::from_utf8_lossy(&out.stdout));
+        }
+        last = curl_error(out.status.code(), &out.stderr);
+        if out.status.code() != Some(35) {
+            break;
+        }
+    }
+    Err(last)
+}
+
+/// Скачать установщик в `dir`, сверить размер и SHA-256. `progress` получает число скачанных байт.
+pub fn download(release: &Release, dir: &Path, mut progress: impl FnMut(u64)) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("не создать папку загрузки: {e}"))?;
+    // Старые установщики от прошлых обновлений больше не нужны.
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    let path = dir.join(&release.name);
+    let part = dir.join(format!("{}.part", release.name));
+    let mut last = String::new();
+    for revoke_best_effort in [false, true] {
+        let mut child = curl_command(revoke_best_effort)
+            .args(["--max-time", "900", "--retry", "2", "-o"])
+            .arg(&part)
+            .arg(&release.url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("не запустился curl: {e}"))?;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) => {}
+                Err(e) => return Err(format!("curl: {e}")),
+            }
+            progress(std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0));
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let out = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
+        if out.status.success() {
+            let bytes = std::fs::read(&part).map_err(|e| format!("не прочитать скачанное: {e}"))?;
+            progress(bytes.len() as u64);
+            if let Err(error) = verify(release, &bytes) {
+                let _ = std::fs::remove_file(&part);
+                return Err(error);
+            }
+            std::fs::rename(&part, &path).map_err(|e| format!("не переименовать установщик: {e}"))?;
+            return Ok(path);
+        }
+        let _ = std::fs::remove_file(&part);
+        last = curl_error(out.status.code(), &out.stderr);
+        if out.status.code() != Some(35) {
+            break;
+        }
+    }
+    Err(last)
+}
+
+/// Запустить установщик так же, как официальное обновление Tauri: /P — без вопросов, с полоской;
+/// /UPDATE — не создавать заново ярлык на рабочем столе; /R — запустить Saar после установки.
+/// Островок после этого должен сразу выйти: установщик заменяет его файл.
+pub fn run_installer(path: &Path) -> Result<(), String> {
+    Command::new(path)
+        .args(["/P", "/UPDATE", "/R", "/ARGS"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("не запустился установщик: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(tag: &str, name: &str, url: &str, size: u64, digest: Option<&str>) -> String {
+        serde_json::json!({
+            "tag_name": tag,
+            "body": "Saar 0.22.0: обновление в одно нажатие\n\nУстановщик для Windows — файл, который заканчивается на setup.exe.",
+            "assets": [
+                { "name": "latest.json", "size": 10, "browser_download_url": "https://github.com/LGF5411/Saar/releases/download/v0.22.0/latest.json" },
+                { "name": name, "size": size, "digest": digest, "browser_download_url": url }
+            ]
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert!(is_newer("0.22.0", "0.21.1"));
+        assert!(is_newer("v0.10.0", "0.9.9"));
+        assert!(is_newer("1.0.0", "0.99.99"));
+        assert!(is_newer("0.21.1", "0.0.0"));
+        assert!(!is_newer("0.21.1", "0.21.1"));
+        assert!(!is_newer("0.21.0", "0.21.1"));
+        assert!(!is_newer("garbage", "0.1.0"));
+        assert!(!is_newer("0.22.0.1", "0.1.0"));
+        assert!(is_newer("0.22", "0.21.9"));
+    }
+
+    #[test]
+    fn release_is_parsed_and_checked() {
+        let url = "https://github.com/LGF5411/Saar/releases/download/v0.22.0/Saar_0.22.0_x64-setup.exe";
+        let digest = "sha256:BC83FF138DA64CE52CFD17044C92145EFA2E4E232F39DAFA87B0B9BAF3E3C520";
+        let r = parse_release(&sample("v0.22.0", "Saar_0.22.0_x64-setup.exe", url, 2_115_741, Some(digest))).unwrap();
+        assert_eq!(r.version, "0.22.0");
+        assert_eq!(r.name, "Saar_0.22.0_x64-setup.exe");
+        assert_eq!(r.size, 2_115_741);
+        assert_eq!(r.sha256.as_deref(), Some("bc83ff138da64ce52cfd17044c92145efa2e4e232f39dafa87b0b9baf3e3c520"));
+        assert_eq!(r.notes, "Saar 0.22.0: обновление в одно нажатие");
+        // Без контрольной суммы выпуск годится, проверяется только размер.
+        assert_eq!(parse_release(&sample("v0.22.0", "Saar_0.22.0_x64-setup.exe", url, 2_115_741, None)).unwrap().sha256, None);
+    }
+
+    #[test]
+    fn foreign_or_odd_releases_are_refused() {
+        let ok = "https://github.com/LGF5411/Saar/releases/download/v0.22.0/Saar_0.22.0_x64-setup.exe";
+        assert!(parse_release(&sample("v0.22.0", "Saar_0.22.0_x64-setup.exe", "https://evil.example/Saar_0.22.0_x64-setup.exe", 2_000_000, None)).is_err());
+        assert!(parse_release(&sample("v0.22.0", "Saar_0.22.0_x64-setup.exe", "http://github.com/LGF5411/Saar/releases/download/v0.22.0/x.exe", 2_000_000, None)).is_err());
+        assert!(parse_release(&sample("v0.22.0", "Other_0.22.0_x64-setup.exe", ok, 2_000_000, None)).is_err());
+        assert!(parse_release(&sample("v0.22.0", "Saar_0.22.0_x64-setup.exe", ok, 12, None)).is_err());
+        assert!(parse_release(&sample("../../x", "Saar_0.22.0_x64-setup.exe", ok, 2_000_000, None)).is_err());
+        assert!(parse_release("not json").is_err());
+    }
+
+    #[test]
+    fn download_is_verified() {
+        let bytes = b"abc".to_vec();
+        assert_eq!(sha256_hex(&bytes), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let mut r = Release { version: "0.22.0".into(), notes: String::new(), name: "x".into(), url: String::new(), size: 3, sha256: Some(sha256_hex(&bytes)) };
+        assert!(verify(&r, &bytes).is_ok());
+        assert!(verify(&r, b"abd").is_err());
+        assert!(verify(&r, b"abcd").is_err());
+        r.sha256 = None;
+        assert!(verify(&r, b"abd").is_ok());
+    }
+
+    #[test]
+    fn notes_are_trimmed() {
+        assert_eq!(clean_notes("Установщик для Windows — файл."), "");
+        let long = "я".repeat(700);
+        let cut = clean_notes(&long);
+        assert_eq!(cut.chars().count(), 601);
+        assert!(cut.ends_with('…'));
+    }
+}
+
+/// Настоящая сеть: `cargo test live -- --ignored --nocapture` — спросить GitHub и скачать последний установщик.
+#[cfg(test)]
+mod live {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn live_latest_and_download() {
+        let release = latest().expect("GitHub ответил");
+        println!("latest {} size={} sha256={:?} notes={:?}", release.version, release.size, release.sha256, release.notes);
+        let dir = std::env::temp_dir().join("saar-update-live-test");
+        let mut calls = 0;
+        let path = download(&release, &dir, |_| calls += 1).expect("скачалось и сошлось");
+        println!("downloaded {} progress calls={calls}", path.display());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), release.size);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

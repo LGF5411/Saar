@@ -626,6 +626,105 @@ fn finish_and_exit(app: &AppHandle) {
     app.exit(0);
 }
 
+/* ---------- обновление в одно нажатие ---------- */
+
+/// Найденный выпуск новее этой версии — его ставит кнопка «Обновить».
+static UPDATE: Mutex<Option<saar_sys::update::Release>> = Mutex::new(None);
+/// Обновление уже скачивается или ставится — второе нажатие ничего не делает.
+static UPDATING: AtomicBool = AtomicBool::new(false);
+/// Как часто проверять сам: раз в 6 часов, первый раз — вскоре после запуска.
+const UPDATE_EVERY: Duration = Duration::from_secs(6 * 3600);
+
+/// Текущая версия. В проверке на GitHub (SAAR_UPDATE_TEST) Saar притворяется старой версией,
+/// чтобы пройти обновление целиком: найти, скачать, сверить, поставить и перезапуститься.
+fn current_version() -> &'static str {
+    if std::env::var("SAAR_UPDATE_TEST").is_ok() {
+        "0.0.0"
+    } else {
+        env!("CARGO_PKG_VERSION")
+    }
+}
+
+fn update_check_now(app: &AppHandle) {
+    if UPDATING.load(Ordering::Relaxed) {
+        return;
+    }
+    let _ = app.emit("update", serde_json::json!({ "state": "checking" }));
+    let payload = match saar_sys::update::latest() {
+        Ok(release) => {
+            let newer = saar_sys::update::is_newer(&release.version, current_version());
+            selftest(format!("update: latest {} newer={newer} size={} sha256={}", release.version, release.size, release.sha256.is_some()));
+            let payload = if newer {
+                serde_json::json!({ "state": "available", "version": release.version, "notes": release.notes, "size": release.size })
+            } else {
+                serde_json::json!({ "state": "latest", "version": release.version })
+            };
+            *UPDATE.lock().unwrap() = newer.then_some(release);
+            payload
+        }
+        Err(error) => {
+            selftest(format!("update: check error {error}"));
+            serde_json::json!({ "state": "error", "error": error })
+        }
+    };
+    let _ = app.emit("update", payload);
+}
+
+/// Проверить, нет ли новой версии; ответ приходит событием «update».
+#[tauri::command]
+fn update_check(app: AppHandle) {
+    std::thread::spawn(move || update_check_now(&app));
+}
+
+/// Скачать найденную версию, сверить с тем, что обещал GitHub, тихо поставить и перезапуститься.
+#[tauri::command]
+fn update_install(app: AppHandle) -> Result<(), String> {
+    if app.state::<Shared>().recorder.lock().unwrap().is_some() {
+        return Err("rec".into());
+    }
+    let Some(release) = UPDATE.lock().unwrap().clone() else { return Err("none".into()) };
+    if UPDATING.swap(true, Ordering::Relaxed) {
+        return Ok(());
+    }
+    selftest(format!("update: install {}", release.version));
+    std::thread::spawn(move || {
+        let fail = |error: String| {
+            selftest(format!("update: error {error}"));
+            UPDATING.store(false, Ordering::Relaxed);
+            let _ = app.emit("update", serde_json::json!({ "state": "error", "error": error, "version": release.version }));
+        };
+        let total = release.size.max(1);
+        let mut shown = u64::MAX;
+        let dir = std::env::temp_dir().join("Saar-update");
+        let downloaded = saar_sys::update::download(&release, &dir, |got| {
+            let pct = (got * 100 / total).min(100);
+            if pct != shown {
+                shown = pct;
+                let _ = app.emit("update", serde_json::json!({ "state": "download", "pct": pct, "version": release.version }));
+            }
+        });
+        let path = match downloaded {
+            Ok(path) => path,
+            Err(error) => return fail(error),
+        };
+        selftest(format!("update: downloaded and verified {} sha256={}", path.display(), release.sha256.is_some()));
+        let _ = app.emit("update", serde_json::json!({ "state": "install", "version": release.version }));
+        // Дать интерфейсу показать «Устанавливаю» и сохранить таймеры и заметки.
+        std::thread::sleep(Duration::from_millis(900));
+        if app.state::<Shared>().recorder.lock().unwrap().is_some() {
+            return fail("rec".into());
+        }
+        match saar_sys::update::run_installer(&path) {
+            Ok(()) => {
+                selftest("update: installer started, exiting");
+                finish_and_exit(&app);
+            }
+            Err(error) => fail(error),
+        }
+    });
+    Ok(())
+}
+
 /* ---------- связь: Wi-Fi и Bluetooth ---------- */
 
 #[tauri::command(async)]
@@ -1171,7 +1270,8 @@ pub fn run() {
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
-            clip_image_copy, clip_image_save, clip_images_clear, radios, set_radio, clean_scan, clean, rec_start, rec_stop
+            clip_image_copy, clip_image_save, clip_images_clear, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
+            update_check, update_install
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -1235,6 +1335,16 @@ pub fn run() {
             std::thread::spawn(move || level_loop(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || logi_loop(handle));
+            // Новая версия на GitHub: первый раз — когда островок уже нарисован, дальше раз в 6 часов.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let first = if std::env::var("SAAR_SELFTEST").is_ok() { 8 } else { 40 };
+                std::thread::sleep(Duration::from_secs(first));
+                loop {
+                    update_check_now(&handle);
+                    std::thread::sleep(UPDATE_EVERY);
+                }
+            });
             // Свой приёмник файлов — когда окна WebView2 уже созданы.
             let handle = app.handle().clone();
             // Окна WebView2 появляются не сразу — ставим ещё раз чуть позже.

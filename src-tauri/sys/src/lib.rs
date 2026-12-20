@@ -524,6 +524,9 @@ pub struct RecInfo {
     pub note: String,
 }
 
+/// Обновление из Releases на GitHub (чистая логика проверяется и на Linux).
+pub mod update;
+
 #[cfg(windows)]
 mod rec;
 #[cfg(windows)]
