@@ -527,10 +527,18 @@ pub struct RecInfo {
 /// Обновление из Releases на GitHub (чистая логика проверяется и на Linux).
 pub mod update;
 
+/// Счётчик кадров: разбор CSV Intel PresentMon (чистая логика, тесты и на Linux).
+pub mod fps;
+
 #[cfg(windows)]
 mod rec;
 #[cfg(windows)]
 pub use rec::{hide_from_capture, rec_start, Recorder};
+
+#[cfg(windows)]
+mod game;
+#[cfg(windows)]
+pub use game::{foreground_game, perf_access, perf_access_grant, ping_ms, run_elevated, user_sid};
 
 #[cfg(windows)]
 mod logi;
@@ -650,6 +658,12 @@ mod stub {
     pub fn recycle_bin() -> Option<(u64, u64)> { None }
     pub fn empty_recycle_bin() -> bool { false }
     pub fn set_radio(_kind: &str, _on: bool) -> Option<bool> { None }
+    pub fn perf_access() -> &'static str { "none" }
+    pub fn perf_access_grant(_user: &str) -> Result<(), u32> { Err(50) }
+    pub fn run_elevated(_exe: &str, _args: &str, _wait_ms: u32) -> Result<u32, u32> { Err(50) }
+    pub fn user_sid() -> Option<String> { None }
+    pub fn ping_ms(_ip: [u8; 4], _timeout_ms: u32) -> Option<u32> { None }
+    pub fn foreground_game() -> Option<(u32, [i32; 4])> { None }
     pub struct Meter;
     impl Meter {
         pub fn open() -> Option<Self> { None }

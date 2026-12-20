@@ -14,6 +14,7 @@ public class M {
 New-Item -ItemType Directory -Force shots | Out-Null
 $env:SAAR_SELFTEST = "$PWD\shots\selftest.log"
 $env:SAAR_DEMO = "1"
+# Игровая строка: «игра» в проверке — окно WinForms, оно не рисует через DirectX; FPS считаем у DWM (он рисует экран).
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $cx = [int]($b.Width / 2)
 "screen $($b.Width)x$($b.Height)" | Out-File shots\info.txt
@@ -415,6 +416,107 @@ $script:shotH = 420
 $log = Get-Content shots\selftest.log -Encoding utf8
 "quick and tips: $(($log | Where-Object { $_ -match 'hotkey quick|quick open|quick |tip |start apps|rates ' }) -join ' | ')" | Out-File -Append shots\info.txt
 "translate: $(($log | Where-Object { $_ -match 'hotkey tr|snip start mode=tr|snip done mode=tr|snip tr|snip copy|snip cancel|clip image text|tip tr-shot|tip translated|translate probe|own=true' }) -join ' | ')" | Out-File -Append shots\info.txt
+# --- Часть 15: игровая строка — «игра» на весь экран, строка справа сверху, Ctrl+Shift+стрелки, FPS, пинг ---
+"--- game bar ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+function ShotTop($name, $h = 110) {   # верх экрана во всю ширину: строка стоит в углу
+  $bmp = New-Object System.Drawing.Bitmap $b.Width, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+  $bmp.Save("$PWD\shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+}
+function CtrlShift($vk, $ext = 1) {   # Ctrl+Shift+клавиша; стрелки — «расширенные» клавиши
+  [M]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [M]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero)
+  [M]::keybd_event($vk, 0, $ext, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80
+  [M]::keybd_event($vk, 0, $ext + 2, [UIntPtr]::Zero); [M]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+  Start-Sleep 2
+}
+$pm = "src-tauri\target\release\bin\PresentMon.exe"
+if (Test-Path $pm) {
+  $sig = Get-AuthenticodeSignature $pm
+  "presentmon: $((Get-Item $pm).Length) bytes sha256=$((Get-FileHash $pm -Algorithm SHA256).Hash) sig=$($sig.Status) $($sig.SignerCertificate.Subject)" | Out-File -Append shots\info.txt
+} else { "presentmon: missing $pm" | Out-File -Append shots\info.txt }
+$gameForm = @'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+# DirectX 11 frames on the WARP software adapter (no GPU here): PresentMon sees them as a real game.
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class Dx {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ModeDesc { public uint Width, Height, RefreshNum, RefreshDen, Format, ScanlineOrdering, Scaling; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SwapDesc { public ModeDesc BufferDesc; public uint SampleCount, SampleQuality, BufferUsage, BufferCount; public IntPtr OutputWindow; public int Windowed; public uint SwapEffect, Flags; }
+    [DllImport("d3d11.dll")]
+    static extern int D3D11CreateDeviceAndSwapChain(IntPtr adapter, int driverType, IntPtr software, uint flags, IntPtr levels, uint numLevels, uint sdk, ref SwapDesc desc, out IntPtr chain, out IntPtr device, out int level, out IntPtr context);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    delegate int PresentFn(IntPtr self, uint sync, uint flags);
+    static IntPtr chain;
+    static PresentFn present;
+    public static int Init(IntPtr hwnd, int w, int h) {
+        SwapDesc d = new SwapDesc();
+        d.BufferDesc.Width = (uint)w; d.BufferDesc.Height = (uint)h; d.BufferDesc.Format = 28;
+        d.SampleCount = 1; d.BufferUsage = 0x20; d.BufferCount = 1; d.OutputWindow = hwnd; d.Windowed = 1;
+        IntPtr device, context; int level;
+        int hr = D3D11CreateDeviceAndSwapChain(IntPtr.Zero, 5, IntPtr.Zero, 0, IntPtr.Zero, 0, 7, ref d, out chain, out device, out level, out context);
+        if (hr >= 0) {
+            IntPtr vtbl = Marshal.ReadIntPtr(chain);
+            present = (PresentFn)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(vtbl, 8 * IntPtr.Size), typeof(PresentFn));
+        }
+        return hr;
+    }
+    public static int Present() { return present == null ? -1 : present(chain, 0, 0); }
+}
+"@
+$f = New-Object System.Windows.Forms.Form
+$f.FormBorderStyle = 'None'; $f.WindowState = 'Maximized'; $f.Text = 'Saar game test'
+$f.BackColor = [System.Drawing.Color]::FromArgb(44, 70, 104)
+$hud = New-Object System.Windows.Forms.Label
+$hud.Text = 'HP 100   AMMO 30/90'; $hud.Font = New-Object System.Drawing.Font('Segoe UI', 18); $hud.ForeColor = [System.Drawing.Color]::White
+$hud.AutoSize = $true; $hud.Location = New-Object System.Drawing.Point(16, 12); $f.Controls.Add($hud)
+$view = New-Object System.Windows.Forms.Panel
+$view.Size = New-Object System.Drawing.Size(480, 270); $view.Location = New-Object System.Drawing.Point(272, 220); $f.Controls.Add($view)
+$box = New-Object System.Windows.Forms.Panel
+$box.BackColor = [System.Drawing.Color]::FromArgb(120, 200, 120); $box.Size = New-Object System.Drawing.Size(90, 90); $box.Location = New-Object System.Drawing.Point(100, 560)
+$f.Controls.Add($box)
+$f.Add_Shown({ $script:hr = [Dx]::Init($view.Handle, 480, 270); ('d3d init hr=0x{0:X8}' -f $script:hr) | Out-File -Encoding utf8 "$env:TEMP\saar-game-d3d.txt" })
+$t = New-Object System.Windows.Forms.Timer; $t.Interval = 15; $script:x = 0; $script:n = 0
+$t.Add_Tick({ $script:x = ($script:x + 7) % 760; $box.Left = 100 + $script:x; if ([Dx]::Present() -ge 0) { $script:n++ }; if ($script:n % 300 -eq 1) { "frames=$($script:n)" | Out-File -Append -Encoding utf8 "$env:TEMP\saar-game-d3d.txt" } })
+$t.Start()
+[System.Windows.Forms.Application]::Run($f)
+'@
+$gameForm | Out-File -Encoding utf8 "$src\gameform.ps1"
+$gp = Start-Process $ps5 -PassThru -ArgumentList "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", "$src\gameform.ps1"
+Start-Sleep 4
+[M]::SetCursorPos(500, 600) | Out-Null; Start-Sleep 1; Click; Start-Sleep 4
+for ($i = 0; $i -lt 12; $i++) { [M]::SetCursorPos(400 + $i * 15, 620) | Out-Null; Start-Sleep -Milliseconds 120; if ($i % 4 -eq 3) { Click } }
+Start-Sleep 5
+ShotTop "80-game-right"
+"game d3d: $((Get-Content "$env:TEMP\saar-game-d3d.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)) $((Get-Content "$env:TEMP\saar-game-d3d.txt" -ErrorAction SilentlyContinue | Select-Object -Last 1))" | Out-File -Append shots\info.txt
+if (Test-Path $pm) {
+  # Что видит PresentMon на этой машине: полное слежение по «игре», «только кадры» по ней же и по всем процессам.
+  $lite = @('--no_track_display', '--no_track_gpu', '--no_track_input')
+  foreach ($probe in @(@('full', @('--process_id', "$($gp.Id)")), @('lite', (@('--process_id', "$($gp.Id)") + $lite)), @('lite-all', $lite))) {
+    $pa = $probe[1]
+    $out = & $pm $pa --output_stdout --no_console_stats --stop_existing_session --session_name SaarProbe --timed 3 --terminate_after_timed 2>&1 | Select-Object -First 3
+    "presentmon probe $($probe[0]): $($out -join ' || ')" | Out-File -Append shots\info.txt
+  }
+}
+CtrlShift 0x25; CtrlShift 0x25; ShotTop "81-game-left"
+CtrlShift 0x26; ShotTop "82-game-info-left"
+CtrlShift 0x28; CtrlShift 0x28; ShotTop "83-game-modest-left"
+CtrlShift 0x27; CtrlShift 0x27; CtrlShift 0x26; Start-Sleep 3; ShotTop "84-game-standard-right"
+CtrlShift 0x20 0; Start-Sleep 1; ShotTop "85-game-island-shown" 140
+CtrlShift 0x20 0; Start-Sleep 1; ShotTop "86-game-bar-again"
+Stop-Process -Id $gp.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep 5; ShotTop "87-after-game"
+# Кнопка «Разрешить» запускает копию Saar с правами администратора; здесь проверка и так от администратора — сразу копия.
+$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$gr = Start-Process "src-tauri\target\release\saar.exe" -ArgumentList "--saar-perf-access", $sid -PassThru -Wait
+$member = & $ps5 -NoProfile -Command "[bool](Get-LocalGroupMember -SID 'S-1-5-32-559' -ErrorAction SilentlyContinue | Where-Object { `$_.SID.Value -eq '$sid' })"
+"perf grant direct: exit=$($gr.ExitCode) member=$member" | Out-File -Append shots\info.txt
+$log = Get-Content shots\selftest.log -Encoding utf8
+"game bar: $(($log | Where-Object { $_ -match 'game=|game monitor|bar |fps |ping |perf |fullscreen exe' }) -join ' | ')" | Out-File -Append shots\info.txt
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue

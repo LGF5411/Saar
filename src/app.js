@@ -65,6 +65,9 @@ const S = {
   note: store.get('note', ''), rates: store.get('rates', null), ratesAt: store.get('ratesAt', 0), calc: null, ai: store.get('ai', 'duck'), aiq: store.get('aiq', ''), aiOut: store.get('aiOut', 'mini'),
   reminders: store.get('reminders', []), remError: false,
   gameOn: store.get('game', true), game: false, perf: false, perfFail: false, procs: null,
+  // Строка в игре: где (своё место для игры важнее общего), сколько показывать, счётчик кадров и его разрешение.
+  barSide: store.get('barSide', 'right'), barSides: store.get('barSides', {}), barMode: store.get('barMode', 'standard'),
+  gameExe: '', fps: null, ping: null, fpsOn: store.get('fpsOn', true), pmAccess: null, pmTool: true, pmBusy: false, pmMsg: '',
   auto: null, version: '',
   upd: { state: 'idle' }, updSeen: store.get('updSeen', ''), updLater: false,   // обновление: состояние проверки и скачивания
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
@@ -842,35 +845,173 @@ function pageAi() {
     <div class="set" style="margin-top:8px">${icon('globe', 18)}<span class="grow">Открывать в обычном браузере<small>включи, если сайт не даёт войти в мини-окне (так бывает со входом через Google)</small></span><button class="switch ${S.aiOut === 'browser' ? 'on' : ''}" data-a="ai-out" role="switch" aria-checked="${S.aiOut === 'browser'}" aria-label="Открывать в обычном браузере"><i></i></button></div>`;
 }
 
-/* ---------- игра: игровой режим и «перед игрой» ---------- */
-// В полноэкранной игре капсула не мешает: остаётся тонкая строка с нагрузкой, клики проходят сквозь неё.
+/* ---------- игра: игровой режим, строка в игре, «перед игрой» ---------- */
+// В полноэкранной игре капсула не мешает: остаётся строка с FPS и нагрузкой, клики проходят сквозь неё.
+// Стоит она справа сверху — у большинства игр там пусто; у игры может быть своё место (запоминается).
 const gamebar = document.getElementById('gamebar');
 let barText = '';
+const BAR_SIDES = [['left', 'Слева'], ['center', 'По центру'], ['right', 'Справа']];
+const BAR_MODES = [
+  ['modest', 'Скромный', 'FPS и время; остальное — только когда что-то не так (перегрев, пинг, заряд)'],
+  ['standard', 'Стандарт', 'FPS, видеокарта, процессор, память, пинг, мышь и время'],
+  ['info', 'Информативный', 'в две строки: ещё 1 % low, время кадра, задержка ввода, видеопамять и сеть'],
+];
+// Свои места по умолчанию для игр, где справа сверху свой интерфейс (совет Андрия: в Terraria — слева).
+const GAME_SIDES = { 'terraria.exe': 'left' };
+const gameName = (exe) => { const n = (exe || '').replace(/\.exe$/i, ''); return n ? n.charAt(0).toUpperCase() + n.slice(1) : ''; };
+const ownSide = (exe) => (exe && (S.barSides[exe] || GAME_SIDES[exe])) || null;
+const barSide = (exe = S.gameExe) => ownSide(exe) || S.barSide;
+const ms1 = (v) => (v < 10 ? v.toFixed(1).replace('.', ',') : String(Math.round(v)));
+const LAT_LABEL = { input: 'ввод', pc: 'задержка', display: 'до экрана' };
+// Строка из данных: d = { stats, fps, ping, periph, power }. Одна функция и для игры, и для образца на вкладке.
+function barHTML(mode, d) {
+  const s = d.stats, g = s && s.gpu, f = d.fps && d.fps.state === 'ok' && d.fps.frames ? d.fps : null;
+  const ping = d.ping && d.ping.ms != null ? d.ping.ms : null;
+  const m = d.periph && d.periph.devices.find((x) => !x.stale && periphPct(x) != null);
+  const mPct = m ? periphPct(m) : null, mLow = m && mPct <= 15 && !m.charging;
+  const bat = d.power && d.power.has_battery ? d.power : null, batLow = bat && bat.percent <= 15 && !bat.plugged;
+  const gpuHot = !!(g && g.temp >= 85), pingHot = ping != null && ping >= 100;
+  const sp = (hot, html) => `<span${hot ? ' class="hot"' : ''}>${html}</span>`;
+  const info = mode === 'info';
+  const fps = f ? sp(f.fps < 30, `<b>${Math.round(f.fps)}</b><small>FPS</small>`) : '';
+  const low = f && f.low ? sp(f.low < 30, `<small>1%</small>${Math.round(f.low)}`) : '';
+  const frame = f && f.frame_ms ? `<span><small>кадр</small>${ms1(f.frame_ms)}<small>мс</small></span>` : '';
+  const lat = f && f.latency_ms ? sp(f.latency_ms >= 60, `<small>${LAT_LABEL[f.latency] || 'задержка'}</small>${Math.round(f.latency_ms)}<small>мс</small>`) : '';
+  const gpu = g ? sp(gpuHot, `${icon('gpu', 12)}${g.temp}° · ${g.load}%${info && g.vram ? ` · <small>VRAM</small>${g.vram}%` : ''}`) : '';
+  const cpu = s ? sp(s.cpu >= 95, `${icon('cpu', 12)}${s.cpu}%`) : '';
+  const ram = s ? sp(s.ram >= 92, info && s.ram_total_gb ? `${icon('ram', 12)}${(s.ram_used_gb || 0).toFixed(1).replace('.', ',')}<small>/ ${Math.round(s.ram_total_gb)} ГБ</small>` : `${icon('ram', 12)}${s.ram}%`) : '';
+  const net = info && s && s.down != null ? `<span>${icon('down', 12)}${speed(s.down)}</span>` : '';
+  const pingH = ping != null ? sp(pingHot, `${icon('globe', 12)}${info ? '<small>пинг</small>' : ''}${ping}<small>мс</small>`) : '';
+  const mouse = m ? sp(mLow, `${icon(kindIcon(m.kind), 12)}${mPct}%`) : '';
+  const battery = bat ? sp(batLow, `${icon('battery', 12)}${bat.percent}%`) : '';
+  const time = `<span>${icon('clock', 12)}${clock(new Date())}</span>`;
+  let rows;
+  if (mode === 'modest') {
+    const first = fps || (g ? sp(gpuHot, `${icon('gpu', 12)}${g.temp}°`) : cpu);
+    rows = [[first, f && gpuHot ? gpu : '', pingHot ? pingH : '', mLow ? mouse : '', batLow ? battery : '', time]];
+  } else if (info) {
+    rows = [[fps, low, frame, lat, pingH], [gpu, cpu, ram, net, mouse, battery, time]];
+  } else {
+    rows = [[fps, gpu, cpu, ram, pingH, mouse, battery, time]];
+  }
+  return rows.map((r) => r.filter(Boolean).join('')).filter(Boolean).map((r) => `<div class="gb-row">${r}</div>`).join('');
+}
 function gameBar() {
   if (!S.game) return;
-  const s = S.stats, hot = (v, lim) => (v >= lim ? ' class="hot"' : '');
-  const parts = [];
-  if (s && s.gpu) parts.push(`<span${hot(s.gpu.temp, 85)}>${icon('gpu', 12)}${s.gpu.temp}° · ${s.gpu.load}%</span>`);
-  if (s) parts.push(`<span${hot(s.cpu, 95)}>${icon('cpu', 12)}${s.cpu}%</span>`, `<span${hot(s.ram, 92)}>${icon('ram', 12)}${s.ram}%</span>`);
-  const m = S.periph && S.periph.devices.find((d) => !d.stale && periphPct(d) != null);
-  if (m) parts.push(`<span${periphPct(m) <= 15 && !m.charging ? ' class="hot"' : ''}>${icon(kindIcon(m.kind), 12)}${periphPct(m)}%</span>`);
-  if (S.power && S.power.has_battery) parts.push(`<span${S.power.percent <= 15 && !S.power.plugged ? ' class="hot"' : ''}>${icon('battery', 12)}${S.power.percent}%</span>`);
-  parts.push(`<span>${icon('clock', 12)}${clock(new Date())}</span>`);
-  const html = parts.join('');
+  const html = barHTML(S.barMode, { stats: S.stats, fps: S.fps, ping: S.ping, periph: S.periph, power: S.power });
   if (html !== barText) { barText = html; gamebar.innerHTML = html; }
 }
+// Окно в игре переезжает в угол монитора с игрой, пока видна только строка; показал островок — он снова по центру.
+let barSent = '';
+function syncBar() {
+  const on = !!(S.game && S.mode === 'hidden'), side = barSide();
+  gamebar.dataset.side = side; gamebar.dataset.mode = S.barMode;
+  const key = `${on}:${side}`;
+  if (key !== barSent) { barSent = key; invoke('game_bar', { on, side }); }
+}
+// Место для игры (exe) или общее. Совпало с тем, что и так было бы, — своё место не хранится.
+function setBarSide(side, exe = S.gameExe) {
+  if (exe) {
+    if (side === (GAME_SIDES[exe] || S.barSide)) delete S.barSides[exe]; else S.barSides[exe] = side;
+    store.set('barSides', S.barSides);
+  } else { S.barSide = side; store.set('barSide', side); }
+  invoke('note', { text: `bar side=${side} exe=${exe || '-'} now=${barSide()}` });
+  syncBar(); render();
+}
+function setBarMode(mode) {
+  S.barMode = mode; store.set('barMode', mode);
+  invoke('note', { text: 'bar mode=' + mode });
+  barText = ''; syncBar(); gameBar(); render();
+}
 listen('game', (e) => {
-  S.game = !!e.payload;
-  invoke('note', { text: 'game=' + S.game });
+  const p = e.payload, on = p && typeof p === 'object' ? !!p.on : !!p;
+  S.game = on;
+  if (on) { S.gameExe = (p && p.exe) || ''; S.fps = null; S.ping = null; }      // имя игры остаётся после неё — для настроек на вкладке
+  invoke('note', { text: 'game=' + S.game + (on ? ` exe=${S.gameExe} side=${barSide()} mode=${S.barMode}` : '') });
   if (S.game) setMode('hidden'); else if (S.mode === 'hidden') setMode('compact');
-  gameBar(); layout();
+  barText = ''; gameBar(); layout();
 });
+// Ctrl+Shift+стрелки в игре: ← → двигают строку (место запоминается для этой игры), ↑ ↓ — больше или меньше данных.
+listen('bar-key', (e) => {
+  const k = e.payload;
+  if (k === 'left' || k === 'right') {
+    const order = BAR_SIDES.map((x) => x[0]), i = order.indexOf(barSide());
+    const next = order[Math.max(0, Math.min(order.length - 1, i + (k === 'left' ? -1 : 1)))];
+    if (next !== barSide()) setBarSide(next);
+  } else if (k === 'up' || k === 'down') {
+    const order = BAR_MODES.map((x) => x[0]), i = order.indexOf(S.barMode);
+    const next = order[Math.max(0, Math.min(order.length - 1, i + (k === 'up' ? 1 : -1)))];
+    if (next !== S.barMode) setBarMode(next);
+  }
+});
+let fpsNoted = 0;
+listen('fps', (e) => {
+  S.fps = e.payload;
+  if (S.fps && S.fps.state === 'ok' && Date.now() - fpsNoted > 5000) { fpsNoted = Date.now(); invoke('note', { text: `fps shown ${Math.round(S.fps.fps)} mode=${S.barMode}` }); }
+  if (S.fps && /^(denied|relogin)$/.test(S.fps.state) && S.pmAccess === 'ok') loadPm();
+  gameBar();
+  if (S.mode === 'open' && S.page === 'game') render();
+});
+listen('ping', (e) => { S.ping = e.payload; gameBar(); });
+// Разрешение Windows на счётчик кадров и сам счётчик (PresentMon рядом с программой).
+function loadPm() {
+  invoke('perf_access').then((r) => { if (r) { S.pmAccess = r.access; S.pmTool = !!r.tool; render(); } }).catch(() => {});
+}
+function pmGrant() {
+  if (S.pmBusy) return;
+  S.pmBusy = true; S.pmMsg = ''; render();
+  invoke('perf_grant').then((r) => {
+    S.pmBusy = false;
+    if (!r) { S.pmMsg = ''; }
+    else if (r.ok) { S.pmAccess = r.access || 'relogin'; S.pmMsg = ''; }
+    else S.pmMsg = r.cancelled ? 'Разрешение не дано: окно Windows закрыли. Можно нажать ещё раз.' : `Не получилось: ${r.error || 'ошибка Windows'}.`;
+    invoke('note', { text: `perf grant ok=${!!(r && r.ok)} access=${S.pmAccess}` });
+    render();
+  }).catch(() => { S.pmBusy = false; S.pmMsg = 'Не получилось открыть окно разрешения.'; render(); });
+}
+// Как кадры попадают на экран — подсказка для тех, кто гонится за задержкой.
+function presentNote(mode) {
+  if (!mode) return '';
+  if (/Independent Flip|Legacy Flip/i.test(mode)) return 'кадры идут на экран напрямую';
+  if (/Composed/i.test(mode)) return 'кадры идут через рабочий стол Windows (лишний кадр задержки) — в игре лучше «Полный экран»';
+  return '';
+}
 function loadProcs() {
   S.procs = null; render();
   invoke('top_apps').then((list) => {
     S.procs = list || [{ name: 'chrome.exe', cpu: 12, ram_mb: 2380, count: 24 }, { name: 'Telegram.exe', cpu: 1, ram_mb: 410, count: 1 }, { name: 'Figma.exe', cpu: 3, ram_mb: 1260, count: 6 }, { name: 'steamwebhelper.exe', cpu: 0, ram_mb: 520, count: 7 }];
     render();
   });
+}
+function barSettings() {
+  const exe = S.gameExe, name = gameName(exe), side = barSide(exe), own = exe && ownSide(exe);
+  const seg = (a, list, cur) => `<div class="seg" role="radiogroup">${list.map(([v, label]) => `<button class="cap small ${cur === v ? 'on' : ''}" data-a="${a}" data-v="${v}" role="radio" aria-checked="${cur === v}">${label}</button>`).join('')}</div>`;
+  const mode = BAR_MODES.find((m) => m[0] === S.barMode) || BAR_MODES[1];
+  // Образец: настоящие показатели компьютера; FPS и пинг — из игры, а без игры — пример.
+  const sample = S.fps && S.fps.state === 'ok' ? S.fps : { state: 'ok', fps: 144, low: 97, frame_ms: 6.9, latency_ms: 18, latency: 'input', frames: 144 };
+  const demoStats = S.stats || { cpu: 21, ram: 58, ram_used_gb: 9.3, ram_total_gb: 16, gpu: { temp: 67, load: 52, vram: 61 }, down: 2.1 * 1048576 };
+  const demo = barHTML(S.barMode, { stats: demoStats, fps: sample, ping: S.ping && S.ping.ms != null ? S.ping : { ms: 24 }, periph: S.periph, power: S.power });
+  const where = exe ? `в ${esc(name)}${S.game ? '' : ' (последняя игра)'}` : 'во всех играх';
+  const whereSub = own ? (S.barSides[exe] ? 'у этой игры своё место — запомнено' : 'для этой игры так удобнее: справа сверху у неё свой интерфейс') : exe ? 'выбор запомнится для этой игры' : 'справа сверху у большинства игр пусто; у игры может быть своё место';
+  const sideName = (v) => (BAR_SIDES.find((x) => x[0] === v) || ['', v])[1].toLowerCase();
+  const owns = Object.entries(S.barSides);
+  const chips = owns.length ? `<div class="chips">${owns.map(([e, v]) => `<button class="cap small" data-a="bar-reset" data-v="${esc(e)}" aria-label="Убрать своё место для ${esc(gameName(e))}">${esc(gameName(e))} — ${sideName(v)}${icon('x', 13)}</button>`).join('')}</div>` : '';
+  const f = S.fps;
+  const live = S.game && f && f.state === 'ok' ? `<div class="gb-live"><span>${Math.round(f.fps)}<small>FPS</small></span>${f.low ? `<span>${Math.round(f.low)}<small>1 % low</small></span>` : ''}<span>${ms1(f.frame_ms)}<small>мс кадр</small></span>${f.latency_ms ? `<span>${Math.round(f.latency_ms)}<small>мс ${LAT_LABEL[f.latency] || 'задержка'}</small></span>` : ''}${presentNote(f.mode) ? `<span>${presentNote(f.mode)}</span>` : ''}</div>` : '';
+  let fpsRow;
+  if (!S.pmTool) fpsRow = `<span class="grow">Счётчик кадров<small>файл счётчика не найден — переустанови Saar из последнего выпуска</small></span>`;
+  else if (S.pmAccess === 'ok') fpsRow = `<span class="grow">Счётчик кадров и задержки<small>${S.game && f && f.state === 'wait' ? 'жду кадры игры…' : S.game && f && f.state === 'stopped' ? 'счётчик остановился — перезапущу сам' : 'FPS, 1 % low, время кадра и задержка ввода — данные Windows, в игру ничего не встраивается'}</small>${live}</span><button class="switch ${S.fpsOn ? 'on' : ''}" data-a="fps-toggle" role="switch" aria-checked="${S.fpsOn}" aria-label="Счётчик кадров"><i></i></button>`;
+  else if (S.pmAccess === 'relogin') fpsRow = `<span class="grow">Счётчик кадров: почти готово<small>выйди из учётной записи Windows и зайди снова (или перезагрузи компьютер) — после этого в строке появится FPS</small></span>${icon('check', 18)}`;
+  else if (S.pmAccess === 'none') fpsRow = `<span class="grow">Счётчик кадров и задержки<small>${S.pmMsg || 'Windows показывает кадры игр только с разрешения. Один раз нажми и подтверди в окне Windows — как для FPS в Xbox Game Bar'}</small></span><button class="cap small fill" data-a="perf-grant" ${S.pmBusy ? 'disabled' : ''}>${S.pmBusy ? 'Жду окно Windows…' : 'Разрешить'}</button>`;
+  else fpsRow = `<span class="grow">Счётчик кадров<small>проверяю разрешение…</small></span>`;
+  return `
+    <div class="sect">${icon('monitor', 13)}Строка в игре</div>
+    <div class="gb-demo" data-side="${side}" data-mode="${S.barMode}"><div class="gbar" data-mode="${S.barMode}" data-side="${side}">${demo}</div><small class="gb-note">так строка выглядит в игре</small></div>
+    <div class="set">${icon('expand', 18)}<span class="grow">Где ${where}<small>${whereSub}</small></span>${seg('bar-side', BAR_SIDES, side)}</div>
+    ${chips}
+    <div class="set">${icon('sliders', 18)}<span class="grow">Сколько показывать<small>${mode[2]}</small></span>${seg('bar-mode', BAR_MODES.map((m) => [m[0], m[1]]), S.barMode)}</div>
+    <div class="set">${icon('gauge', 18)}${fpsRow}</div>
+    <div class="hint pad">${icon('keyboard', 13)}В игре: Ctrl+Shift+← → — сдвинуть строку (запомнится для этой игры), Ctrl+Shift+↑ ↓ — больше или меньше данных. Пинг — до ближайшего сервера интернета (1.1.1.1); пинг до сервера игры показывает сама игра.</div>`;
 }
 function pageGame() {
   const sw = (a, on, label) => `<button class="switch ${on ? 'on' : ''}" data-a="${a}" role="switch" aria-checked="${!!on}" aria-label="${label}"><i></i></button>`;
@@ -879,7 +1020,8 @@ function pageGame() {
     : !S.procs.length ? `<div class="hint pad">${icon('check', 13)}Тяжёлых программ в фоне нет</div>`
     : S.procs.map((p) => { const ask = S.confirm === 'close:' + p.name; return `<div class="proc"><span class="p-name">${esc(p.name.replace(/\.exe$/i, ''))}${p.count > 1 ? `<small>×${p.count}</small>` : ''}</span><span class="p-val">${icon('cpu', 13)}${p.cpu}%</span><span class="p-val">${icon('ram', 13)}${mem(p.ram_mb)}</span><button class="cap small ${ask ? 'ask' : ''}" data-a="proc-close" data-v="${esc(p.name)}">${icon('x', 14)}${ask ? 'Точно закрыть?' : 'Закрыть'}</button></div>`; }).join('');
   return `
-    <div class="set">${icon('gamepad', 18)}<span class="grow">Игровой режим<small>в игре вместо капсулы тонкая строка с нагрузкой, сообщения молчат; показать островок — Ctrl+Shift+Пробел</small></span>${sw('game-toggle', S.gameOn, 'Игровой режим')}</div>
+    <div class="set">${icon('gamepad', 18)}<span class="grow">Игровой режим<small>в игре вместо капсулы строка с FPS и нагрузкой, сообщения молчат; показать островок — Ctrl+Shift+Пробел</small></span>${sw('game-toggle', S.gameOn, 'Игровой режим')}</div>
+    ${S.gameOn ? barSettings() : ''}
     <div class="set">${icon('bolt', 18)}<span class="grow">Максимальная производительность<small>${S.perfFail ? 'в этой Windows такой схемы питания нет — включить не удалось' : 'схема питания Windows на время игры; потом выключи — меньше шума и нагрева'}</small></span>${sw('perf-toggle', S.perf, 'Максимальная производительность')}</div>
     <div class="sect">${icon('gauge', 13)}Кто сейчас нагружает компьютер<span class="grow"></span><button class="cap small" data-a="proc-refresh">${icon('restart', 14)}Обновить</button></div>
     <div class="scroll">${rows}</div>
@@ -1448,7 +1590,8 @@ function signature(list, cur) {
   return JSON.stringify([
     list.map((a) => a.id + a.kind), cur && cur.id, S.page, S.newMin, S.mode,
     S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state, S.snip && [S.snip.kind, S.snip.ok, S.snip.text, S.snip.path, S.snip.out, S.snip.failed],
-    S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.ai, S.aiOut, S.reminders.map((r) => r.id), S.remError,
+    S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.barSide, S.barMode, JSON.stringify(S.barSides), S.gameExe, S.fpsOn, S.pmAccess, S.pmTool, S.pmBusy, S.pmMsg,
+    S.page === 'game' && S.fps && [S.fps.state, Math.round(S.fps.fps || 0), Math.round(S.fps.low || 0), Math.round(S.fps.latency_ms || 0), S.fps.mode], S.page === 'game' && S.ping && S.ping.ms, S.ai, S.aiOut, S.reminders.map((r) => r.id), S.remError,
     S.shelf.map((f) => [f.path, f.size, f.missing, f.dir]), S.shelfSel, S.dropping, S.dragOut, S.shelfMsg && S.shelfMsg.text,
     S.clipImgs.map((m) => m.id), S.clipLast, S.cimgMsg && S.cimgMsg.text, S.radios && JSON.stringify(S.radios), S.radioDenied,
     S.notes.map((n) => [n.id, n.kind, n.title, n.kind === 'list' ? n.items.map((i) => i.id + i.done) : '']), S.noteCur, S.noteRename, S.clean && JSON.stringify(S.clean), S.cleanMsg,
@@ -1974,6 +2117,7 @@ function layout(list = stack()) {
     bubble.style.transform = 'translateX(-18px)'; buddy.style.transform = 'translateX(-18px)';
   }
   document.documentElement.classList.toggle('game', S.game && S.mode === 'hidden');
+  syncBar();
   $('#g-buddy').classList.toggle('lit', S.mini.id === 'claude' && S.mode === 'compact');
   flow();
   bubble.classList.toggle('on', hasBubble);
@@ -1998,7 +2142,7 @@ function setMode(mode) {
 function go(page) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
-  if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); }
+  if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); loadPm(); }
   if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); loadRadios(); }
   if (page === 'pc') loadClean();
   if (page !== 'note') S.noteRename = null;
@@ -2226,6 +2370,11 @@ const actions = {
   'ask-ai': () => ask('ai'),
   'ask-next': () => { const typed = ($('#ask') || {}).value || ''; S.ai = AIS[(AIS.indexOf(aiNow()) + 1) % AIS.length][0]; store.set('ai', S.ai); render(); const el = $('#ask'); if (el) el.value = typed; },
   'game-toggle': () => { S.gameOn = !S.gameOn; store.set('game', S.gameOn); invoke('game_mode', { on: S.gameOn }); render(); },
+  'bar-side': (v) => setBarSide(v),
+  'bar-mode': (v) => setBarMode(v),
+  'bar-reset': (v) => { delete S.barSides[v]; store.set('barSides', S.barSides); invoke('note', { text: `bar reset exe=${v}` }); syncBar(); render(); },
+  'fps-toggle': () => { S.fpsOn = !S.fpsOn; store.set('fpsOn', S.fpsOn); invoke('fps_enable', { on: S.fpsOn }); if (!S.fpsOn) S.fps = null; barText = ''; gameBar(); render(); },
+  'perf-grant': () => pmGrant(),
   'perf-toggle': () => { const want = !S.perf; invoke('power_plan', { high: want }).then((ok) => { if (ok || !T) { S.perf = want; S.perfFail = false; } else S.perfFail = true; render(); }); },
   'proc-refresh': () => loadProcs(),
   out: (v) => {
@@ -2521,6 +2670,8 @@ setInterval(loadWeather, 15 * 60e3);
   invoke('peripherals_refresh');
   if (S.shelf.length) shelfRefresh();
   invoke('game_mode', { on: S.gameOn });
+  invoke('fps_enable', { on: S.fpsOn });
+  loadPm();
   if (T) invoke('tr_hotkey', { on: S.trKey }).then((ok) => { S.trHot = !!ok; render(); }).catch(() => {});
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
   loadRates();

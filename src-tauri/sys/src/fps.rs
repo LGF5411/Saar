@@ -1,0 +1,330 @@
+//! Счётчик кадров для игровой строки: разбор CSV, который Intel PresentMon печатает по строке на кадр.
+//! Здесь только чистая логика (проверяется тестами и на Linux); сам PresentMon запускает приложение.
+//! Колонки ищутся по названию: у разных версий PresentMon их набор и порядок различаются.
+use serde::Serialize;
+use std::collections::VecDeque;
+
+/// Что показывают игровая строка и вкладка «Игра».
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct FpsNow {
+    /// Кадров в секунду за последнюю секунду.
+    pub fps: f32,
+    /// «1 % low»: средний FPS самого медленного 1 % кадров за последние 20 секунд; 0 — пока мало кадров.
+    pub low: f32,
+    /// Среднее время кадра за последнюю секунду, мс.
+    pub frame_ms: f32,
+    /// Задержка, мс (см. latency).
+    pub latency_ms: Option<f32>,
+    /// Какая это задержка: "pc" — PC Latency (игры с Reflex), "input" — от нажатия или движения мыши
+    /// до кадра на экране, "display" — от начала кадра до экрана (когда ввода не было).
+    pub latency: String,
+    /// Как кадры попадают на экран: «Hardware: Independent Flip» — напрямую, «Composed: Flip» — через DWM.
+    pub mode: String,
+    /// Кадров за последнюю секунду.
+    pub frames: u32,
+    /// Всего кадров с начала — по нему видно, что игра перестала рисовать (пауза, загрузка).
+    pub total: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Frame {
+    /// Время начала кадра, мс.
+    t: f64,
+    /// Время от прошлого кадра, мс.
+    between: f32,
+    pcl: Option<f32>,
+    input: Option<f32>,
+    display: Option<f32>,
+}
+
+/// Номера колонок в CSV.
+#[derive(Clone, Debug, Default)]
+struct Cols {
+    count: usize,
+    between: usize,
+    time: Option<usize>,
+    /// Время в секундах (PresentMon 1.x: TimeInSeconds), а не в миллисекундах (2.6: TimeInMs).
+    seconds: bool,
+    pcl: Option<usize>,
+    input: Option<usize>,
+    click: Option<usize>,
+    display: Option<usize>,
+    mode: Option<usize>,
+}
+
+/// Кадры за последние 20 секунд и разбор новых строк.
+pub struct FrameLog {
+    cols: Cols,
+    frames: VecDeque<Frame>,
+    /// Часы, если в CSV нет колонки времени: сумма интервалов между кадрами.
+    clock: f64,
+    mode: String,
+    total: u64,
+}
+
+const KEEP_MS: f64 = 20_000.0;
+
+/// Название колонки без регистра, кавычек и приставки «Ms»: «MsBetweenPresents» → «betweenpresents».
+fn norm(header: &str) -> String {
+    let h = header.trim().trim_matches('"').to_ascii_lowercase();
+    match h.strip_prefix("ms") {
+        Some(rest) if !rest.is_empty() => rest.to_string(),
+        _ => h,
+    }
+}
+
+/// Число из ячейки; «NA», пусто, ноль и мусор — нет значения.
+fn num(cell: Option<&&str>) -> Option<f32> {
+    let v: f32 = cell?.trim().parse().ok()?;
+    (v.is_finite() && v > 0.0).then_some(v)
+}
+
+impl FrameLog {
+    /// Строка заголовка CSV → разборщик. До заголовка PresentMon может печатать предупреждения — для них None.
+    pub fn from_header(line: &str) -> Option<Self> {
+        let names: Vec<String> = line.split(',').map(norm).collect();
+        let find = |want: &[&str]| names.iter().position(|n| want.contains(&n.as_str()));
+        // Интервал между кадрами: MsBetweenPresents (1.x и 2.6); у 2.0–2.4 с метриками v2 — FrameTime.
+        let between = find(&["betweenpresents"]).or_else(|| find(&["betweenappstart"])).or_else(|| find(&["frametime"]))?;
+        // Время кадра: 2.6 по умолчанию пишет TimeInMs и CPUStartTimeInMs, 1.x — TimeInSeconds, 2.0–2.4 — CPUStartTime (мс).
+        let (time, seconds) = [
+            ("timeinms", false),
+            ("cpustarttimeinms", false),
+            ("cpustarttime", false),
+            ("cpustartqpctime", false),
+            ("timeinseconds", true),
+            ("cpustarttimeinseconds", true),
+        ]
+        .iter()
+        .find_map(|(name, seconds)| find(&[name]).map(|i| (Some(i), *seconds)))
+        .unwrap_or((None, false));
+        let cols = Cols {
+            count: names.len(),
+            between,
+            time,
+            seconds,
+            pcl: find(&["pclatency"]),
+            input: find(&["allinputtophotonlatency"]),
+            click: find(&["clicktophotonlatency"]),
+            display: find(&["displaylatency"]).or_else(|| find(&["untildisplayed"])),
+            mode: find(&["presentmode"]),
+        };
+        Some(FrameLog { cols, frames: VecDeque::new(), clock: 0.0, mode: String::new(), total: 0 })
+    }
+
+    /// Строка данных — один кадр. Битые строки пропускаются.
+    pub fn push(&mut self, line: &str) {
+        let cells: Vec<&str> = line.split(',').collect();
+        if cells.len() < self.cols.count {
+            return;
+        }
+        let Some(between) = num(cells.get(self.cols.between)) else { return };
+        let t = match self.cols.time.and_then(|i| cells.get(i)).and_then(|c| c.trim().parse::<f64>().ok()) {
+            Some(v) if v.is_finite() => if self.cols.seconds { v * 1000.0 } else { v },
+            _ => self.clock + between as f64,
+        };
+        self.clock = t;
+        let input = num(self.cols.input.and_then(|i| cells.get(i))).or_else(|| num(self.cols.click.and_then(|i| cells.get(i))));
+        let frame = Frame {
+            t,
+            between,
+            pcl: num(self.cols.pcl.and_then(|i| cells.get(i))),
+            input,
+            display: num(self.cols.display.and_then(|i| cells.get(i))),
+        };
+        if let Some(mode) = self.cols.mode.and_then(|i| cells.get(i)) {
+            let mode = mode.trim();
+            if !mode.is_empty() && mode != "NA" && mode != self.mode {
+                self.mode = mode.to_string();
+            }
+        }
+        self.frames.push_back(frame);
+        self.total += 1;
+        while self.frames.front().is_some_and(|f| f.t < t - KEEP_MS) {
+            self.frames.pop_front();
+        }
+    }
+
+    /// Показания на сейчас.
+    pub fn now(&self) -> FpsNow {
+        let Some(last) = self.frames.back() else {
+            return FpsNow { total: self.total, ..Default::default() };
+        };
+        let within = |ms: f64| self.frames.iter().rev().take_while(move |f| f.t > last.t - ms);
+        let (n, sum) = within(1000.0).fold((0u32, 0f32), |(n, s), f| (n + 1, s + f.between));
+        let fps = if sum > 0.0 { 1000.0 * n as f32 / sum } else { 0.0 };
+        let frame_ms = if n > 0 { sum / n as f32 } else { 0.0 };
+        // «1 % low»: средний FPS самого медленного 1 % кадров за 20 секунд (так считают обзорщики железа:
+        // видно рывки, которых не видно в среднем). Меньше 50 кадров — рано судить.
+        let low = if self.frames.len() >= 50 {
+            let mut times: Vec<f32> = self.frames.iter().map(|f| f.between).collect();
+            times.sort_by(|a, b| b.total_cmp(a));
+            let k = ((times.len() as f32 * 0.01).ceil() as usize).max(1);
+            let slow = times[..k].iter().sum::<f32>() / k as f32;
+            if slow > 0.0 { 1000.0 / slow } else { 0.0 }
+        } else {
+            0.0
+        };
+        let mean = |values: Vec<f32>| (!values.is_empty()).then(|| values.iter().sum::<f32>() / values.len() as f32);
+        let (latency_ms, latency) = if let Some(v) = mean(within(2000.0).filter_map(|f| f.pcl).collect()) {
+            (Some(v), "pc")
+        } else if let Some(v) = mean(within(3000.0).filter_map(|f| f.input).collect()) {
+            (Some(v), "input")
+        } else if let Some(v) = mean(within(1000.0).filter_map(|f| f.display).collect()) {
+            (Some(v), "display")
+        } else {
+            (None, "")
+        };
+        FpsNow { fps, low, frame_ms, latency_ms, latency: latency.to_string(), mode: self.mode.clone(), frames: n, total: self.total }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Заголовок консольного PresentMon 2.6.0 с параметрами, с которыми его запускает Saar
+    /// (CsvOutput.cpp: WriteCsvHeader<FrameMetrics>, время по умолчанию — в миллисекундах).
+    const PM26: &str = "Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,TimeInMs,MsBetweenSimulationStart,MsBetweenPresents,MsBetweenDisplayChange,MsInPresentAPI,MsRenderPresentLatency,MsUntilDisplayed,CPUStartTimeInMs,MsBetweenAppStart,MsCPUBusy,MsCPUWait,MsGPULatency,MsGPUTime,MsGPUBusy,MsGPUWait,MsAnimationError,AnimationTime,MsFlipDelay,MsAllInputToPhotonLatency,MsClickToPhotonLatency";
+
+    fn na(v: Option<f32>) -> String {
+        v.map(|v| format!("{v:.4}")).unwrap_or_else(|| "NA".into())
+    }
+
+    /// Строка кадра PresentMon 2.6: время (мс), интервал, задержки (None → «NA»).
+    fn row(t: f64, between: f32, input: Option<f32>, display: Option<f32>) -> String {
+        format!(
+            "cs2.exe,4242,0x1F2E3D4C,DXGI,0,512,1,Hardware: Independent Flip,{t:.4},NA,{between:.14},{between:.14},0.21,6.03,{},{:.4},{between:.4},3.1000,1.2000,0.5000,5.0000,4.8000,0.2000,NA,NA,NA,{},NA",
+            na(display),
+            t - 2.5,
+            na(input)
+        )
+    }
+
+    /// То же с --track_pc_latency: колонка MsPCLatency сразу после MsUntilDisplayed.
+    fn with_pcl(header: &str) -> String {
+        header.replace("MsUntilDisplayed,", "MsUntilDisplayed,MsPCLatency,")
+    }
+    fn row_pcl(t: f64, between: f32, pcl: f32) -> String {
+        let r = row(t, between, None, Some(10.0));
+        let cells: Vec<&str> = r.split(',').collect();
+        let pcl = format!("{pcl:.4}");
+        let mut out: Vec<&str> = cells[..15].to_vec();
+        out.push(&pcl);
+        out.extend_from_slice(&cells[15..]);
+        out.join(",")
+    }
+
+    #[test]
+    fn header_and_warnings() {
+        assert!(FrameLog::from_header("warning: some processes may not be visible without administrator privilege").is_none());
+        assert!(FrameLog::from_header("error: failed to start trace session: access denied.").is_none());
+        let log = FrameLog::from_header(PM26).expect("заголовок PresentMon 2.6");
+        assert_eq!(log.cols.count, 28);
+        assert_eq!(log.cols.between, 10);
+        assert_eq!((log.cols.time, log.cols.seconds), (Some(8), false));
+        assert_eq!(log.cols.display, Some(14));
+        assert_eq!((log.cols.input, log.cols.click, log.cols.pcl), (Some(26), Some(27), None));
+        assert_eq!(log.cols.mode, Some(7));
+        let log = FrameLog::from_header(&with_pcl(PM26)).unwrap();
+        assert_eq!((log.cols.pcl, log.cols.display, log.cols.input), (Some(15), Some(14), Some(27)));
+        assert_eq!(row(0.0, 16.6, None, None).split(',').count(), 28);
+    }
+
+    #[test]
+    fn steady_sixty() {
+        let mut log = FrameLog::from_header(PM26).unwrap();
+        for i in 0..600 {
+            log.push(&row(1000.0 + i as f64 * 16.667, 16.667, None, Some(12.0)));
+        }
+        let now = log.now();
+        assert!((now.fps - 60.0).abs() < 0.5, "{now:?}");
+        assert!((now.frame_ms - 16.667).abs() < 0.05);
+        assert!((now.low - 60.0).abs() < 0.5);
+        assert_eq!(now.latency, "display");
+        assert_eq!(now.latency_ms, Some(12.0));
+        assert_eq!(now.mode, "Hardware: Independent Flip");
+        assert_eq!(now.total, 600);
+    }
+
+    #[test]
+    fn slow_frames_pull_low_down() {
+        let mut log = FrameLog::from_header(PM26).unwrap();
+        let mut t = 0.0;
+        for i in 0..1000 {
+            let between = if i % 100 == 50 { 50.0 } else { 7.0 };     // 1 % кадров по 50 мс (20 FPS)
+            t += between as f64;
+            log.push(&row(t, between, None, Some(9.0)));
+        }
+        let now = log.now();
+        assert!(now.fps > 120.0, "{now:?}");
+        assert!((now.low - 20.0).abs() < 0.5, "{now:?}");
+    }
+
+    #[test]
+    fn latency_kinds() {
+        let mut log = FrameLog::from_header(PM26).unwrap();
+        for i in 0..200 {
+            let input = (i % 10 == 0).then_some(24.0);      // ввод был не в каждом кадре
+            log.push(&row(i as f64 * 8.0, 8.0, input, Some(10.0)));
+        }
+        let now = log.now();
+        assert_eq!(now.latency, "input");
+        assert_eq!(now.latency_ms, Some(24.0));
+        // Игра с PC Latency (Reflex), PresentMon запущен с --track_pc_latency.
+        let mut log = FrameLog::from_header(&with_pcl(PM26)).unwrap();
+        for i in 0..200 {
+            log.push(&row_pcl(i as f64 * 8.0, 8.0, 15.0));
+        }
+        assert_eq!(log.now().latency, "pc");
+        assert_eq!(log.now().latency_ms, Some(15.0));
+    }
+
+    #[test]
+    fn frames_only_mode() {
+        // --no_track_display --no_track_gpu --no_track_input: только кадры, без режима показа и задержек.
+        let lite = "Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,TimeInMs,MsBetweenSimulationStart,MsBetweenPresents,MsInPresentAPI,MsRenderPresentLatency,CPUStartTimeInMs,MsBetweenAppStart,MsCPUBusy,MsCPUWait";
+        let mut log = FrameLog::from_header(lite).expect("только кадры");
+        assert_eq!((log.cols.between, log.cols.time, log.cols.display, log.cols.input, log.cols.mode), (8, Some(6), None, None, None));
+        for i in 0..200 {
+            let t = 5000.0 + i as f64 * 15.625;
+            log.push(&format!("powershell.exe,4452,0x2A0B,DXGI,0,0,{t:.4},NA,15.6250,0.0812,0.4100,{:.4},15.6250,0.9000,14.7250", t - 1.0));
+        }
+        let now = log.now();
+        assert!((now.fps - 64.0).abs() < 0.5, "{now:?}");
+        assert_eq!((now.latency_ms, now.mode.as_str(), now.total), (None, "", 200));
+    }
+
+    #[test]
+    fn version_two_metrics() {
+        // PresentMon 2.0–2.4 (или 2.6 с --v2_metrics): FrameTime вместо MsBetweenPresents, CPUStartTime в мс.
+        let v2 = "Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,CPUStartTime,FrameTime,CPUBusy,CPUWait,GPULatency,GPUTime,GPUBusy,GPUWait,DisplayLatency,DisplayedTime,AnimationError,AnimationTime,MsFlipDelay,AllInputToPhotonLatency,ClickToPhotonLatency";
+        let mut log = FrameLog::from_header(v2).expect("метрики v2");
+        assert_eq!((log.cols.between, log.cols.time, log.cols.seconds, log.cols.display), (9, Some(8), false, Some(16)));
+        for i in 0..300 {
+            log.push(&format!("game.exe,7,0x1,DXGI,1,0,0,Composed: Flip,{:.4},6.9444,5.0,1.9,0.4,5.1,5.1,0.0,18.5,6.9444,NA,NA,NA,NA,NA", i as f64 * 6.9444));
+        }
+        let now = log.now();
+        assert!((now.fps - 144.0).abs() < 1.0, "{now:?}");
+        assert_eq!((now.latency.as_str(), now.latency_ms), ("display", Some(18.5)));
+    }
+
+    #[test]
+    fn version_one_and_broken_rows() {
+        let v1 = "Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,WasBatched,DwmNotified,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents,msUntilRenderComplete,msUntilDisplayed";
+        let mut log = FrameLog::from_header(v1).expect("заголовок PresentMon 1.x");
+        assert!(log.cols.seconds);
+        for i in 0..240 {
+            log.push(&format!("game.exe,1,0x1,DXGI,1,0,0,Composed: Flip,0,1,0,{:.5},0.1,8.3333,4.0,20.5", i as f64 * 0.0083333));
+        }
+        log.push("game.exe,1,0x1");                        // обрезанная строка
+        log.push("game.exe,1,0x1,DXGI,1,0,0,Composed: Flip,0,1,1,2.0,0.1,NA,4.0,NA");     // кадр без интервала
+        let now = log.now();
+        assert!((now.fps - 120.0).abs() < 1.0, "{now:?}");
+        assert_eq!(now.latency, "display");
+        assert_eq!(now.latency_ms, Some(20.5));
+        assert_eq!(now.mode, "Composed: Flip");
+        assert_eq!(now.total, 240);
+        assert_eq!(FrameLog::from_header(v1).unwrap().now(), FpsNow::default());
+    }
+}

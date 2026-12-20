@@ -3,8 +3,8 @@
 //! Клики оно ловит только там, где нарисован островок (см. hit_loop).
 use base64::Engine;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -49,6 +49,12 @@ struct Shared {
     dancing: AtomicBool,
     /// Игровой режим включён: в игре островок не прячется целиком, а оставляет тонкую строку.
     game_mode: AtomicBool,
+    /// Игра на весь экран прямо сейчас.
+    game: Mutex<Option<GameNow>>,
+    /// Игровая строка видна (игра идёт, островок спрятан) и с какой стороны экрана: left · center · right.
+    bar: Mutex<(bool, String)>,
+    /// Счётчик кадров включён на вкладке «Игра».
+    fps_on: AtomicBool,
     /// Режим окна выделения области: area · text · qr · color.
     snip: Mutex<String>,
     /// Интерфейс попросил перечитать заряд мыши прямо сейчас.
@@ -1018,6 +1024,336 @@ fn game_mode(state: State<Shared>, on: bool) {
     state.game_mode.store(on, Ordering::Relaxed);
 }
 
+/* ---------- игровая строка: место, счётчик кадров (Intel PresentMon), пинг ---------- */
+/// Копия Saar с этим ключом (её запускает окно UAC) добавляет пользователя в группу
+/// «Пользователи журналов производительности» и сразу выходит.
+const PERF_ACCESS_ARG: &str = "--saar-perf-access";
+/// Своё имя сеанса ETW, чтобы не мешать другим счётчикам (PresentMon, CapFrameX).
+const FPS_SESSION: &str = "SaarFPS";
+/// В игре: Ctrl+Shift+← → двигают строку, ↑ ↓ — больше или меньше данных. Только пока идёт игра.
+const BAR_KEYS: [&str; 4] = ["ctrl+shift+ArrowLeft", "ctrl+shift+ArrowRight", "ctrl+shift+ArrowUp", "ctrl+shift+ArrowDown"];
+
+/// Игра на весь экран: процесс, имя exe и монитор (x, y, ширина, высота в пикселях экрана).
+#[derive(Clone, Debug)]
+struct GameNow {
+    pid: u32,
+    monitor: Option<[i32; 4]>,
+}
+
+/// Игровая строка: видна ли (в игре и островок спрятан) и с какой стороны экрана.
+#[tauri::command]
+fn game_bar(app: AppHandle, state: State<Shared>, on: bool, side: String) {
+    let side = if matches!(side.as_str(), "left" | "right") { side } else { "center".to_string() };
+    let changed = {
+        let mut bar = state.bar.lock().unwrap();
+        let changed = bar.0 != on || bar.1 != side;
+        *bar = (on, side.clone());
+        changed
+    };
+    if changed {
+        selftest(format!("bar on={on} side={side}"));
+        if let Some(window) = app.get_webview_window("main") {
+            place(&window);
+        }
+    }
+}
+
+/// Счётчик кадров включён или выключен на вкладке «Игра».
+#[tauri::command]
+fn fps_enable(state: State<Shared>, on: bool) {
+    state.fps_on.store(on, Ordering::Relaxed);
+}
+
+/// PresentMon кладёт рядом с программой установщик: bin\PresentMon.exe.
+fn presentmon_path() -> Option<std::path::PathBuf> {
+    let path = std::env::current_exe().ok()?.parent()?.join("bin").join("PresentMon.exe");
+    path.is_file().then_some(path)
+}
+
+/// Есть ли разрешение на счётчик кадров и сам счётчик.
+#[tauri::command(async)]
+fn perf_access() -> serde_json::Value {
+    let access = saar_sys::perf_access();
+    let tool = presentmon_path().is_some();
+    selftest(format!("perf access={access} tool={tool}"));
+    serde_json::json!({ "access": access, "tool": tool })
+}
+
+/// «Разрешить»: копия Saar с правами администратора (Windows покажет окно UAC) добавляет пользователя
+/// в группу «Пользователи журналов производительности» — так же разрешает FPS Xbox Game Bar.
+/// Windows применит это после выхода из учётной записи и входа.
+#[tauri::command(async)]
+fn perf_grant() -> serde_json::Value {
+    let (Some(sid), Ok(exe)) = (saar_sys::user_sid(), std::env::current_exe()) else {
+        return serde_json::json!({ "ok": false, "error": "не удалось узнать учётную запись" });
+    };
+    let result = saar_sys::run_elevated(&exe.to_string_lossy(), &format!("{PERF_ACCESS_ARG} {sid}"), 60_000);
+    selftest(format!("perf grant {result:?}"));
+    match result {
+        Ok(0) => serde_json::json!({ "ok": true, "access": saar_sys::perf_access() }),
+        Ok(code) => serde_json::json!({ "ok": false, "error": format!("Windows не дала добавить в группу (код {code})") }),
+        Err(1223) => serde_json::json!({ "ok": false, "cancelled": true }),
+        Err(code) => serde_json::json!({ "ok": false, "error": format!("окно разрешения не открылось (код {code})") }),
+    }
+}
+
+#[cfg(windows)]
+fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000)      // CREATE_NO_WINDOW: без окна консоли
+}
+#[cfg(not(windows))]
+fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    cmd
+}
+
+/// Что прочитано из идущего PresentMon: кадры и строки до заголовка или из ошибок (для журнала и причины отказа).
+#[derive(Default)]
+struct FpsFeed {
+    frames: Option<saar_sys::fps::FrameLog>,
+    notes: Vec<String>,
+}
+
+struct FpsRun {
+    child: std::process::Child,
+    target: String,
+    feed: Arc<Mutex<FpsFeed>>,
+    started: Instant,
+    /// Только кадры, без слежения до экрана: так PresentMon видит кадры там, где полное слежение
+    /// ничего не даёт (виртуальные машины, редкие драйверы). Задержки в этом режиме нет.
+    lite: bool,
+}
+
+/// Сколько ждать первого кадра с полным слежением, прежде чем перейти на «только кадры».
+const FPS_LITE_AFTER: Duration = Duration::from_secs(8);
+
+/// Запустить PresentMon для игры: target — id процесса (или имя exe — только в проверочном запуске).
+fn fps_start(tool: &std::path::Path, target: &str, lite: bool) -> Result<FpsRun, String> {
+    use std::io::BufRead;
+    use std::process::Stdio;
+    let mut cmd = std::process::Command::new(tool);
+    cmd.args(["--output_stdout", "--no_console_stats", "--stop_existing_session", "--session_name", FPS_SESSION, "--terminate_on_proc_exit"]);
+    match target.parse::<u32>() {
+        Ok(pid) => cmd.args(["--process_id", &pid.to_string()]),
+        Err(_) => cmd.args(["--process_name", target]),
+    };
+    if lite {
+        cmd.args(["--no_track_display", "--no_track_gpu", "--no_track_input"]);
+    }
+    no_window(&mut cmd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let feed = Arc::new(Mutex::new(FpsFeed::default()));
+    if let Some(out) = child.stdout.take() {
+        let feed = feed.clone();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                let mut feed = feed.lock().unwrap();
+                if let Some(frames) = feed.frames.as_mut() {
+                    frames.push(&line);
+                } else if let Some(frames) = saar_sys::fps::FrameLog::from_header(&line) {
+                    selftest(format!("fps header: {}", line.chars().take(600).collect::<String>()));
+                    feed.frames = Some(frames);
+                } else if feed.notes.len() < 8 && !line.trim().is_empty() {
+                    feed.notes.push(line);
+                }
+            }
+        });
+    }
+    if let Some(err) = child.stderr.take() {
+        let feed = feed.clone();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(err).lines().map_while(Result::ok) {
+                let mut feed = feed.lock().unwrap();
+                if feed.notes.len() < 8 && !line.trim().is_empty() {
+                    feed.notes.push(line);
+                }
+            }
+        });
+    }
+    Ok(FpsRun { child, target: target.to_string(), feed, started: Instant::now(), lite })
+}
+
+/// Остановить PresentMon. Сеанс ETW переживает убитый процесс — закрываем его отдельной командой.
+fn fps_stop(tool: &std::path::Path, mut run: FpsRun) {
+    let _ = run.child.kill();
+    let _ = run.child.wait();
+    let mut cmd = std::process::Command::new(tool);
+    cmd.args(["--terminate_existing_session", "--session_name", FPS_SESSION]);
+    if let Ok(mut child) = no_window(&mut cmd)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        for _ in 0..30 {
+            if !matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = child.kill();
+    }
+}
+
+/// Пока идёт игра и счётчик включён: PresentMon для её процесса, 2 раза в секунду — событие «fps».
+fn fps_loop(app: AppHandle) {
+    let mut run: Option<FpsRun> = None;
+    let mut retry_at = Instant::now();
+    let mut last_total = 0u64;
+    let mut moved_at = Instant::now();
+    let mut emitted_at = Instant::now();
+    let mut logged_at = Instant::now();
+    let mut said = String::new();
+    // Игра (процесс), для которой полное слежение не дало кадров: дальше — «только кадры».
+    let mut lite_for: Option<String> = None;
+    // Состояние без цифр («нет разрешения», «нет счётчика») — один раз, а не каждые полсекунды.
+    let say = |app: &AppHandle, said: &mut String, state: &str, note: &str| {
+        if said != state {
+            *said = state.to_string();
+            selftest(format!("fps state={state} {note}"));
+            let _ = app.emit("fps", serde_json::json!({ "state": state, "note": note }));
+        }
+    };
+    loop {
+        std::thread::sleep(Duration::from_millis(250));
+        let state = app.state::<Shared>();
+        let game = state.game.lock().unwrap().clone();
+        // В проверочном запуске на машине сборки «игра» ничего не рисует — можно считать кадры другой программы.
+        let want = match (&game, state.fps_on.load(Ordering::Relaxed)) {
+            (Some(g), true) => Some(std::env::var("SAAR_FPS_TARGET").ok().filter(|t| !t.is_empty()).unwrap_or_else(|| g.pid.to_string())),
+            _ => None,
+        };
+        let Some(tool) = presentmon_path() else {
+            if want.is_some() {
+                say(&app, &mut said, "missing", "");
+            }
+            continue;
+        };
+        if run.as_ref().is_some_and(|r| want.as_deref() != Some(r.target.as_str())) {
+            let r = run.take().unwrap();
+            selftest(format!("fps stop target={}", r.target));
+            fps_stop(&tool, r);
+        }
+        if want.is_none() {
+            said.clear();
+            lite_for = None;
+            continue;
+        }
+        if run.is_none() && Instant::now() >= retry_at {
+            let target = want.clone().unwrap_or_default();
+            match saar_sys::perf_access() {
+                "ok" => match fps_start(&tool, &target, lite_for.as_deref() == Some(target.as_str())) {
+                    Ok(r) => {
+                        selftest(format!("fps start target={target} lite={}", r.lite));
+                        say(&app, &mut said, "wait", "");
+                        run = Some(r);
+                        last_total = 0;
+                        moved_at = Instant::now();
+                    }
+                    Err(e) => {
+                        say(&app, &mut said, "error", &e);
+                        retry_at = Instant::now() + Duration::from_secs(30);
+                    }
+                },
+                access => {
+                    say(&app, &mut said, if access == "relogin" { "relogin" } else { "denied" }, "");
+                    retry_at = Instant::now() + Duration::from_secs(20);
+                }
+            }
+        }
+        let Some(r) = run.as_mut() else { continue };
+        if let Ok(Some(status)) = r.child.try_wait() {
+            let notes = r.feed.lock().unwrap().notes.join(" / ");
+            let denied = notes.to_lowercase().contains("access denied");
+            selftest(format!("fps exited {status:?}: {notes}"));
+            run = None;
+            said.clear();
+            say(&app, &mut said, if denied { "denied" } else { "stopped" }, &notes.chars().take(300).collect::<String>());
+            retry_at = Instant::now() + Duration::from_secs(15);
+            continue;
+        }
+        if !r.lite && r.started.elapsed() > FPS_LITE_AFTER && r.feed.lock().unwrap().frames.is_none() {
+            selftest(format!("fps lite target={}: no frames with display tracking in {} s", r.target, FPS_LITE_AFTER.as_secs()));
+            lite_for = Some(r.target.clone());
+            let r = run.take().unwrap();
+            fps_stop(&tool, r);
+            retry_at = Instant::now();
+            continue;
+        }
+        if emitted_at.elapsed() < Duration::from_millis(500) {
+            continue;
+        }
+        emitted_at = Instant::now();
+        let now = r.feed.lock().unwrap().frames.as_ref().map(|f| f.now());
+        let Some(now) = now else { continue };
+        if now.total != last_total {
+            last_total = now.total;
+            moved_at = Instant::now();
+        }
+        // Две секунды без кадров — игра на паузе, грузится или свернулась: старые цифры не показываем.
+        let fresh = moved_at.elapsed() < Duration::from_secs(2) && now.total > 0;
+        said = if fresh { "ok".into() } else { "wait".into() };
+        if fresh && logged_at.elapsed() > Duration::from_secs(5) {
+            logged_at = Instant::now();
+            selftest(format!(
+                "fps now fps={:.0} low={:.0} frame={:.1} latency={:?} kind={} mode={} total={}",
+                now.fps, now.low, now.frame_ms, now.latency_ms, now.latency, now.mode, now.total
+            ));
+        }
+        let mut payload = serde_json::to_value(&now).unwrap_or_default();
+        payload["state"] = serde_json::json!(if fresh { "ok" } else { "wait" });
+        let _ = app.emit("fps", payload);
+    }
+}
+
+/// Время соединения TCP — когда эхо-запросы ICMP закрыты (бывает в сетях компаний и на серверах).
+fn tcp_ping(addr: &str) -> Option<u32> {
+    let addr: std::net::SocketAddr = addr.parse().ok()?;
+    let started = Instant::now();
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(1500)).ok()?;
+    Some(started.elapsed().as_millis() as u32)
+}
+
+/// Пинг в игре раз в 2 секунды — до ближайшего узла Cloudflare (1.1.1.1): видно, когда интернет «лагает».
+/// Пинг до сервера самой игры показывает игра — у каждой свой сервер и свой способ связи.
+fn ping_loop(app: AppHandle) {
+    let mut logged = 0;
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        if app.state::<Shared>().game.lock().unwrap().is_none() {
+            continue;
+        }
+        let (ms, via) = match saar_sys::ping_ms([1, 1, 1, 1], 1000) {
+            Some(ms) => (Some(ms), "icmp"),
+            None => (tcp_ping("1.1.1.1:443"), "tcp"),
+        };
+        if logged < 3 {
+            logged += 1;
+            selftest(format!("ping ms={ms:?} via={via}"));
+        }
+        let _ = app.emit("ping", serde_json::json!({ "ms": ms, "via": via }));
+    }
+}
+
+/// Клавиши игровой строки: регистрируются только на время игры (вне игры Ctrl+Shift+стрелки выделяют текст).
+fn bar_keys(app: &AppHandle, on: bool) {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    if app.try_state::<tauri_plugin_global_shortcut::GlobalShortcut<tauri::Wry>>().is_none() {
+        return;
+    }
+    let keys = app.global_shortcut();
+    let mut done = 0;
+    for key in BAR_KEYS {
+        let ok = if on {
+            keys.is_registered(key) || keys.register(key).is_ok()
+        } else {
+            !keys.is_registered(key) || keys.unregister(key).is_ok()
+        };
+        done += ok as u8;
+    }
+    selftest(format!("bar keys {} {done}/{}", if on { "on" } else { "off" }, BAR_KEYS.len()));
+}
+
 /// Кто сейчас нагружает компьютер.
 #[tauri::command(async)]
 fn top_apps() -> Vec<saar_sys::Proc> {
@@ -1183,13 +1519,29 @@ fn quick_forget() {
 
 /// Держать окно по центру верхнего края главного экрана
 /// (после смены разрешения, масштаба или монитора оно возвращается на место).
+/// В игре, пока видна только игровая строка, окно стоит в углу монитора с игрой — там, где строка не мешает.
 fn place(window: &WebviewWindow) {
-    if let (Ok(Some(monitor)), Ok(size), Ok(now)) = (window.primary_monitor(), window.outer_size(), window.outer_position()) {
-        let x = monitor.position().x + (monitor.size().width as i32 - size.width as i32) / 2;
-        let y = monitor.position().y;
-        if now.x != x || now.y != y {
-            let _ = window.set_position(PhysicalPosition::new(x, y));
+    let state = window.app_handle().state::<Shared>();
+    let (bar_on, side) = state.bar.lock().unwrap().clone();
+    let game_monitor = state.game.lock().unwrap().as_ref().and_then(|g| g.monitor);
+    let (Ok(size), Ok(now)) = (window.outer_size(), window.outer_position()) else { return };
+    let w = size.width as i32;
+    let (x, y) = match (bar_on, game_monitor) {
+        (true, Some([mx, my, mw, _])) => {
+            let x = match side.as_str() {
+                "left" => mx,
+                "right" => mx + mw - w,
+                _ => mx + (mw - w) / 2,
+            };
+            (x, my)
         }
+        _ => {
+            let Ok(Some(monitor)) = window.primary_monitor() else { return };
+            (monitor.position().x + (monitor.size().width as i32 - w) / 2, monitor.position().y)
+        }
+    };
+    if now.x != x || now.y != y {
+        let _ = window.set_position(PhysicalPosition::new(x, y));
     }
 }
 
@@ -1343,18 +1695,25 @@ fn poll_loop(app: AppHandle) {
                     let game = app.state::<Shared>().game_mode.load(Ordering::Relaxed) && !is_video_app(&exe);
                     selftest(format!("fullscreen exe={exe} game={game}"));
                     if game {
+                        let found = saar_sys::foreground_game();
+                        selftest(format!("game monitor={:?}", found.map(|g| g.1)));
+                        *app.state::<Shared>().game.lock().unwrap() = Some(GameNow { pid: found.map_or(0, |g| g.0), monitor: found.map(|g| g.1) });
+                        bar_keys(&app, true);
                         let _ = window.set_always_on_top(true);
-                        let _ = app.emit("game", true);
+                        let _ = app.emit("game", serde_json::json!({ "on": true, "exe": exe }));
                     } else {
                         let _ = window.hide();
                     }
                 } else {
+                    if app.state::<Shared>().game.lock().unwrap().take().is_some() {
+                        bar_keys(&app, false);
+                    }
                     let _ = window.show();
                     let _ = window.set_always_on_top(true);
-                    let _ = app.emit("game", false);
+                    let _ = app.emit("game", serde_json::json!({ "on": false }));
                 }
             }
-            if !fullscreen {
+            if !fullscreen || app.state::<Shared>().game.lock().unwrap().is_some() {
                 place(&window);
             }
         }
@@ -1428,6 +1787,16 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Копия, запущенная через окно UAC кнопкой «Разрешить» (счётчик кадров): только добавить пользователя
+    // в группу и выйти — раньше, чем второй экземпляр успеет что-то открыть.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == PERF_ACCESS_ARG) {
+        let code = match saar_sys::perf_access_grant(args.get(i + 1).map(String::as_str).unwrap_or("")) {
+            Ok(()) => 0,
+            Err(code) => code.max(1) as i32,
+        };
+        std::process::exit(code);
+    }
     tauri::Builder::default()
         // Второй запуск не создаёт второй островок.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -1441,7 +1810,7 @@ pub fn run() {
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
-            update_check, update_install
+            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -1485,6 +1854,13 @@ pub fn run() {
                         quick_open(app);
                     } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyT) {
                         snip_start(app.clone(), "tr".into());
+                    } else if let Some(key) = [(Code::ArrowLeft, "left"), (Code::ArrowRight, "right"), (Code::ArrowUp, "up"), (Code::ArrowDown, "down")]
+                        .into_iter()
+                        .find(|(code, _)| shortcut.matches(Modifiers::CONTROL | Modifiers::SHIFT, *code))
+                        .map(|(_, key)| key)
+                    {
+                        selftest(format!("bar key {key}"));
+                        let _ = app.emit("bar-key", key);
                     } else {
                         let _ = app.emit("toggle-hide", ());
                     }
@@ -1517,6 +1893,10 @@ pub fn run() {
             std::thread::spawn(move || level_loop(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || logi_loop(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || fps_loop(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || ping_loop(handle));
             // Новая версия на GitHub: первый раз — когда островок уже нарисован, дальше раз в 6 часов.
             let handle = app.handle().clone();
             std::thread::spawn(move || {

@@ -20,6 +20,29 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm install
+      # Счётчик кадров игровой строки — Intel PresentMon (лицензия MIT), только с официального GitHub Intel
+      # (GameTechDev/PresentMon). Версия и SHA-256 закреплены: другой файл (даже под тем же названием) —
+      # сборка останавливается. Ещё сверяются SHA-256, который посчитал сам GitHub, и подпись Intel.
+      # Новая версия PresentMon — только вручную: поменять тег, имя файла и SHA-256 здесь.
+      - name: Счётчик кадров (Intel PresentMon)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PM_TAG: v2.6.0
+          PM_FILE: PresentMon-2.6.0-x64.exe
+          PM_SHA256: b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af
+        run: |
+          $rel = gh api "repos/GameTechDev/PresentMon/releases/tags/$env:PM_TAG" | ConvertFrom-Json
+          $asset = $rel.assets | Where-Object { $_.name -eq $env:PM_FILE } | Select-Object -First 1
+          if (-not $asset) { throw "в выпуске $env:PM_TAG нет $env:PM_FILE" }
+          New-Item -ItemType Directory -Force src-tauri\bin | Out-Null
+          Invoke-WebRequest $asset.browser_download_url -OutFile src-tauri\bin\PresentMon.exe
+          $hash = (Get-FileHash src-tauri\bin\PresentMon.exe -Algorithm SHA256).Hash.ToLower()
+          $sig = Get-AuthenticodeSignature src-tauri\bin\PresentMon.exe
+          "PresentMon $env:PM_TAG $($asset.name) $($asset.size) байт sha256:$hash (GitHub: $($asset.digest)) подпись: $($sig.Status) $($sig.SignerCertificate.Subject)"
+          if ($hash -ne $env:PM_SHA256) { throw "SHA-256 не совпал с закреплённым: $hash" }
+          if ($asset.digest -and $asset.digest -ne "sha256:$hash") { throw "SHA-256 не сошёлся с GitHub: $($asset.digest)" }
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Intel Corporation') { throw "нет действительной подписи Intel: $($sig.Status)" }
       # «Что нового» для выпуска — сообщение коммита без служебных строк; его показывает кнопка «Обновить» в Saar.
       - name: Что нового
         id: notes
