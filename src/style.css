@@ -393,6 +393,7 @@ html.demo body { background: linear-gradient(160deg, #6d8fb3, #c9a5b8 60%, #e8c9
 
 /* ---------- страница «Экран» ---------- */
 .tiles.five { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.tiles.six { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .hint.pad { margin-top: 12px; line-height: 1.4; align-items: flex-start; }
 .res { margin-top: 12px; padding: 12px 14px; border-radius: 20px; background: var(--fill); }
 .res-head { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--system); }

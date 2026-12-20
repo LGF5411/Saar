@@ -18,6 +18,8 @@ const HOTKEY_CLAUDE: &str = "ctrl+alt+space";
 /// Быстрая строка: как у лаунчеров в Windows (PowerToys Run, Raycast). Занята — остальное работает как раньше.
 const HOTKEY_QUICK: &str = "alt+space";
 static QUICK_HOTKEY: AtomicBool = AtomicBool::new(false);
+/// Перевод с экрана: так же устроены переводчики экрана (Ctrl+Alt+буква). Включается в «Настройках» (команда tr_hotkey).
+const HOTKEY_TR: &str = "ctrl+alt+t";
 /// Окно, из которого вызвали быструю строку: после Enter или Esc фокус возвращается туда.
 static QUICK_PREV: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 /// Те же параметры браузера, что у окна островка (см. tauri.conf.json): окна с разными параметрами
@@ -319,6 +321,20 @@ struct SnipResult {
     path: String,
     w: u32,
     h: u32,
+    /// Язык распознавания («en-US»), если распознавали текст.
+    lang: String,
+}
+
+/// Окна выделения нет на снимках экрана (Windows 10 2004+): при переводе оно остаётся на месте,
+/// пока снимается экран, и показывает перевод прямо у выделенного текста.
+static SNIP_UNSEEN: AtomicBool = AtomicBool::new(false);
+/// Окно, где работали до выделения (например, игра): после перевода фокус возвращается туда.
+static SNIP_PREV: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+/// Номер буфера обмена после того, как его заполнил сам Saar (снимок, текст с экрана, цвет, QR, картинка из истории):
+/// такое попадает в историю, но подсказок «перевести?» не вызывает — результат уже на экране.
+static OWN_CLIP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+fn own_clip() {
+    OWN_CLIP.store(saar_sys::clipboard_seq(), Ordering::Relaxed);
 }
 
 /// Прозрачное окно поверх основного монитора: в нём выделяют область или выбирают точку.
@@ -341,10 +357,38 @@ fn snip_window(app: &AppHandle) -> Option<WebviewWindow> {
         .ok()
 }
 
-/// Режимы: full — весь экран сразу; area, text, qr — сначала выделить область; color — выбрать точку.
+fn snip_unseen(window: &WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        SNIP_UNSEEN.store(saar_sys::hide_from_capture(hwnd.0 as isize, true), Ordering::Relaxed);
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// Вернуть фокус окну, где работали до выделения.
+fn snip_back() {
+    let prev = SNIP_PREV.swap(0, Ordering::Relaxed);
+    if prev != 0 {
+        saar_sys::activate_window(prev);
+    }
+}
+
+/// Режимы: full — весь экран сразу; area, text, qr, tr (перевод) — сначала выделить область; color — выбрать точку.
 #[tauri::command]
 fn snip_start(app: AppHandle, mode: String) {
     *app.state::<Shared>().snip.lock().unwrap() = mode.clone();
+    let prev = saar_sys::foreground_window();
+    #[cfg(windows)]
+    let own = [app.get_webview_window("main"), app.get_webview_window("snip")]
+        .iter()
+        .flatten()
+        .any(|w| w.hwnd().map(|h| h.0 as isize == prev).unwrap_or(false));
+    #[cfg(not(windows))]
+    let own = false;
+    if !own {
+        SNIP_PREV.store(prev, Ordering::Relaxed);
+    }
     std::thread::spawn(move || {
         selftest(format!("snip start mode={mode}"));
         if mode == "full" {
@@ -358,6 +402,7 @@ fn snip_start(app: AppHandle, mode: String) {
         }
         let _ = window.emit("snip-mode", &mode);
         let _ = window.show();
+        snip_unseen(&window);
         let _ = window.set_focus();
     });
 }
@@ -372,6 +417,7 @@ fn snip_cancel(app: AppHandle) {
     if let Some(window) = app.get_webview_window("snip") {
         let _ = window.hide();
     }
+    snip_back();
     selftest("snip cancel");
 }
 
@@ -404,29 +450,47 @@ fn stamp() -> String {
 
 fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
     saar_sys::init_thread();
-    if let Some(window) = app.get_webview_window("snip") {
-        let _ = window.hide();
+    // Перевод показывается у выделенного текста: окно выделения остаётся, если его нет на снимке экрана.
+    let keep = mode == "tr" && SNIP_UNSEEN.load(Ordering::Relaxed);
+    if !keep {
+        if let Some(window) = app.get_webview_window("snip") {
+            let _ = window.hide();
+        }
+        if mode != "tr" {
+            snip_back();
+        }
     }
-    let mut out = SnipResult { kind: mode.to_string(), ok: false, text: String::new(), path: String::new(), w: 0, h: 0 };
+    let mut out = SnipResult { kind: mode.to_string(), ok: false, text: String::new(), path: String::new(), w: 0, h: 0, lang: String::new() };
     if mode == "color" {
         std::thread::sleep(Duration::from_millis(140));
         if let Some(c) = saar_sys::pixel_at(r[0] as i32, r[1] as i32) {
             out.text = format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
             out.ok = true;
             saar_sys::set_clipboard_text(&out.text);
+            own_clip();
         }
     } else {
-        // Сам островок в кадр не попадает: на мгновение прячется.
+        // Сам островок в кадр не попадает. При переводе — без мигания: на миг исключается из снимков
+        // (во время записи экрана он и так исключён); иначе — на мгновение прячется.
         let main = app.get_webview_window("main");
-        if let Some(main) = &main {
-            let _ = main.hide();
+        let recording = app.state::<Shared>().recorder.lock().unwrap().is_some();
+        let unseen = mode == "tr" && (recording || saar_sys::hide_from_capture(main_hwnd(app), true));
+        if !unseen {
+            if let Some(main) = &main {
+                let _ = main.hide();
+            }
         }
-        std::thread::sleep(Duration::from_millis(220));
+        std::thread::sleep(Duration::from_millis(if unseen { 120 } else { 220 }));
         let shot = saar_sys::screen_grab();
-        if let Some(main) = &main {
-            if !saar_sys::fullscreen() {
-                let _ = main.show();
-                let _ = main.set_always_on_top(true);
+        if unseen && !recording {
+            saar_sys::hide_from_capture(main_hwnd(app), false);
+        }
+        if !unseen {
+            if let Some(main) = &main {
+                if !saar_sys::fullscreen() {
+                    let _ = main.show();
+                    let _ = main.set_always_on_top(true);
+                }
             }
         }
         let part = shot.and_then(|s| if mode == "full" { Some(s) } else { s.crop(r[0] as i32, r[1] as i32, r[2] as i32, r[3] as i32) });
@@ -434,13 +498,16 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
             out.w = part.w;
             out.h = part.h;
             match mode {
-                "text" => {
+                "text" | "tr" => {
                     let source = if part.w < 1400 && part.h < 900 { part.doubled() } else { part };
-                    if let Some(text) = saar_sys::ocr(&source) {
+                    if let Some((text, lang)) = saar_sys::ocr_best(&source) {
                         out.ok = !text.trim().is_empty();
                         out.text = text;
-                        if out.ok {
+                        out.lang = lang;
+                        // Перевод в буфер не кладётся сам: скопировать — кнопкой или Enter у перевода.
+                        if out.ok && mode == "text" {
                             saar_sys::set_clipboard_text(&out.text);
+                            own_clip();
                         }
                     }
                 }
@@ -449,6 +516,7 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
                         out.ok = true;
                         out.text = text;
                         saar_sys::set_clipboard_text(&out.text);
+                        own_clip();
                     }
                 }
                 _ => {
@@ -462,6 +530,7 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
                         }
                     }
                     saar_sys::set_clipboard_image(&part);
+                    own_clip();
                     if std::env::var("SAAR_SELFTEST").is_ok() {
                         selftest(format!("ocr probe chars={:?} qr={:?}", saar_sys::ocr(&part).map(|t| t.chars().count()), part.qr().is_some()));
                     }
@@ -469,7 +538,17 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
             }
         }
     }
-    selftest(format!("snip done mode={mode} ok={} size={}x{} path={} text_len={}", out.ok, out.w, out.h, out.path, out.text.chars().count()));
+    if mode == "tr" {
+        // Окно выделения — снова сверху и с фокусом: в нём сейчас появится перевод.
+        if let Some(window) = app.get_webview_window("snip") {
+            if !keep {
+                let _ = window.show();
+            }
+            let _ = window.set_always_on_top(true);
+            let _ = window.set_focus();
+        }
+    }
+    selftest(format!("snip done mode={mode} ok={} size={}x{} path={} text_len={} lang={}", out.ok, out.w, out.h, out.path, out.text.chars().count(), out.lang));
     let _ = app.emit("snip", out);
 }
 
@@ -529,7 +608,7 @@ fn set_audio_output(id: String) -> bool {
 /* ---------- картинки в истории буфера ---------- */
 
 /// Новая картинка в буфере: в историю — уменьшенная копия для показа, сама картинка остаётся в памяти программы.
-fn clip_image(app: &AppHandle, shot: saar_sys::Shot) {
+fn clip_image(app: &AppHandle, shot: saar_sys::Shot, own: bool) {
     let id = shot.hash();
     let (w, h) = (shot.w, shot.h);
     let Some(png) = shot.fit(360, 220).png() else { return };
@@ -540,9 +619,9 @@ fn clip_image(app: &AppHandle, shot: saar_sys::Shot) {
         list.insert(0, (id, shot));
         list.truncate(6);
     }
-    selftest(format!("clip image {w}x{h} thumb={}", png.len()));
+    selftest(format!("clip image {w}x{h} thumb={} own={own}", png.len()));
     let url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
-    let _ = app.emit("clip-image", serde_json::json!({ "id": id.to_string(), "url": url, "w": w, "h": h }));
+    let _ = app.emit("clip-image", serde_json::json!({ "id": id.to_string(), "url": url, "w": w, "h": h, "own": own }));
 }
 
 fn clip_find(state: &State<Shared>, id: &str) -> Option<saar_sys::Shot> {
@@ -553,6 +632,9 @@ fn clip_find(state: &State<Shared>, id: &str) -> Option<saar_sys::Shot> {
 #[tauri::command(async)]
 fn clip_image_copy(state: State<Shared>, id: String) -> bool {
     let ok = clip_find(&state, &id).is_some_and(|shot| saar_sys::set_clipboard_image(&shot));
+    if ok {
+        own_clip();
+    }
     selftest(format!("clip image copy ok={ok}"));
     ok
 }
@@ -572,6 +654,20 @@ fn clip_image_save(app: AppHandle, state: State<Shared>, id: String) -> Option<S
 #[tauri::command]
 fn clip_images_clear(state: State<Shared>) {
     state.clip_images.lock().unwrap().clear();
+}
+
+/// Текст на картинке из истории буфера — для подсказки «Перевести скриншот?». Распознаётся на этом ПК, никуда не уходит.
+#[tauri::command(async)]
+fn clip_image_text(state: State<Shared>, id: String) -> Option<String> {
+    let shot = clip_find(&state, &id)?;
+    if shot.w < 120 || shot.h < 24 || shot.w as u64 * shot.h as u64 > 3840 * 2160 {
+        return None;
+    }
+    saar_sys::init_thread();
+    let source = if shot.w < 1400 && shot.h < 900 { shot.doubled() } else { shot };
+    let (text, lang) = saar_sys::ocr_best(&source)?;
+    selftest(format!("clip image text lang={lang} chars={}", text.chars().count()));
+    Some(text)
 }
 
 /* ---------- запись экрана ---------- */
@@ -994,6 +1090,26 @@ fn quick_hotkey() -> bool {
     QUICK_HOTKEY.load(Ordering::Relaxed)
 }
 
+/// Включить или выключить Ctrl+Alt+T (перевод с экрана). Ответ — работает ли клавиша сейчас:
+/// false — выключена или занята другой программой.
+#[tauri::command]
+fn tr_hotkey(app: AppHandle, on: bool) -> bool {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    if app.try_state::<tauri_plugin_global_shortcut::GlobalShortcut<tauri::Wry>>().is_none() {
+        return false;
+    }
+    let keys = app.global_shortcut();
+    let now = keys.is_registered(HOTKEY_TR);
+    if on && !now {
+        let ok = keys.register(HOTKEY_TR);
+        selftest(format!("hotkey tr {}", if ok.is_ok() { "ok".to_string() } else { format!("busy {:?}", ok.err()) }));
+    } else if !on && now {
+        let _ = keys.unregister(HOTKEY_TR);
+        selftest("hotkey tr off".to_string());
+    }
+    keys.is_registered(HOTKEY_TR)
+}
+
 /// Программы из «Пуска» для быстрой строки: название и id (запуск — shell:AppsFolder\<id>).
 #[tauri::command]
 async fn start_apps() -> Vec<serde_json::Value> {
@@ -1178,12 +1294,13 @@ fn poll_loop(app: AppHandle) {
                 let text: String = text.chars().take(4000).collect();
                 // Буфер сменился, пока читали, — новое разберём на следующем круге.
                 if !text.trim().is_empty() && saar_sys::clipboard_seq() == seq {
-                    selftest(format!("clip len={}", text.chars().count()));
-                    let _ = app.emit("clip", text);
+                    let own = seq == OWN_CLIP.load(Ordering::Relaxed);
+                    selftest(format!("clip len={} own={own}", text.chars().count()));
+                    let _ = app.emit("clip", serde_json::json!({ "text": text, "own": own }));
                 }
             } else if let Some(shot) = saar_sys::clipboard_image() {
                 if saar_sys::clipboard_seq() == seq {
-                    clip_image(&app, shot);
+                    clip_image(&app, shot, seq == OWN_CLIP.load(Ordering::Relaxed));
                 }
             }
         }
@@ -1323,7 +1440,7 @@ pub fn run() {
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
-            clip_image_copy, clip_image_save, clip_images_clear, quick_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
+            clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
@@ -1366,6 +1483,8 @@ pub fn run() {
                         std::thread::spawn(move || claude_toggle_now(&app));
                     } else if shortcut.matches(Modifiers::ALT, Code::Space) {
                         quick_open(app);
+                    } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyT) {
+                        snip_start(app.clone(), "tr".into());
                     } else {
                         let _ = app.emit("toggle-hide", ());
                     }

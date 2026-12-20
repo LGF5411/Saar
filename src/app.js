@@ -70,6 +70,7 @@ const S = {
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
   apps: null, appsAt: 0, appUse: store.get('appUse', {}), quick: null, quickTr: null, quickHot: null,   // быстрая строка
   tips: store.get('tips', true), tip: null, tipCopied: null, homeCur: store.get('homeCur', null),     // умный буфер
+  trKey: store.get('trKey', true), trHot: null,     // перевод с экрана по Ctrl+Alt+T: включён ли и свободна ли клавиша
 };
 
 /* ---------- заметки и списки дел ---------- */
@@ -326,8 +327,9 @@ listen('clip-image', (e) => {
   if (!img || !img.id) return;
   S.clipImgs = [img, ...S.clipImgs.filter((x) => x.id !== img.id)].slice(0, 6);
   S.clipLast = 'image';
-  invoke('note', { text: `ui clip-image ${img.w}x${img.h}` });
+  invoke('note', { text: `ui clip-image ${img.w}x${img.h}${img.own ? ' own' : ''}` });
   render();
+  if (!img.own) shotTip(img);      // снимок экрана сделал сам Saar — подсказка «перевести?» перебила бы его результат
 });
 
 /* ---------- полка файлов ---------- */
@@ -635,6 +637,9 @@ function quickTry(raw) {
       return { kind: 'timer', ic: 'timer', text: `Таймер на ${durText(min)}${name ? ' · ' + name : ''}`, hint: 'Enter — запустить', min, name };
     }
   }
+  if (/^(?:перевод|переведи|переклад|переклади|translate)(?:\s+(?:с\s+|з\s+|from\s+)?(?:экрана|екрана|екрану|скрина|скрин|screen))?$/i.test(t)) {
+    return { kind: 'trscreen', ic: 'translate', text: 'Перевести с экрана: выдели текст мышью', hint: S.trKey && S.trHot ? 'Enter — начать · или Ctrl+Alt+T' : 'Enter — начать' };
+  }
   if ((m = t.match(/^(?:перевод|переведи|переклад|переклади|translate)\s*[:\-—]?\s+([\s\S]+)$/i))) {
     const tr = S.quickTr && S.quickTr.src === m[1] ? S.quickTr : null;
     return { kind: 'tr', ic: 'translate', text: tr ? tr.out : `Перевести: «${m[1].slice(0, 60)}»`, hint: tr ? (tr.busy || tr.failed ? '' : tr.copied ? 'скопировано' : 'Enter — скопировать') : 'Enter — перевести', src: m[1] };
@@ -670,6 +675,7 @@ function quickRun() {
     done('reminder'); toast('bell', 'Напомню', remWhen(q.r.at), null); return true;
   }
   if (q.kind === 'tr') { quickTranslate(q.src); return true; }
+  if (q.kind === 'trscreen') { done('trscreen'); setTimeout(() => invoke('snip_start', { mode: 'tr' }), 150); return true; }
   if (q.kind === 'app') { launchStart(q.app); return true; }
   return false;
 }
@@ -678,7 +684,7 @@ async function quickTranslate(src) {
   if (tr && tr.busy) return;
   if (tr && tr.out && !tr.failed) { ownCopy = tr.out; invoke('copy_text', { text: tr.out }); tr.copied = true; askShow(); return; }
   S.quickTr = { src, out: 'Перевожу…', busy: true }; askShow();
-  try { const [out] = await translate(src); S.quickTr = { src, out }; } catch (e) { S.quickTr = { src, out: 'Перевод не удался: нет связи или исчерпан лимит', failed: true }; }
+  try { const [out] = await translate(src); S.quickTr = { src, out }; } catch (e) { S.quickTr = { src, out: 'Перевод не удался: ' + trWhy(e), failed: true }; }
   invoke('note', { text: 'quick translated ' + !S.quickTr.failed });
   askShow();
 }
@@ -747,6 +753,25 @@ function clipTip(text) {
   notify('clip-tip', tip.ic, tip.title, tip.sub, 7000, true);
   invoke('note', { text: 'tip ' + tip.kind });
 }
+// Скриншот (Win+Shift+S) или картинка с текстом на другом языке → тихая подсказка «Перевести скриншот?».
+// Текст распознаётся на этом ПК; в сервис перевода уходит, только если нажать «Перевести».
+const shotSeen = new Set();
+function shotTip(img) {
+  if (!S.tips || S.game || S.mode === 'hidden' || shotSeen.has(img.id)) return;
+  shotSeen.add(img.id);
+  invoke('clip_image_text', { id: img.id }).then((text) => shotTipFrom(img, text)).catch(() => {});
+}
+function shotTipFrom(img, text) {
+  const t = String(text || '').replace(/[ \t]+/g, ' ').trim();
+  const letters = (t.match(/\p{L}/gu) || []).length, latin = (t.match(/[a-z]/gi) || []).length, words = (t.match(/[a-z]{2,}/gi) || []).length;
+  const fresh = S.clipLast === 'image' && S.clipImgs[0] && S.clipImgs[0].id === img.id;      // пока распознавали, не скопировали ли другое
+  if (!fresh || letters < 16 || words < 4 || latin / letters < 0.7 || !S.tips || S.game) return;
+  const one = t.replace(/\s+/g, ' ');
+  const tip = { kind: 'tr', ic: 'translate', shot: true, title: 'Перевести скриншот? ' + (one.length > 30 ? one.slice(0, 30) + '…' : one), sub: 'текст распознан на этом ПК · в сервис перевода уйдёт, только если нажмёшь', src: t.slice(0, 1500), cut: t.length > 1500 };
+  S.tip = tip; S.tipCopied = null;
+  notify('clip-tip', tip.ic, tip.title, tip.sub, 9000, true);
+  invoke('note', { text: `tip tr-shot chars=${t.length}` });
+}
 function pageTip(cur) {
   const t = S.tip;
   cur.n.until = Math.max(cur.n.until, Date.now() + 60e3);      // пока карточка открыта, подсказка не исчезает
@@ -758,13 +783,15 @@ function pageTip(cur) {
     buttons = t.out && !t.failed
       ? `<button class="cap fill grow" data-a="tip-copy" data-v="out">${ok('out')}${S.tipCopied === 'out' ? 'Скопировано' : 'Скопировать перевод'}</button>`
       : `<button class="cap fill grow" data-a="tip-tr" ${t.busy ? 'disabled' : ''}>${icon('translate', 16)}${t.busy ? 'Перевожу…' : t.failed ? 'Ещё раз' : 'Перевести'}</button>`;
+    if (t.failed) buttons += `<button class="cap" data-a="tip-gt">${icon('globe', 16)}Google Переводчик</button>`;
   } else if (t.kind === 'color') {
     buttons = ['hex', 'rgb', 'hsl'].map((k) => `<button class="cap ${k === 'hex' ? 'fill grow' : ''}" data-a="tip-copy" data-v="${k}">${ok(k)}${esc(t[k])}</button>`).join('');
   } else {
     buttons = `<button class="cap fill grow" data-a="tip-copy" data-v="value">${ok('value')}${S.tipCopied === 'value' ? 'Скопировано' : 'Скопировать ' + esc(t.valueText)}</button>`;
   }
-  const title = t.kind === 'tr' ? 'Перевести на русский?' : cur.n.title;
-  const sub = t.kind === 'tr' ? (t.out ? (t.failed ? '' : 'перевод готов') : t.src.replace(/\s+/g, ' ').slice(0, 90)) : cur.n.text;
+  const title = t.kind === 'tr' ? (t.shot ? 'Перевести текст со скриншота?' : 'Перевести на русский?') : cur.n.title;
+  const line = t.kind === 'tr' ? t.src.replace(/\s+/g, ' ') : '';
+  const sub = t.kind === 'tr' ? (t.out ? (t.failed ? '' : 'перевод готов') : (line.length > 90 ? line.slice(0, 90) + '…' : line) + (t.cut ? ' · переведу первые 1500 знаков' : '')) : cur.n.text;
   return `
     <div class="row">${art}<div class="grow"><div class="title">${esc(title)}</div><div class="sub wrap">${esc(sub || '')}</div></div></div>
     ${body}
@@ -922,20 +949,26 @@ function pageNote() {
 }
 
 /* ---------- экран: снимки, текст с экрана, QR-код, пипетка ---------- */
-const SNIPS = [['area', 'crop', 'Область'], ['full', 'monitor', 'Весь экран'], ['text', 'text', 'Текст с экрана'], ['qr', 'qr', 'QR-код'], ['color', 'pipette', 'Пипетка']];
+const SNIPS = [['area', 'crop', 'Область'], ['full', 'monitor', 'Весь экран'], ['text', 'text', 'Текст с экрана'], ['tr', 'translate', 'Перевод'], ['qr', 'qr', 'QR-код'], ['color', 'pipette', 'Пипетка']];
 const isLink = (t) => /^https?:\/\/\S+$/i.test(String(t).trim());
 function pageScreen() {
   const r = S.snip;
   const btn = (a, ic, label) => `<button class="cap small" data-a="${a}">${icon(ic, 14)}${label}</button>`;
-  let res = `<div class="hint pad">${icon('info', 13)}Снимок сразу попадает в буфер обмена и в папку «Изображения → Saar». Текст, QR-код и цвет — в буфер.</div>`;
+  let res = `<div class="hint pad">${icon('info', 13)}Снимок сразу попадает в буфер обмена и в папку «Изображения → Saar». Текст, QR-код и цвет — в буфер. Перевод появляется прямо у выделенного текста${S.trKey && S.trHot ? ' · Ctrl+Alt+T' : ''}.</div>`;
   if (r && !r.ok) {
-    const why = r.kind === 'text' ? 'Текст не найден. Выдели область крупнее; язык распознавания берётся из языков Windows.'
+    const why = r.kind === 'text' || r.kind === 'tr' ? 'Текст не найден. Выдели область крупнее; язык распознавания берётся из языков Windows.'
       : r.kind === 'qr' ? 'В выделенной области QR-код не найден.' : r.kind === 'color' ? 'Цвет прочитать не удалось.' : 'Снимок сохранить не удалось.';
     res = `<div class="res"><div class="res-head bad">${icon('info', 16)}<b>${why}</b></div></div>`;
   } else if (r && (r.kind === 'area' || r.kind === 'full')) {
     res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>Снимок сохранён и лежит в буфере</b><span>${r.w} × ${r.h}</span></div>
       <div class="res-sub">${icon('folder', 13)}${esc(r.path.split(/[\\/]/).slice(-2).join(' → '))}</div>
       <div class="buttons">${btn('snip-open', 'open', 'Открыть')}${btn('snip-folder', 'folder', 'Папка')}</div></div>`;
+  } else if (r && r.kind === 'tr') {
+    const done = r.out && !r.failed;
+    res = `<div class="res"><div class="res-head">${icon(r.failed ? 'info' : 'translate', 16)}<b>${done ? 'Перевод с экрана' : r.failed ? 'Перевод не удался' : 'Перевожу…'}</b><span>${done ? 'на ' + (LANG[r.to] || 'русский') : ''}</span></div>
+      ${done ? `<div class="res-text">${esc(r.out)}</div>` : ''}
+      <div class="res-sub">${icon('text', 13)}${esc(r.text.replace(/\s+/g, ' ').slice(0, 160))}</div>
+      <div class="buttons">${done ? btn('snip-tr-copy', 'copy', 'Скопировать перевод') : ''}${btn('snip-gt', 'globe', 'Google Переводчик')}${btn('snip-to-text', 'text', 'Оригинал в «Текст»')}</div></div>`;
   } else if (r && r.kind === 'color') {
     const n = parseInt(r.text.slice(1), 16);
     res = `<div class="res"><div class="res-head"><i class="swatch" style="background:${esc(r.text)}"></i><b>${esc(r.text)}</b><span>rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})</span></div>
@@ -945,7 +978,7 @@ function pageScreen() {
       <div class="res-text">${esc(r.text)}</div>
       <div class="buttons">${r.kind === 'qr' && isLink(r.text) ? btn('snip-link', 'globe', 'Открыть ссылку') : ''}${btn('snip-translate', 'translate', 'Перевести')}${btn('snip-to-text', 'text', 'Править в «Тексте»')}</div></div>`;
   }
-  return `<div class="tiles five">${SNIPS.map(([v, ic, label]) => `<button class="tile small" data-a="snip" data-v="${v}">${icon(ic, 22)}<span>${label}</span></button>`).join('')}</div>${recHTML()}${res}`;
+  return `<div class="tiles six">${SNIPS.map(([v, ic, label]) => `<button class="tile small" data-a="snip" data-v="${v}">${icon(ic, 22)}<span>${label}</span></button>`).join('')}</div>${recHTML()}${res}`;
 }
 // Запись экрана: строка с кнопкой, звук системы — переключателем; после записи — что получилось и куда.
 function recHTML() {
@@ -977,34 +1010,34 @@ listen('rec', (e) => {
   render();
 });
 listen('snip', (e) => {
+  if (e.payload && e.payload.kind === 'tr') {      // перевод показывается у самого текста — островок не раскрывается
+    S.snip = { ...e.payload, out: '', failed: false };
+    if (S.mode === 'open' && S.page === 'screen') render();
+    return;
+  }
   S.snip = e.payload; S.page = 'screen'; lastSig = '';
   const r = S.snip, image = r.kind === 'area' || r.kind === 'full';
   if (image && r.ok) { if (S.mode !== 'compact') setMode('compact'); toast('check', 'Снимок', 'в буфере'); }
   else if (S.mode !== 'open') setMode('open'); else render();
 });
 
+// Перевод с экрана готов (его показывает окно выделения) — запомнить для «Экрана».
+listen('snip-tr', (e) => {
+  const p = e.payload || {};
+  if (!S.snip || S.snip.kind !== 'tr' || (S.snip.text || '').trim() !== p.src) return;
+  S.snip = { ...S.snip, out: p.out || '', failed: !!p.failed, to: p.to || 'ru' };
+  render();
+});
+// Скопировать из окна выделения: копирует островок — свой же текст он не примет за новое копирование.
+listen('snip-copy', (e) => {
+  const text = e.payload; if (!text) return;
+  ownCopy = text;
+  invoke('copy_text', { text }).then((ok) => invoke('note', { text: `snip copy ok=${ok} len=${text.length}` }));
+  toast('check', 'Скопировано', 'перевод в буфере');
+});
+
 /* ---------- перевод ---------- */
-// Перевод через открытый сервис MyMemory (без ключа): кириллица → английский, всё остальное → русский.
-const LANG = { ru: 'русский', en: 'английский' };
-async function translate(text) {
-  const cyr = /[а-яёіїєґ]/i.test(text), from = cyr ? (/[іїєґ]/i.test(text) ? 'uk' : 'ru') : 'autodetect', to = cyr ? 'en' : 'ru';
-  // Сервис принимает до 500 символов за раз — режем по предложениям и строкам.
-  const parts = []; let cur = '';
-  text.split(/(?<=[.!?…\n])/).forEach((piece) => {
-    while (piece.length > 440) { if (cur) { parts.push(cur); cur = ''; } parts.push(piece.slice(0, 440)); piece = piece.slice(440); }
-    if ((cur + piece).length > 440) { parts.push(cur); cur = ''; }
-    cur += piece;
-  });
-  if (cur) parts.push(cur);
-  const out = [];
-  for (const part of parts) {
-    if (!part.trim()) { out.push(part); continue; }
-    const j = await (await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(part.trim())}&langpair=${from}|${to}`)).json();
-    if (Number(j.responseStatus) !== 200 || !j.responseData) throw new Error(j.responseDetails || 'нет ответа');
-    out.push(j.responseData.translatedText + (/\n$/.test(part) ? '\n' : ' '));
-  }
-  return [out.join('').trim(), to];
-}
+// Сам перевод (MyMemory, без ключа) и запасной Google Переводчик — в translate.js: им пользуется и окно выделения.
 async function translateText() {
   const text = S.text.trim(); if (!text || S.translating) return;
   S.translating = true; S.textDone = 'Перевожу…'; render();
@@ -1012,7 +1045,7 @@ async function translateText() {
     const [done, to] = await translate(text);
     S.text = done; store.set('text', S.text); S.textDone = `Переведено на ${LANG[to]}`;
   } catch (e) {
-    S.textDone = 'Перевод не удался: нет связи или исчерпан дневной лимит сервиса';
+    S.textDone = 'Перевод не удался: ' + trWhy(e);
     invoke('note', { text: 'translate error ' + e });
   }
   S.translating = false;
@@ -1414,7 +1447,7 @@ function pageOf(cur) {
 function signature(list, cur) {
   return JSON.stringify([
     list.map((a) => a.id + a.kind), cur && cur.id, S.page, S.newMin, S.mode,
-    S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state, S.snip && [S.snip.kind, S.snip.ok, S.snip.text, S.snip.path],
+    S.media && [S.media.title, S.media.artist, S.media.playing, S.media.duration_ms > 0], S.art && S.art.length, S.lyrics && S.lyrics.state, S.snip && [S.snip.kind, S.snip.ok, S.snip.text, S.snip.path, S.snip.out, S.snip.failed],
     S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.ai, S.aiOut, S.reminders.map((r) => r.id), S.remError,
     S.shelf.map((f) => [f.path, f.size, f.missing, f.dir]), S.shelfSel, S.dropping, S.dragOut, S.shelfMsg && S.shelfMsg.text,
     S.clipImgs.map((m) => m.id), S.clipLast, S.cimgMsg && S.cimgMsg.text, S.radios && JSON.stringify(S.radios), S.radioDenied,
@@ -1426,7 +1459,7 @@ function signature(list, cur) {
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
     S.clips.length, S.clips[0], S.copied, S.mic, S.auto, S.power, S.clipQuery, S.textDone, S.confirm, S.audio && S.audio.device,
     S.upd.state, S.upd.pct, S.upd.version, S.upd.error,
-    S.tip && [S.tip.kind, S.tip.busy, S.tip.out, S.tip.failed], S.tipCopied, S.tips, S.homeCur, S.quickHot,
+    S.tip && [S.tip.kind, S.tip.busy, S.tip.out, S.tip.failed], S.tipCopied, S.tips, S.homeCur, S.quickHot, S.trKey, S.trHot,
   ]);
 }
 
@@ -1755,7 +1788,8 @@ function pageSettings() {
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок</span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
-    <div class="set">${icon('clip', 18)}<span class="grow">Подсказки при копировании<small>сумма в твоей валюте, цвет, ответ примера, перевод по кнопке</small></span><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Подсказки при копировании"><i></i></button></div>
+    <div class="set">${icon('translate', 18)}<span class="grow">Перевод с экрана: выдели текст — перевод появится рядом<small>${!S.trKey ? 'клавиша выключена · переводи из «Экрана» или словом «перевод» в строке' : S.trHot === false ? 'Ctrl + Alt + T занята другой программой · переводи из «Экрана» или словом «перевод» в строке' : 'и в играх в окне без рамки · Enter — скопировать, Esc — закрыть'}</small></span>${key('Ctrl')}${key('Alt')}${key('T')}<button class="switch ${S.trKey ? 'on' : ''}" data-a="tr-key" role="switch" aria-checked="${S.trKey}" aria-label="Клавиша перевода с экрана"><i></i></button></div>
+    <div class="set">${icon('clip', 18)}<span class="grow">Подсказки при копировании<small>сумма в твоей валюте, цвет, ответ примера, перевод текста и скриншотов по кнопке</small></span><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Подсказки при копировании"><i></i></button></div>
     <div class="set">${icon('gauge', 18)}<span class="grow">Моя валюта<small>в неё переводятся суммы из буфера</small></span><button class="cap small" data-a="home-cur" aria-label="Сменить валюту">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button></div>
     <div class="set">${icon('info', 18)}<span class="grow">Колесо мыши над островком: вверх — спрятать, вниз — раскрыть</span></div>
     <div class="buttons"><span class="grow"></span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
@@ -2176,9 +2210,13 @@ const actions = {
   'tip-tr': async () => {
     const t = S.tip; if (!t || t.busy) return;
     t.busy = true; t.failed = false; t.out = ''; render();
-    try { const [out] = await translate(t.src); t.out = out; } catch (e) { t.out = 'Перевод не удался: нет связи или исчерпан лимит'; t.failed = true; }
+    try { const [out] = await translate(t.src); t.out = out; } catch (e) { t.out = 'Перевод не удался: ' + trWhy(e); t.failed = true; }
     t.busy = false; render(); invoke('note', { text: 'tip translated ' + !t.failed });
   },
+  'tip-gt': () => { const t = S.tip; if (t && t.src) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(t.src), title: 'Google Переводчик' }); },
+  'snip-tr-copy': () => { if (S.snip && S.snip.out) { ownCopy = S.snip.out; invoke('copy_text', { text: S.snip.out }); toast('check', 'Скопировано', 'перевод в буфере'); } },
+  'snip-gt': () => { if (S.snip && S.snip.text) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(S.snip.text), title: 'Google Переводчик' }); },
+  'tr-key': () => { S.trKey = !S.trKey; store.set('trKey', S.trKey); invoke('tr_hotkey', { on: S.trKey }).then((ok) => { S.trHot = !!ok; render(); }); render(); },
   'tip-copy': (v) => { const t = S.tip; const text = t && (v === 'out' ? t.out : t[v]); if (!text) return; ownCopy = text; invoke('copy_text', { text }); S.tipCopied = v; render(); },
   tips: () => { S.tips = !S.tips; store.set('tips', S.tips); render(); },
   'home-cur': () => { S.homeCur = MY_CURS[(MY_CURS.indexOf(homeCur()) + 1) % MY_CURS.length]; store.set('homeCur', S.homeCur); render(); },
@@ -2208,7 +2246,7 @@ const actions = {
     S.reminders.push(r); store.set('reminders', S.reminders); S.remError = false; el.value = ''; render();
   },
   'rem-del': (v) => { S.reminders = S.reminders.filter((r) => r.id !== v); store.set('reminders', S.reminders); render(); },
-  snip: (v) => { setMode('compact'); invoke('snip_start', { mode: v }); if (!T) { S.snip = v === 'color' ? { kind: v, ok: true, text: '#F0A07C' } : v === 'text' || v === 'qr' ? { kind: v, ok: true, text: v === 'qr' ? 'https://github.com/LGF5411/Saar' : 'Пример распознанного текста.\nВторая строка с экрана.' } : { kind: v, ok: true, path: 'C:\\Users\\Andrii\\Pictures\\Saar\\Saar 2026-12-18 21-50-05.png', w: 1920, h: 1080 }; S.page = 'screen'; setMode('open'); } },
+  snip: (v) => { setMode('compact'); invoke('snip_start', { mode: v }); if (!T) { S.snip = v === 'color' ? { kind: v, ok: true, text: '#F0A07C' } : v === 'tr' ? { kind: v, ok: true, text: 'The quick brown fox jumps over the lazy dog.', out: 'Быстрая коричневая лиса перепрыгивает через ленивую собаку.', to: 'ru' } : v === 'text' || v === 'qr' ? { kind: v, ok: true, text: v === 'qr' ? 'https://github.com/LGF5411/Saar' : 'Пример распознанного текста.\nВторая строка с экрана.' } : { kind: v, ok: true, path: 'C:\\Users\\Andrii\\Pictures\\Saar\\Saar 2026-12-18 21-50-05.png', w: 1920, h: 1080 }; S.page = 'screen'; setMode('open'); } },
   'snip-open': () => { if (S.snip && S.snip.path) invoke('launch_app', { path: S.snip.path }); },
   'snip-folder': () => { if (S.snip && S.snip.path) invoke('launch_app', { path: S.snip.path.replace(/[\\/][^\\/]*$/, '') }); },
   'snip-link': () => { if (S.snip && isLink(S.snip.text)) invoke('launch_app', { path: S.snip.text.trim() }); },
@@ -2376,11 +2414,11 @@ listen('power', (e) => {
 });
 let ownCopy = null, volSetAt = 0;
 listen('clip', (e) => {
-  const text = e.payload; if (!text) return;
+  const p = e.payload, text = typeof p === 'string' ? p : p && p.text; if (!text) return;
   if (text === ownCopy) { ownCopy = null; return; }      // это мы сами вернули текст из истории
   S.clips = [text, ...S.clips.filter((t) => t !== text)].slice(0, 12); S.copied = -1; S.clipLast = 'text';
   render();
-  clipTip(text);
+  if (!(p && p.own)) clipTip(text);      // текст с экрана, цвет, QR скопировал сам Saar — результат уже на экране
 });
 
 // Alt+Пробел: открыть «Главную» и сразу печатать. Ушёл в другое окно — карточка сворачивается.
@@ -2483,6 +2521,7 @@ setInterval(loadWeather, 15 * 60e3);
   invoke('peripherals_refresh');
   if (S.shelf.length) shelfRefresh();
   invoke('game_mode', { on: S.gameOn });
+  if (T) invoke('tr_hotkey', { on: S.trKey }).then((ok) => { S.trHot = !!ok; render(); }).catch(() => {});
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
   loadRates();
   if (selftest) invoke('note', { text: 'calc probe ' + JSON.stringify([calcTry('15% от 2400'), calcTry('1200 + 20%'), calcTry('2*(3+4)'), calcTry('saar island')]) });

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Saar</title>
 <style>
-/* Прозрачное окно поверх экрана: выделить область (снимок, текст, QR) или выбрать точку (пипетка). */
+/* Прозрачное окно поверх экрана: выделить область (снимок, текст, QR, перевод) или выбрать точку (пипетка). */
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
 body { font: 13px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #f5f5f7; user-select: none; -webkit-user-select: none; cursor: crosshair; }
 svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -14,17 +14,41 @@ body.drag #dim { display: none; }
 #box { position: absolute; display: none; border-radius: 6px; box-shadow: 0 0 0 1.5px #fff, 0 0 0 200vmax rgba(0, 0, 0, 0.42); }
 body.drag #box { display: block; }
 #size { position: absolute; left: 0; top: 100%; margin-top: 8px; padding: 4px 9px; border-radius: 10px; background: #000; color: #f5f5f7; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+body.working #size, body.result #size { display: none; }
 #tip { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); height: 40px; padding: 0 16px 0 14px; border-radius: 20px; background: #000; display: flex; align-items: center; gap: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); animation: drop 0.45s cubic-bezier(0.2, 1.3, 0.3, 1) both; white-space: nowrap; }
 #tip svg { color: #9ec0ff; }
 #tip span { color: #a1a1a8; }
-#tip kbd { font: inherit; font-size: 11.5px; padding: 2px 7px; border-radius: 7px; background: rgba(255, 255, 255, 0.14); color: #f5f5f7; }
+#tip kbd, #trp kbd { font: inherit; font-size: 11.5px; padding: 2px 7px; border-radius: 7px; background: rgba(255, 255, 255, 0.14); color: #f5f5f7; }
 @keyframes drop { from { opacity: 0; transform: translate(-50%, -16px) scale(0.94); } to { opacity: 1; transform: translateX(-50%); } }
-body.drag #tip { opacity: 0; transition: opacity 0.15s ease; }
+body.drag #tip { visibility: hidden; }
 /* Пипетка: кружок с цветом и его код ездят рядом с курсором */
 #lens { position: absolute; display: none; height: 40px; padding: 0 14px 0 6px; border-radius: 20px; background: #000; align-items: center; gap: 9px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.3px; pointer-events: none; }
 body[data-mode="color"] #lens.on { display: flex; }
 #chip { width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35); }
-@media (prefers-reduced-motion: reduce) { #tip { animation: none; } }
+/* Перевод с экрана: карточка с переводом — прямо у выделенного текста */
+#trp { position: absolute; display: none; flex-direction: column; gap: 11px; box-sizing: border-box; padding: 14px 14px 14px 16px; border-radius: 26px; background: #000; color: #f5f5f7; cursor: default;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.07); animation: rise 0.42s cubic-bezier(0.2, 1.3, 0.3, 1) both; }
+body.working #trp, body.result #trp { display: flex; }
+#trp .head { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+#trp .head > svg { color: #9ec0ff; flex: none; }
+#trp .head b { font-size: 14.5px; font-weight: 600; }
+#trp .head span { color: #a1a1a8; font-size: 12.5px; }
+#trp .grow { flex: 1; }
+#trp .x { width: 34px; height: 34px; flex: none; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.1); color: #f5f5f7; display: grid; place-items: center; cursor: pointer; }
+#trp .out { font-size: 16px; line-height: 1.45; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; }
+#trp .out.quiet { font-size: 13.5px; color: #a1a1a8; cursor: default; }
+#trp .src { display: none; font-size: 13px; line-height: 1.4; color: #a1a1a8; max-height: 22vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 10px; }
+#trp.src-on .src { display: block; }
+#trp .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+#trp .btns:empty { display: none; }
+#trp .cap { height: 44px; padding: 0 16px 0 13px; border: 0; border-radius: 22px; background: rgba(255, 255, 255, 0.1); color: #f5f5f7; font: inherit; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap; }
+#trp .cap.fill { background: #9ec0ff; color: #000; }
+#trp .cap.fill kbd { background: rgba(0, 0, 0, 0.14); color: #000; }
+#trp .cap:hover, #trp .x:hover { filter: brightness(1.15); }
+#trp .bar { height: 3px; border-radius: 2px; background: linear-gradient(90deg, transparent, #9ec0ff, transparent); background-size: 200% 100%; animation: sweep 1.1s linear infinite; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { #tip, #trp { animation: none; } #trp .bar { animation: none; background: #9ec0ff55; } }
 </style>
 </head>
 <body data-mode="area">
@@ -32,30 +56,45 @@ body[data-mode="color"] #lens.on { display: flex; }
 <div id="box"><div id="size"></div></div>
 <div id="tip"><svg id="tipicon" width="18" height="18" viewBox="0 0 24 24"></svg><b id="tiptext"></b><span id="tiphint"></span><kbd>Esc</kbd></div>
 <div id="lens"><i id="chip"></i><span id="hex">#000000</span></div>
+<div id="trp" role="dialog" aria-label="Перевод с экрана"></div>
+<script src="icons.js"></script>
+<script src="translate.js"></script>
 <script>
 const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : async () => null;
+const emit = T ? T.event.emit : async () => {};
 const MODES = {
   area: ['Снимок области', 'выдели мышью', '<path d="M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13"/>'],
   text: ['Текст с экрана', 'выдели область с текстом', '<path d="M4 7V5h16v2M12 5v14M9 19h6"/>'],
+  tr: ['Перевод с экрана', 'выдели текст — перевод появится рядом', P.translate],
   qr: ['QR-код', 'выдели код', '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>'],
   color: ['Пипетка', 'нажми на нужный цвет', '<path d="M14 6l4 4M12.5 7.500l4 4L8 20H4v-4zM16 4.500a2.100 2.100 0 0 1 3 3L17.500 9l-3-3z"/>'],
 };
-const box = document.getElementById('box'), size = document.getElementById('size'), lens = document.getElementById('lens');
+const box = document.getElementById('box'), size = document.getElementById('size'), lens = document.getElementById('lens'), trp = document.getElementById('trp');
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 let mode = 'area', start = null, busy = false;
+// Перевод: sel — выделенная область (в точках окна), waiting — ждём распознавание, job — номер перевода (старые ответы не показываются).
+let sel = null, waiting = false, job = 0, res = null;
 function setMode(m) {
-  mode = MODES[m] ? m : 'area'; start = null; busy = false;
-  document.body.dataset.mode = mode; document.body.classList.remove('drag'); lens.classList.remove('on');
+  mode = MODES[m] ? m : 'area'; start = null; busy = false; waiting = false; job++; res = null; sel = null;
+  document.body.dataset.mode = mode; document.body.classList.remove('drag', 'working', 'result'); lens.classList.remove('on'); trp.innerHTML = ''; trp.className = '';
   document.getElementById('tipicon').innerHTML = MODES[mode][2];
   document.getElementById('tiptext').textContent = MODES[mode][0];
   document.getElementById('tiphint').textContent = MODES[mode][1];
 }
 const k = () => window.devicePixelRatio || 1;
 const cancel = () => { setMode(mode); invoke('snip_cancel'); };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancel(); });
-document.addEventListener('contextmenu', (e) => { e.preventDefault(); cancel(); });
+const shown = () => document.body.classList.contains('result');
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') cancel();
+  else if (e.key === 'Enter' && shown() && res && res.out && !res.failed) { e.preventDefault(); copyOut(); }
+});
+document.addEventListener('contextmenu', (e) => { if (!e.target.closest('#trp')) { e.preventDefault(); cancel(); } });
 document.addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || busy) return;
+  if (e.button !== 0 || e.target.closest('#trp')) return;
+  if (document.body.classList.contains('working')) return;      // ещё распознаём — подожди
+  if (shown()) { job++; res = null; waiting = false; busy = false; document.body.classList.remove('result'); trp.innerHTML = ''; }   // выделяешь новый кусок
+  if (busy) return;
   if (mode === 'color') { busy = true; lens.classList.remove('on'); invoke('snip_done', { mode, x: e.clientX * k(), y: e.clientY * k(), w: 1, h: 1 }); return; }
   start = [e.clientX, e.clientY]; draw(e); document.body.classList.add('drag');
 });
@@ -83,10 +122,95 @@ document.addEventListener('mousemove', (e) => {
 document.addEventListener('mouseup', (e) => {
   if (!start || mode === 'color') return;
   const [x, y, w, h] = draw(e); start = null;
-  if (w < 6 || h < 6) { document.body.classList.remove('drag'); return; }      // случайный клик — не снимок
+  if (w < 6 || h < 6) {      // случайный клик — не снимок; у перевода клик мимо карточки закрывает окно
+    document.body.classList.remove('drag');
+    if (mode === 'tr' && sel) cancel();
+    return;
+  }
   busy = true;
+  if (mode === 'tr') { sel = { x, y, w, h }; waiting = true; work('Распознаю текст…'); }
   invoke('snip_done', { mode, x: x * k(), y: y * k(), w: w * k(), h: h * k() });
 });
+
+/* ---------- перевод с экрана ---------- */
+const btn = (a, ic, label, fill) => `<button class="cap ${fill ? 'fill' : ''}" data-a="${a}">${icon(ic, 17)}${label}</button>`;
+function panel(head, sub, body, buttons) {
+  trp.innerHTML = `<div class="head">${icon('translate', 19)}<b>${esc(head)}</b><span class="grow">${esc(sub)}</span><button class="x" data-a="close" aria-label="Закрыть" title="Закрыть · Esc">${icon('x', 16)}</button></div>${body}<div class="btns">${buttons}</div>`;
+  place();
+}
+function work(text) {
+  document.body.classList.remove('result'); document.body.classList.add('working');
+  panel(text, '', '<div class="bar"></div>', '');
+}
+function show() {
+  const r = res;
+  document.body.classList.remove('working'); document.body.classList.add('result');
+  const src = `<div class="src">${esc(r.src || '')}</div>`;
+  if (r.failed === 'ocr') {
+    panel('Текст не найден', '', '<div class="out quiet">Выдели область крупнее. Языки распознавания — те, что стоят в Windows.</div>', btn('again', 'crop', 'Выделить снова', true));
+  } else if (r.failed) {
+    trp.classList.add('src-on');
+    panel('Перевод не удался', r.why || '', src, btn('retry', 'translate', 'Ещё раз', true) + btn('google', 'globe', 'Google Переводчик') + btn('copy-src', 'copy', 'Скопировать текст'));
+  } else {
+    panel('Перевод', 'на ' + (LANG[r.to] || 'русский'), `<div class="out">${esc(r.out)}</div>${src}`,
+      `<button class="cap fill" data-a="copy">${icon('copy', 17)}Скопировать <kbd>Enter</kbd></button>` + btn('orig', 'text', 'Оригинал') + btn('google', 'globe', 'Google'));
+  }
+}
+// Карточка — под выделением; не влезает — над ним; совсем мало места — поверх, у верхнего края выделения.
+function place() {
+  if (!sel) return;
+  const w = Math.min(Math.max(sel.w, 480), 600, innerWidth - 24);
+  trp.style.width = w + 'px';
+  const h = trp.offsetHeight;
+  let top = sel.y + sel.h + 12;
+  if (top + h > innerHeight - 12) top = sel.y - h - 12;
+  if (top < 12) top = Math.min(Math.max(12, sel.y + 12), innerHeight - h - 12);
+  trp.style.left = Math.min(Math.max(sel.x, 12), innerWidth - w - 12) + 'px';
+  trp.style.top = Math.max(12, top) + 'px';
+}
+async function run() {
+  const my = ++job, r = res;
+  work('Перевожу…');
+  try {
+    const [out, to] = await translate(r.src);
+    if (my !== job) return;
+    Object.assign(r, { out, to, failed: false });
+    emit('snip-tr', { src: r.src, out, to, failed: false });
+    invoke('note', { text: `snip tr shown to=${to} len=${out.length}` });
+  } catch (e) {
+    if (my !== job) return;
+    Object.assign(r, { out: '', failed: 'tr', why: trWhy(e) });
+    emit('snip-tr', { src: r.src, failed: true });
+    invoke('note', { text: 'snip tr failed ' + e });
+  }
+  show();
+}
+function copyOut() {
+  emit('snip-copy', res.out);      // копирует островок: свой же текст он не примет за новое копирование
+  cancel();
+}
+const ACTS = {
+  close: cancel,
+  copy: copyOut,
+  again: () => setMode('tr'),
+  retry: run,
+  orig: () => { trp.classList.toggle('src-on'); place(); },
+  google: () => { const text = res && res.src; cancel(); if (text) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(text), title: 'Google Переводчик' }); },
+  'copy-src': () => { emit('snip-copy', res.src); cancel(); },
+};
+trp.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-a]');
+  if (b && ACTS[b.dataset.a]) ACTS[b.dataset.a]();
+});
+if (T) T.event.listen('snip', (e) => {
+  const r = e.payload || {};
+  if (mode !== 'tr' || !waiting || r.kind !== 'tr') return;
+  waiting = false;
+  res = { src: (r.text || '').trim(), lang: r.lang || '' };
+  if (!r.ok || !res.src) { res.failed = 'ocr'; show(); invoke('note', { text: 'snip tr no text' }); return; }
+  run();
+});
+
 if (T) T.event.listen('snip-mode', (e) => setMode(e.payload));
 setMode('area');
 invoke('snip_mode').then((m) => { if (m) setMode(m); });

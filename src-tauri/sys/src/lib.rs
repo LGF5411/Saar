@@ -551,6 +551,31 @@ pub fn clip_is_private(exclude: bool, viewer_ignore: bool, history: Option<u32>,
     exclude || viewer_ignore || history == Some(0) || cloud == Some(0)
 }
 
+/// Насколько распознанный текст похож на настоящие слова — по этому выбирается язык распознавания.
+/// Слово из одной письменности, с гласной (или короткое), без скачков регистра внутри («Word», «WORD») —
+/// плюс столько, сколько в нём букв. Смесь латиницы с кириллицей («Нello») или «nPMBeT» — минус вдвое.
+pub fn ocr_score(text: &str) -> i64 {
+    const VOWELS: &str = "aeiouyаеёиоуыэюяіїєAEIOUYАЕЁИОУЫЭЮЯІЇЄ";
+    let mut score = 0i64;
+    for word in text.split_whitespace() {
+        let letters: Vec<char> = word.chars().filter(|c| c.is_alphabetic()).collect();
+        let n = letters.len();
+        if n < 2 {
+            continue;
+        }
+        let latin = letters.iter().filter(|c| c.is_ascii_alphabetic()).count();
+        let cyrillic = letters.iter().filter(|c| ('\u{0400}'..='\u{04FF}').contains(*c)).count();
+        let mixed = latin > 0 && cyrillic > 0;
+        let other = latin == 0 && cyrillic == 0;      // иероглифы, арабское письмо и т. п. — гласные не ищем
+        let vowel = letters.iter().any(|c| VOWELS.contains(*c));
+        let upper = letters.iter().skip(1).filter(|c| c.is_uppercase()).count();
+        let lower = letters.iter().skip(1).filter(|c| c.is_lowercase()).count();
+        let good = !mixed && !(upper > 0 && lower > 0) && (vowel || other || n <= 3);
+        score += if good { n as i64 } else { -2 * n as i64 };
+    }
+    score
+}
+
 /// Что из папки «Приложения» показывать в быстрой строке: программы, а не «Удалить…», справки и ссылки на сайты.
 pub fn useful_app(name: &str, id: &str) -> bool {
     let (n, i) = (name.trim().to_lowercase(), id.trim().to_lowercase());
@@ -606,6 +631,7 @@ mod stub {
     pub fn pixel_at(_x: i32, _y: i32) -> Option<[u8; 3]> { None }
     pub fn set_clipboard_image(_shot: &Shot) -> bool { false }
     pub fn ocr(_shot: &Shot) -> Option<String> { None }
+    pub fn ocr_best(_shot: &Shot) -> Option<(String, String)> { None }
     pub fn clipboard_files() -> Vec<String> { Vec::new() }
     pub fn set_clipboard_files(_paths: &[String]) -> bool { false }
     pub fn drag_files(_hwnd: isize, _paths: &[String]) -> Result<u32, String> { Err("только Windows".into()) }
@@ -653,6 +679,22 @@ mod tests {
         }
         b.extend_from_slice(pixels);
         b
+    }
+
+    #[test]
+    fn ocr_language_choice() {
+        use super::ocr_score as score;
+        // Английский текст: английское распознавание честнее, чем «кириллица вместо латиницы».
+        assert!(score("Hello world, this is a test") > score("Нello wоrld, this is а test"));
+        // Русский текст: русское распознавание лучше, чем латинская каша вместо кириллицы.
+        assert!(score("Привет, как дела у тебя") > score("npnBeT, Kak geAa y Te6R"));
+        assert!(score("Открой Steam и YouTube") > score("OTKpoN Steam n YouTube"));
+        // Обычные слова и аббревиатуры не штрафуются, пустое — ноль.
+        assert!(score("WORD Word word GPU") > 0);
+        assert_eq!(score(""), 0);
+        assert_eq!(score("1 2 3 — !"), 0);
+        // Иероглифы без гласных не считаются мусором.
+        assert!(score("你好 世界") > 0);
     }
 
     #[test]

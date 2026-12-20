@@ -1,6 +1,6 @@
 [package]
 name = "saar"
-version = "0.23.0"
+version = "0.24.0"
 description = "Saar — островок для Windows"
 edition = "2021"
 

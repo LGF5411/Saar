@@ -790,6 +790,13 @@ pub fn set_clipboard_image(shot: &Shot) -> bool {
 
 /// Распознать текст на картинке встроенным в Windows распознавателем (языки — из настроек системы).
 pub fn ocr(shot: &Shot) -> Option<String> {
+    ocr_best(shot).map(|(text, _)| text)
+}
+
+/// Распознать текст на всех языках распознавания, что стоят в Windows (сначала языки пользователя),
+/// и взять самый правдоподобный результат (`crate::ocr_score`). Ответ — текст и язык («en-US», «ru»).
+/// Так английский текст у пользователя с русской Windows распознаётся английским распознаванием, а не наоборот.
+pub fn ocr_best(shot: &Shot) -> Option<(String, String)> {
     let mut bgra = shot.rgba.clone();
     for p in bgra.chunks_exact_mut(4) {
         p.swap(0, 2);
@@ -798,8 +805,36 @@ pub fn ocr(shot: &Shot) -> Option<String> {
     writer.WriteBytes(&bgra).ok()?;
     let buffer = writer.DetachBuffer().ok()?;
     let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&buffer, BitmapPixelFormat::Bgra8, shot.w as i32, shot.h as i32).ok()?;
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
-    let result = engine.RecognizeAsync(&bitmap).ok()?.get().ok()?;
+    let mut engines: Vec<(OcrEngine, String)> = Vec::new();
+    let mut add = |engine: OcrEngine| {
+        let tag = engine.RecognizerLanguage().and_then(|l| l.LanguageTag()).map(|t| t.to_string()).unwrap_or_default();
+        if engines.len() < 4 && !engines.iter().any(|(_, t)| *t == tag) {
+            engines.push((engine, tag));
+        }
+    };
+    if let Ok(engine) = OcrEngine::TryCreateFromUserProfileLanguages() {
+        add(engine);
+    }
+    if let Ok(langs) = OcrEngine::AvailableRecognizerLanguages() {
+        for i in 0..langs.Size().unwrap_or(0) {
+            if let Some(engine) = langs.GetAt(i).ok().and_then(|lang| OcrEngine::TryCreateFromLanguage(&lang).ok()) {
+                add(engine);
+            }
+        }
+    }
+    let mut best: Option<(i64, String, String)> = None;
+    for (engine, tag) in engines {
+        let Some(text) = ocr_lines(&engine, &bitmap) else { continue };
+        let score = crate::ocr_score(&text);
+        if best.as_ref().map_or(true, |(top, _, _)| score > *top) {
+            best = Some((score, text, tag));
+        }
+    }
+    best.map(|(_, text, tag)| (text, tag))
+}
+
+fn ocr_lines(engine: &OcrEngine, bitmap: &SoftwareBitmap) -> Option<String> {
+    let result = engine.RecognizeAsync(bitmap).ok()?.get().ok()?;
     let lines = result.Lines().ok()?;
     let mut out = Vec::new();
     for i in 0..lines.Size().ok()? {
