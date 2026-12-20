@@ -1354,29 +1354,32 @@ pub fn run() {
                 }
             }
 
-            // Если клавиша занята другой программой, островок всё равно запускается.
-            if let Ok(builder) = tauri_plugin_global_shortcut::Builder::new().with_shortcuts([HOTKEY, HOTKEY_CLAUDE]) {
-                let plugin = builder
-                    .with_handler(|app, shortcut, event| {
-                        if event.state != ShortcutState::Pressed {
-                            return;
-                        }
-                        if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {
-                            let app = app.clone();
-                            std::thread::spawn(move || claude_toggle_now(&app));
-                        } else if shortcut.matches(Modifiers::ALT, Code::Space) {
-                            quick_open(app);
-                        } else {
-                            let _ = app.emit("toggle-hide", ());
-                        }
-                    })
-                    .build();
-                let _ = app.handle().plugin(plugin);
-                // Отдельно от остальных: если Alt+Пробел занят (например, PowerToys Run), прочие клавиши не страдают.
+            // Каждая клавиша — отдельно: если одна занята другой программой (Alt+Пробел — например, PowerToys Run),
+            // остальные работают, а островок всё равно запускается.
+            let plugin = tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {
+                        let app = app.clone();
+                        std::thread::spawn(move || claude_toggle_now(&app));
+                    } else if shortcut.matches(Modifiers::ALT, Code::Space) {
+                        quick_open(app);
+                    } else {
+                        let _ = app.emit("toggle-hide", ());
+                    }
+                })
+                .build();
+            if app.handle().plugin(plugin).is_ok() {
                 use tauri_plugin_global_shortcut::GlobalShortcutExt;
-                let ok = app.global_shortcut().register(HOTKEY_QUICK);
-                QUICK_HOTKEY.store(ok.is_ok(), Ordering::Relaxed);
-                selftest(format!("hotkey quick {}", if ok.is_ok() { "ok".to_string() } else { format!("busy {:?}", ok.err()) }));
+                for (key, name) in [(HOTKEY, "hide"), (HOTKEY_CLAUDE, "claude"), (HOTKEY_QUICK, "quick")] {
+                    let ok = app.global_shortcut().register(key);
+                    if key == HOTKEY_QUICK {
+                        QUICK_HOTKEY.store(ok.is_ok(), Ordering::Relaxed);
+                    }
+                    selftest(format!("hotkey {name} {}", if ok.is_ok() { "ok".to_string() } else { format!("busy {:?}", ok.err()) }));
+                }
             }
 
             let _ = tray(app);
