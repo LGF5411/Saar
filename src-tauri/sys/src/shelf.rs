@@ -6,7 +6,7 @@ use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, SIZE};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
 };
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, IDataObject, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, IDataObject, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
 };
@@ -26,6 +26,10 @@ use windows::Win32::UI::Shell::{
     DragQueryFileW, ILCreateFromPathW, ILFree, IShellItemImageFactory, SHCreateItemFromParsingName,
     SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHEmptyRecycleBinW, SHOpenFolderAndSelectItems, SHQueryRecycleBinW,
     BHID_DataObject, HDROP, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHQUERYRBINFO, SIIGBF_RESIZETOFIT,
+};
+use windows::Win32::UI::Shell::{
+    IEnumShellItems, IShellItem, SHGetKnownFolderItem, BHID_EnumItems, FOLDERID_AppsFolder, KF_FLAG_DEFAULT, SIGDN,
+    SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -48,6 +52,41 @@ fn on_sta<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Optio
     })
     .join()
     .ok()
+}
+
+/// Программы из меню «Пуск» — папка оболочки «Приложения»: обычные и из Microsoft Store.
+/// Пара: название (как в «Пуске», на языке Windows) и id для запуска и значка — shell:AppsFolder\<id>.
+pub fn start_apps() -> Vec<(String, String)> {
+    on_sta(|| unsafe { start_apps_now() }).unwrap_or_default()
+}
+
+unsafe fn start_apps_now() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Ok(folder) = SHGetKnownFolderItem::<_, IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) else { return out };
+    let Ok(items) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return out };
+    let text = |item: &IShellItem, kind: SIGDN| -> String {
+        match item.GetDisplayName(kind) {
+            Ok(p) => {
+                let s = p.to_string().unwrap_or_default();
+                CoTaskMemFree(Some(p.0 as *const _));
+                s
+            }
+            Err(_) => String::new(),
+        }
+    };
+    while out.len() < 3000 {
+        let mut got = [None];
+        let mut n = 0u32;
+        if items.Next(&mut got, Some(&mut n)).is_err() || n == 0 {
+            break;
+        }
+        let Some(item) = got[0].take() else { break };
+        let (name, id) = (text(&item, SIGDN_NORMALDISPLAY), text(&item, SIGDN_PARENTRELATIVEPARSING));
+        if crate::useful_app(&name, &id) {
+            out.push((name, id));
+        }
+    }
+    out
 }
 
 /// Буфер обмена бывает занят другой программой на миг — пробуем несколько раз.

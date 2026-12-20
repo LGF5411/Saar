@@ -30,7 +30,9 @@ jobs:
             git log -1 --format=%B | awk '/^(Co-Authored-By|Claude-Session):/ { exit } { print }'
             echo 'SAAR_NOTES_EOF'
           } >> "$GITHUB_OUTPUT"
+      # Выпуск — только из main. Запуск вручную на другой ветке: сборка и проверка без выпуска (островок у Андрия её не увидит).
       - uses: tauri-apps/tauri-action@v0
+        if: github.ref == 'refs/heads/main'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -42,6 +44,10 @@ jobs:
             Установщик для Windows — файл, который заканчивается на setup.exe.
           releaseDraft: false
           prerelease: false
+      - uses: tauri-apps/tauri-action@v0
+        if: github.ref != 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Проверочный запуск
         if: always()
         shell: pwsh

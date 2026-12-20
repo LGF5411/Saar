@@ -84,6 +84,8 @@
 - 2026-12-20 v0.22.1: пароли и инкогнито не попадают в историю буфера ◀ сейчас
 
 ## Закладки (что где лежит)
+- Быстрая строка: quickTry/askShow/quickRun/quickTranslate, appMatches/loadApps/launchStart, listen('quick') + blur → app.js; HOTKEY_QUICK, quick_open, start_apps, quick_hotkey → lib.rs; start_apps_now (AppsFolder) → sys/src/shelf.rs, useful_app → sys/src/lib.rs; часть 13 в smoke.ps1
+- Умный буфер: clipTip/pageTip/moneyOf/amountOf/hexColor/foreignText, S.tipWait (ждёт курсы) → app.js; приватное не доходит до JS (clipboard_private в win.rs)
 - Обновление: sys/src/update.rs (latest, download, verify, run_installer `/P /UPDATE /R /ARGS`; тесты + живая проверка `cargo test live -- --ignored`); update_check/update_install, поток проверки раз в 6 ч, SAAR_UPDATE_TEST (притвориться 0.0.0) → lib.rs; S.upd, listen('update'), updStatus/updButton/updBar, точка .nt-dot → app.js; часть 12 в smoke.ps1; «что нового» = сообщение коммита (build.yml, шаг notes)
 - Интерфейс: состояния, стопка, таймеры, действия → src/app.js; стили и пружина → src/style.css; иконки → src/icons.js
 - Окно, трей, горячая клавиша, опрос системы, область кликов (hit_loop) → src-tauri/src/lib.rs
@@ -123,6 +125,9 @@
 - Пустой холст Design от iPhone-идеи → https://claude.ai/artifact/3KLajuc7c23zQCXQEExTqf
 
 ## Журнал (новое сверху)
+- 2026-12-20 ! изм (ветка quick-bar, ждёт его выбора; v0.23.0): быстрая строка Alt+Пробел (таймер, напоминание, расчёт/валюты, перевод, программы из «Пуска» через AppsFolder, раскладка ыеуфь→steam) и подсказки при копировании (сумма в его валюте, цвет, пример, перевод по кнопке); «Настройки»: строка, подсказки, «Моя валюта»
+- 2026-12-20 тест ✓ здесь: браузер 760×740 — 12 запросов строки и 20 копирований (суммы, цвета, пример; телефон, дата, код, ссылка, путь — без подсказки) ✓; cargo test 12/12; cargo check windows ✓; на Windows ещё нет
+- 2026-12-20 решение (моё): перевод в подсказке — только по кнопке (иначе каждый скопированный текст уходил бы в MyMemory); ветка ≠ main в build.yml собирается без выпуска
 - 2026-12-20 ! тест ✓ Windows/GitHub 0.22.1 (запуск 50652947918): private clipboard skipped=2 leaked=0, история — только обычные копии (снимок 26); выпуск v0.22.1 с «что нового», обновление 0.0.0 → 0.22.1 ✓
 - 2026-12-20 ! изм: v0.22.1 — буфер не читает помеченное «не запоминать» (clipboard_private в win.rs, clip_is_private + тест в sys/lib.rs, опрос в lib.rs; при смене буфера во время чтения — разбор на следующем круге); в smoke.ps1 часть 6 — два «секрета»
 - 2026-12-20 тест ✓ здесь: cargo test sys 11/11 (новый clipboard_private_flags); cargo check --target windows-msvc ✓

@@ -541,7 +541,7 @@ pub use net::{radios, set_radio};
 #[cfg(windows)]
 mod shelf;
 #[cfg(windows)]
-pub use shelf::{accept_files, clipboard_files, clipboard_image, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder, FileDragHandler};
+pub use shelf::{accept_files, clipboard_files, clipboard_image, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder, start_apps, FileDragHandler};
 #[cfg(windows)]
 pub use logi::peripherals;
 /// Решение «не запоминать» по форматам истории буфера Windows (их ставят менеджеры паролей
@@ -549,6 +549,17 @@ pub use logi::peripherals;
 /// либо CanIncludeInClipboardHistory / CanUploadToCloudClipboard равны 0.
 pub fn clip_is_private(exclude: bool, viewer_ignore: bool, history: Option<u32>, cloud: Option<u32>) -> bool {
     exclude || viewer_ignore || history == Some(0) || cloud == Some(0)
+}
+
+/// Что из папки «Приложения» показывать в быстрой строке: программы, а не «Удалить…», справки и ссылки на сайты.
+pub fn useful_app(name: &str, id: &str) -> bool {
+    let (n, i) = (name.trim().to_lowercase(), id.trim().to_lowercase());
+    if n.is_empty() || i.is_empty() || i.starts_with("http") {
+        return false;
+    }
+    const SKIP_NAME: [&str; 8] = ["uninstall", "удалить", "удаление", "видалити", "readme", "release notes", "license", "лицензи"];
+    const SKIP_EXT: [&str; 9] = [".url", ".txt", ".htm", ".html", ".chm", ".pdf", ".rtf", ".ini", ".log"];
+    !SKIP_NAME.iter().any(|w| n.contains(w)) && !SKIP_EXT.iter().any(|e| i.ends_with(e))
 }
 
 #[cfg(windows)]
@@ -576,6 +587,7 @@ mod stub {
     pub fn clipboard_seq() -> u32 { 0 }
     pub fn clipboard_text() -> Option<String> { None }
     pub fn clipboard_private() -> bool { false }
+    pub fn start_apps() -> Vec<(String, String)> { Vec::new() }
     pub fn set_clipboard_text(_text: &str) -> bool { false }
     pub fn mic_in_use() -> Option<String> { None }
     pub fn mic_muted() -> Option<bool> { None }
@@ -639,6 +651,18 @@ mod tests {
         }
         b.extend_from_slice(pixels);
         b
+    }
+
+    #[test]
+    fn start_menu_filter() {
+        use super::useful_app as ok;
+        assert!(ok("Steam", "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Steam\\steam.exe"));
+        assert!(ok("Калькулятор", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+        assert!(!ok("Uninstall Steam", "{7C5A40EF}\\Steam\\uninstall.exe"));
+        assert!(!ok("Удалить Saar", "C:\\x\\uninstall.exe"));
+        assert!(!ok("Saar website", "https://github.com/LGF5411/saar"));
+        assert!(!ok("Read me", "C:\\x\\readme.txt"));
+        assert!(!ok("", "x"));
     }
 
     #[test]
