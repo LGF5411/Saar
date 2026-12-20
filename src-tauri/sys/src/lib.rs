@@ -588,6 +588,8 @@ mod stub {
     pub fn clipboard_text() -> Option<String> { None }
     pub fn clipboard_private() -> bool { false }
     pub fn start_apps() -> Vec<(String, String)> { Vec::new() }
+    pub fn foreground_window() -> isize { 0 }
+    pub fn activate_window(_hwnd: isize) {}
     pub fn set_clipboard_text(_text: &str) -> bool { false }
     pub fn mic_in_use() -> Option<String> { None }
     pub fn mic_muted() -> Option<bool> { None }

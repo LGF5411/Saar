@@ -610,6 +610,7 @@ function appIconHTML(a, size) {
 }
 function launchStart(a) {
   S.appUse[a.id] = (S.appUse[a.id] || 0) + 1; store.set('appUse', S.appUse);
+  invoke('quick_forget');      // фокус получит запущенная программа, а не прежнее окно
   invoke('launch_app', { path: appPath(a) });
   invoke('note', { text: 'quick app ' + a.name });
   const el = $('#ask'); if (el) el.value = '';
@@ -2394,6 +2395,7 @@ listen('quick', () => {
 window.addEventListener('blur', () => {
   if (!quickSession) return;
   quickSession = false;
+  invoke('quick_forget');      // сам ушёл в другое окно — фокус остаётся там
   if (S.mode === 'open') setMode('compact');
 });
 listen('mic', (e) => {

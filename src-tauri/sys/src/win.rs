@@ -42,7 +42,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetIconInfo, GetSystemMetrics, GetWindow,
-    GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
     PrivateExtractIconsW, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HICON, ICONINFO,
     SM_CXSCREEN, SM_CYSCREEN, SW_RESTORE, SW_SHOWNORMAL, WS_CAPTION, WS_EX_TOOLWINDOW,
 };
@@ -288,6 +288,20 @@ fn bring_forward(hwnd: HWND) {
         }
         let _ = SetForegroundWindow(hwnd);
     }
+}
+
+/// Окно, в котором сейчас работаешь (0 — нет).
+pub fn foreground_window() -> isize {
+    unsafe { GetForegroundWindow().0 as isize }
+}
+
+/// Вернуть фокус окну, если оно ещё живо.
+pub fn activate_window(hwnd: isize) {
+    let hwnd = HWND(hwnd as _);
+    if hwnd.0.is_null() || !unsafe { IsWindow(hwnd) }.as_bool() {
+        return;
+    }
+    bring_forward(hwnd);
 }
 
 fn shell_open(target: &str) {

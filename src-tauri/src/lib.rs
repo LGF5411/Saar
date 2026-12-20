@@ -18,6 +18,8 @@ const HOTKEY_CLAUDE: &str = "ctrl+alt+space";
 /// Быстрая строка: как у лаунчеров в Windows (PowerToys Run, Raycast). Занята — остальное работает как раньше.
 const HOTKEY_QUICK: &str = "alt+space";
 static QUICK_HOTKEY: AtomicBool = AtomicBool::new(false);
+/// Окно, из которого вызвали быструю строку: после Enter или Esc фокус возвращается туда.
+static QUICK_PREV: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 /// Те же параметры браузера, что у окна островка (см. tauri.conf.json): окна с разными параметрами
 /// не могут делить одну папку данных.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
@@ -974,6 +976,11 @@ async fn running_apps() -> Vec<serde_json::Value> {
 /// Быстрая строка: карточка открывается на «Главной», курсор сразу в строке — можно печатать.
 fn quick_open(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        let own = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+        let prev = saar_sys::foreground_window();
+        if prev != 0 && prev != own {
+            QUICK_PREV.store(prev, Ordering::Relaxed);
+        }
         let _ = window.set_focusable(true);
         let _ = window.set_focus();
     }
@@ -1044,6 +1051,18 @@ fn typing(app: AppHandle, on: bool) {
             let _ = window.set_focus();
         }
     }
+    if !on {
+        let prev = QUICK_PREV.swap(0, Ordering::Relaxed);
+        if prev != 0 {
+            saar_sys::activate_window(prev);
+        }
+    }
+}
+
+/// Быстрая строка закрылась не Enter/Esc (ушёл в другое окно, запустил программу) — фокус не трогаем.
+#[tauri::command]
+fn quick_forget() {
+    QUICK_PREV.store(0, Ordering::Relaxed);
 }
 
 /// Держать окно по центру верхнего края главного экрана
@@ -1304,7 +1323,7 @@ pub fn run() {
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
-            clip_image_copy, clip_image_save, clip_images_clear, quick_hotkey, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
+            clip_image_copy, clip_image_save, clip_images_clear, quick_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
