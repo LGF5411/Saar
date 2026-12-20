@@ -68,6 +68,8 @@ const S = {
   auto: null, version: '',
   upd: { state: 'idle' }, updSeen: store.get('updSeen', ''), updLater: false,   // обновление: состояние проверки и скачивания
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
+  apps: null, appsAt: 0, appUse: store.get('appUse', {}), quick: null, quickTr: null, quickHot: null,   // быстрая строка
+  tips: store.get('tips', true), tip: null, tipCopied: null, homeCur: store.get('homeCur', null),     // умный буфер
 };
 
 /* ---------- заметки и списки дел ---------- */
@@ -530,7 +532,10 @@ const nice = (n) => { if (!isFinite(n) || Math.abs(n) >= 1e15) return null; cons
 function loadRates() {
   if (S.rates && Date.now() - (S.ratesAt || 0) < 12 * 3600e3) return;
   fetch('https://open.er-api.com/v6/latest/USD').then((r) => r.json()).then((j) => {
-    if (j && j.rates) { S.rates = j.rates; S.ratesAt = Date.now(); store.set('rates', S.rates); store.set('ratesAt', S.ratesAt); invoke('note', { text: 'rates ok ' + Object.keys(j.rates).length }); calcShow(); }
+    if (j && j.rates) {
+      S.rates = j.rates; S.ratesAt = Date.now(); store.set('rates', S.rates); store.set('ratesAt', S.ratesAt); invoke('note', { text: 'rates ok ' + Object.keys(j.rates).length }); calcShow();
+      if (S.tipWait) { const t = S.tipWait; S.tipWait = null; if (S.clips[0] === t) clipTip(t); }
+    }
   }).catch((e) => invoke('note', { text: 'rates error ' + e }));
 }
 function calcTry(raw) {
@@ -552,18 +557,218 @@ function calcTry(raw) {
   if (!/^[\d.+\-*/()]+$/.test(e) || !/[+\-*/]/.test(e.slice(1))) return null;      // только цифры и знаки — и это не просто число
   try { const v = Function(`"use strict";return (${e})`)(); const out = typeof v === 'number' ? nice(v) : null; return out ? { text: `= ${out}`, value: String(Math.round(v * 1e6) / 1e6) } : null; } catch { return null; }
 }
-function calcShow() {
-  const el = $('#ask'), box = $('[data-b="calc"]'); if (!box) return;
-  S.calc = el ? calcTry(el.value) : null;
-  box.classList.toggle('on', !!S.calc);
-  box.querySelector('b').textContent = S.calc ? S.calc.text : '';
-  box.querySelector('span').textContent = S.calc && S.calc.value ? 'Enter — скопировать' : '';
-}
+function calcShow() { askShow(); }
 function calcCopy() {
   if (!S.calc || !S.calc.value) return false;
   ownCopy = S.calc.value; invoke('copy_text', { text: S.calc.value });
-  const box = $('[data-b="calc"]'); if (box) box.querySelector('span').textContent = 'скопировано';
+  const box = $('[data-b="calc"]'); if (box) box.querySelector(':scope > span').textContent = 'скопировано';
   return true;
+}
+
+/* ---------- быстрая строка и умный буфер ---------- */
+// Alt+Пробел открывает «Главную» с курсором в строке. Строка понимает таймер, напоминание, расчёт и валюты,
+// перевод и программы из «Пуска»; остальное — поиск Google (Enter) или ИИ (Ctrl+Enter).
+// Умный буфер: скопировал сумму, цвет, пример или текст на чужом языке — островок тихо предлагает действие.
+// Сам текст никуда не уходит, пока не нажмёшь «Перевести».
+const HOME_CUR = { Kiev: 'UAH', Kyiv: 'UAH', Tallinn: 'EUR', Riga: 'EUR', Vilnius: 'EUR', Helsinki: 'EUR', Berlin: 'EUR', Paris: 'EUR', Madrid: 'EUR', Rome: 'EUR', Vienna: 'EUR', Warsaw: 'PLN', Prague: 'CZK', London: 'GBP', Moscow: 'RUB', Almaty: 'KZT', Chisinau: 'MDL', Tbilisi: 'GEL' };
+const CUR_SIGN = { UAH: '₴', EUR: '€', USD: '$', PLN: 'zł', GBP: '£', RUB: '₽', CZK: 'Kč', KZT: '₸', JPY: '¥', MDL: 'L', GEL: '₾' };
+const MY_CURS = ['UAH', 'EUR', 'USD', 'PLN', 'GBP', 'CZK', 'KZT', 'RUB'];
+const homeCur = () => S.homeCur || HOME_CUR[(Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/').pop()] || 'USD';
+const durText = (min) => (min < 1 ? `${Math.round(min * 60)} сек` : min < 60 ? `${nice(min)} мин` : `${Math.floor(min / 60)} ч${min % 60 ? ' ' + Math.round(min % 60) + ' мин' : ''}`);
+const appPath = (a) => 'shell:AppsFolder\\' + a.id;
+
+// Программы из «Пуска»: список приходит из Windows, обновляется раз в 15 минут — когда открываешь строку.
+function loadApps(force) {
+  if (!T || (S.apps && !force && Date.now() - S.appsAt < 15 * 60e3)) return;
+  S.appsAt = Date.now();
+  invoke('start_apps').then((list) => { S.apps = (list || []).sort((a, b) => a.name.localeCompare(b.name)); askShow(); }).catch(() => {});
+}
+// Набрал «ыеуфь» в русской раскладке — это «steam»; и наоборот.
+const swapLayout = (q) => [...q].map((ch) => { let i = LAY_RU.indexOf(ch); if (i >= 0) return LAY_EN[i]; i = LAY_EN.indexOf(ch); return i >= 0 ? LAY_RU[i] : ch; }).join('');
+function appMatches(raw) {
+  const q = raw.trim().toLowerCase();
+  if (!S.apps || q.length < 2 || q.length > 40) return [];
+  const qs = [q, swapLayout(q)];
+  const score = (name) => {
+    const n = name.toLowerCase(); let best = 9;
+    qs.forEach((x) => {
+      if (n === x) best = 0;
+      else if (n.startsWith(x)) best = Math.min(best, 1);
+      else if (n.split(/[\s\-_.()]+/).some((w) => w.startsWith(x))) best = Math.min(best, 2);
+      else if (x.length >= 3 && n.includes(x)) best = Math.min(best, 3);
+    });
+    return best;
+  };
+  const used = (a) => S.appUse[a.id] || 0;
+  return S.apps.map((a) => ({ a, s: score(a.name) })).filter((m) => m.s < 9)
+    .sort((x, y) => x.s - y.s || used(y.a) - used(x.a) || x.a.name.length - y.a.name.length).slice(0, 4).map((m) => m.a);
+}
+function appIconHTML(a, size) {
+  const path = appPath(a);
+  if (T && !(path in S.thumbs)) { S.thumbs[path] = ''; thumbQueue.push(path); pumpThumbs(); }      // значок из «Пуска»
+  return `<span class="qi" data-thumb="${esc(path)}" style="--s:${size}px">${S.thumbs[path] ? `<img src="${S.thumbs[path]}" alt="">` : icon('open', size)}</span>`;
+}
+function launchStart(a) {
+  S.appUse[a.id] = (S.appUse[a.id] || 0) + 1; store.set('appUse', S.appUse);
+  invoke('quick_forget');      // фокус получит запущенная программа, а не прежнее окно
+  invoke('launch_app', { path: appPath(a) });
+  invoke('note', { text: 'quick app ' + a.name });
+  const el = $('#ask'); if (el) el.value = '';
+  S.quick = null; typing(false); setMode('compact');
+}
+
+// Что сделает Enter в строке — показывается плашкой под ней.
+function quickTry(raw) {
+  const t = raw.trim();
+  if (!t) return null;
+  let m;
+  if (/^(напомни|нагадай|remind)/i.test(t)) {
+    const r = parseReminder(t.replace(/^(нагадай|remind(\s+me)?)\s*/i, 'напомни '));
+    return r ? { kind: 'rem', ic: 'bell', text: `Напомнить ${remWhen(r.at)}: ${r.text}`, hint: 'Enter — добавить', r }
+      : { kind: 'rem', ic: 'bell', text: 'Когда? «через 20 мин», «в 18:30», «завтра в 9»', hint: '' };
+  }
+  if ((m = t.match(/^(?:таймер|timer)\s+(\d+(?:[.,]\d+)?)\s*(сек|с|s|sec|мин|м|m|min|ч|час|h)?\.?(?:\s+(.*))?$/i)) || (m = t.match(/^(\d+(?:[.,]\d+)?)\s*(сек\S*|мин\S*|min|ч|час\S*)(?:\s+(.*))?$/i))) {
+    const n = Number(m[1].replace(',', '.')), u = (m[2] || 'мин').toLowerCase();
+    const min = /^(с|s)/.test(u) ? n / 60 : /^(ч|h)/.test(u) ? n * 60 : n;
+    if (min > 0 && min <= 24 * 60) {
+      const name = (m[3] || '').trim();
+      return { kind: 'timer', ic: 'timer', text: `Таймер на ${durText(min)}${name ? ' · ' + name : ''}`, hint: 'Enter — запустить', min, name };
+    }
+  }
+  if ((m = t.match(/^(?:перевод|переведи|переклад|переклади|translate)\s*[:\-—]?\s+([\s\S]+)$/i))) {
+    const tr = S.quickTr && S.quickTr.src === m[1] ? S.quickTr : null;
+    return { kind: 'tr', ic: 'translate', text: tr ? tr.out : `Перевести: «${m[1].slice(0, 60)}»`, hint: tr ? (tr.busy || tr.failed ? '' : tr.copied ? 'скопировано' : 'Enter — скопировать') : 'Enter — перевести', src: m[1] };
+  }
+  const c = calcTry(t);
+  if (c) return { kind: 'calc', ic: 'gauge', text: c.text, hint: c.value ? 'Enter — скопировать' : '', value: c.value };
+  const apps = appMatches(t);
+  if (apps.length) return { kind: 'app', ic: 'open', text: `Открыть ${apps[0].name}`, hint: 'Enter — открыть', app: apps[0], apps };
+  return null;
+}
+function askShow() {
+  const el = $('#ask'), box = $('[data-b="calc"]'), row = $('[data-b="apps"]');
+  S.quick = el ? quickTry(el.value) : null;
+  S.calc = S.quick && S.quick.kind === 'calc' ? { text: S.quick.text, value: S.quick.value } : null;
+  if (!box) return;
+  const q = S.quick;
+  box.classList.toggle('on', !!q);
+  box.querySelector('i').innerHTML = q ? (q.kind === 'app' ? appIconHTML(q.app, 18) : icon(q.ic, 15)) : '';
+  box.querySelector(':scope > b').textContent = q ? q.text : '';
+  box.querySelector(':scope > span').textContent = q ? q.hint : '';
+  if (row) row.innerHTML = q && q.kind === 'app' ? q.apps.slice(1).map((a) => `<button class="cap small" data-a="quick-app" data-v="${esc(a.id)}">${appIconHTML(a, 16)}${esc(a.name)}</button>`).join('') : '';
+}
+// Enter в строке: сделать то, что показано на плашке. Нечего — значит, это поиск.
+function quickRun() {
+  const q = S.quick; if (!q) return false;
+  const el = $('#ask');
+  const done = (what) => { if (el) el.value = ''; S.quick = null; invoke('note', { text: 'quick ' + what }); typing(false); setMode('compact'); };
+  if (q.kind === 'calc') return calcCopy();
+  if (q.kind === 'timer') { addTimer(q.min, q.name || `Таймер на ${durText(q.min)}`); done('timer ' + q.min); return true; }
+  if (q.kind === 'rem') {
+    if (!q.r) return true;
+    S.reminders.push(q.r); store.set('reminders', S.reminders);
+    done('reminder'); toast('bell', 'Напомню', remWhen(q.r.at), null); return true;
+  }
+  if (q.kind === 'tr') { quickTranslate(q.src); return true; }
+  if (q.kind === 'app') { launchStart(q.app); return true; }
+  return false;
+}
+async function quickTranslate(src) {
+  const tr = S.quickTr && S.quickTr.src === src ? S.quickTr : null;
+  if (tr && tr.busy) return;
+  if (tr && tr.out && !tr.failed) { ownCopy = tr.out; invoke('copy_text', { text: tr.out }); tr.copied = true; askShow(); return; }
+  S.quickTr = { src, out: 'Перевожу…', busy: true }; askShow();
+  try { const [out] = await translate(src); S.quickTr = { src, out }; } catch (e) { S.quickTr = { src, out: 'Перевод не удался: нет связи или исчерпан лимит', failed: true }; }
+  invoke('note', { text: 'quick translated ' + !S.quickTr.failed });
+  askShow();
+}
+
+// Умный буфер: сумма — в своей валюте, цвет — в других записях, пример — ответ, чужой язык — предложить перевод.
+const MONEY_SIGN = { '$': 'USD', 'us$': 'USD', '€': 'EUR', '£': 'GBP', '₴': 'UAH', '₽': 'RUB', 'zł': 'PLN', '¥': 'JPY', '₸': 'KZT' };
+function amountOf(s) {
+  s = s.replace(/[\s\u00a0\u202f']/g, '');
+  if (!/^\d[\d.,]*$/.test(s)) return NaN;
+  const dot = s.lastIndexOf('.'), com = s.lastIndexOf(',');
+  if (dot >= 0 && com >= 0) { const dec = dot > com ? '.' : ','; return Number(s.split(dec === '.' ? ',' : '.').join('').replace(dec, '.')); }
+  const sep = dot >= 0 ? '.' : com >= 0 ? ',' : null;
+  if (!sep) return Number(s);
+  const parts = s.split(sep);
+  // «1,299» и «1.299» — тысячи (три цифры после знака), «49,99» и «49.99» — копейки
+  return parts.length > 2 || parts[1].length === 3 ? Number(parts.join('')) : Number(parts.join('.'));
+}
+function moneyOf(t) {
+  let m = t.match(/^(us\$|\$|€|£|₴|₽|¥|₸)\s?([\d\s.,']+)$/i), cur, num;
+  if (m) { cur = MONEY_SIGN[m[1].toLowerCase()]; num = m[2]; }
+  else if ((m = t.match(/^([\d\s.,']+?)\s?(\$|€|£|₴|₽|zł|¥|₸|[a-zа-яё]{2,8}\.?)$/i))) { cur = MONEY_SIGN[m[2].toLowerCase()] || curOf(m[2].replace(/\.$/, '')); num = m[1]; }
+  if (!cur || !num) return null;
+  const n = amountOf(num);
+  return n > 0 && isFinite(n) ? { n, cur } : null;
+}
+function hexColor(t) {
+  let m = t.match(/^#?([0-9a-f]{6})$/i), hex;
+  if (m && (t[0] === '#' || /[a-f]/i.test(m[1]))) hex = m[1];
+  else if ((m = t.match(/^#([0-9a-f]{3})$/i))) hex = [...m[1]].map((c) => c + c).join('');
+  let r, g, b;
+  if (hex) [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  else if ((m = t.match(/^rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})/i))) [r, g, b] = m.slice(1, 4).map(Number);
+  else return null;
+  if ([r, g, b].some((v) => v > 255)) return null;
+  const [R, G, B] = [r, g, b].map((v) => v / 255), max = Math.max(R, G, B), min = Math.min(R, G, B), l = (max + min) / 2, d = max - min;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  const h = !d ? 0 : max === R ? ((G - B) / d + 6) % 6 : max === G ? (B - R) / d + 2 : (R - G) / d + 4;
+  return { r, g, b, hex: '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(), rgb: `rgb(${r}, ${g}, ${b})`, hsl: `hsl(${Math.round(h * 60)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)` };
+}
+function foreignText(t) {
+  const letters = (t.match(/\p{L}/gu) || []).length, latin = (t.match(/[a-z]/gi) || []).length;
+  return t.length >= 12 && letters >= 8 && latin / letters > 0.85 && (t.match(/\s+/g) || []).length >= 2
+    && !/(https?:\/\/|www\.|@\w+\.\w|[{}<>=;$`|\\_]|--|\s-\w\b|^[a-z]:|^\/|\.(exe|dll|js|py|json|txt|png|jpg)\b)/i.test(t);
+}
+function clipTip(text) {
+  if (!S.tips || S.game || S.mode === 'hidden') return;
+  const t = text.trim();
+  if (!t || t.length > 2000) return;
+  let tip = null, m, c;
+  if (t.length <= 40 && (m = moneyOf(t))) {
+    const home = homeCur(), to = m.cur === home ? (home === 'USD' ? 'EUR' : 'USD') : home;
+    if (!S.rates) { S.tipWait = text; loadRates(); return; }      // курсы придут — подсказка появится
+    if (!S.rates[m.cur] || !S.rates[to]) return;
+    const raw = (m.n / S.rates[m.cur]) * S.rates[to], v = raw >= 100 ? Math.round(raw) : Math.round(raw * 100) / 100;
+    tip = { kind: 'money', ic: 'gauge', title: `≈ ${nice(v)} ${CUR_SIGN[to] || to} · ${nice(m.n)} ${m.cur}`, sub: `по курсу на сегодня, ${m.cur} → ${to}`, value: String(v), valueText: `${nice(v)} ${CUR_SIGN[to] || to}` };
+  } else if (t.length <= 40 && (m = hexColor(t))) {
+    tip = { kind: 'color', ic: 'pipette', title: `${m.hex} · ${m.rgb}`, sub: m.hsl, ...m };
+  } else if (t.length <= 60 && /[+*/×÷^%]|\s-\s|\s(?:в|to|in)\s/i.test(t) && !/^\+?\d[\d\s()-]{6,}$/.test(t) && !/^\d{4}-\d{2}-\d{2}/.test(t) && (c = calcTry(t)) && c.value) {
+    tip = { kind: 'math', ic: 'gauge', title: c.text, sub: t, value: c.value, valueText: c.value };
+  } else if (foreignText(t)) {
+    const one = t.replace(/\s+/g, ' ');
+    tip = { kind: 'tr', ic: 'translate', title: 'Перевести? ' + (one.length > 34 ? one.slice(0, 34) + '…' : one), sub: 'на русский · текст уйдёт в сервис перевода, только если нажмёшь', src: t };
+  }
+  if (!tip) return;
+  S.tip = tip; S.tipCopied = null;
+  notify('clip-tip', tip.ic, tip.title, tip.sub, 7000, true);
+  invoke('note', { text: 'tip ' + tip.kind });
+}
+function pageTip(cur) {
+  const t = S.tip;
+  cur.n.until = Math.max(cur.n.until, Date.now() + 60e3);      // пока карточка открыта, подсказка не исчезает
+  const art = t.kind === 'color' ? `<div class="art tipcolor" style="background:${t.hex}"></div>` : `<div class="art">${icon(cur.n.ic, 26)}</div>`;
+  const ok = (k) => icon(S.tipCopied === k ? 'check' : 'copy', 15);
+  let body = '', buttons;
+  if (t.kind === 'tr') {
+    body = t.out ? `<div class="tipout scroll">${esc(t.out)}</div>` : '';
+    buttons = t.out && !t.failed
+      ? `<button class="cap fill grow" data-a="tip-copy" data-v="out">${ok('out')}${S.tipCopied === 'out' ? 'Скопировано' : 'Скопировать перевод'}</button>`
+      : `<button class="cap fill grow" data-a="tip-tr" ${t.busy ? 'disabled' : ''}>${icon('translate', 16)}${t.busy ? 'Перевожу…' : t.failed ? 'Ещё раз' : 'Перевести'}</button>`;
+  } else if (t.kind === 'color') {
+    buttons = ['hex', 'rgb', 'hsl'].map((k) => `<button class="cap ${k === 'hex' ? 'fill grow' : ''}" data-a="tip-copy" data-v="${k}">${ok(k)}${esc(t[k])}</button>`).join('');
+  } else {
+    buttons = `<button class="cap fill grow" data-a="tip-copy" data-v="value">${ok('value')}${S.tipCopied === 'value' ? 'Скопировано' : 'Скопировать ' + esc(t.valueText)}</button>`;
+  }
+  const title = t.kind === 'tr' ? 'Перевести на русский?' : cur.n.title;
+  const sub = t.kind === 'tr' ? (t.out ? (t.failed ? '' : 'перевод готов') : t.src.replace(/\s+/g, ' ').slice(0, 90)) : cur.n.text;
+  return `
+    <div class="row">${art}<div class="grow"><div class="title">${esc(title)}</div><div class="sub wrap">${esc(sub || '')}</div></div></div>
+    ${body}
+    <div class="buttons">${buttons}<button class="cap" data-a="dismiss" data-v="${cur.id}">Понятно</button></div>`;
 }
 
 /* ---------- быстрый поиск и вопрос к ИИ ---------- */
@@ -1221,6 +1426,7 @@ function signature(list, cur) {
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
     S.clips.length, S.clips[0], S.copied, S.mic, S.auto, S.power, S.clipQuery, S.textDone, S.confirm, S.audio && S.audio.device,
     S.upd.state, S.upd.pct, S.upd.version, S.upd.error,
+    S.tip && [S.tip.kind, S.tip.busy, S.tip.out, S.tip.failed], S.tipCopied, S.tips, S.homeCur, S.quickHot,
   ]);
 }
 
@@ -1358,6 +1564,7 @@ function pageAct(cur) {
       ${updBar()}
       <div class="buttons">${updButton(true)}<button class="cap" data-a="dismiss" data-v="${cur.id}" ${S.upd.state === 'install' ? 'disabled' : ''}>Позже</button></div>`;
   }
+  if (cur.kind === 'notice' && cur.n.key === 'clip-tip' && S.tip) return pageTip(cur);
   if (cur.kind === 'notice') {
     return `
       <div class="row">
@@ -1454,11 +1661,12 @@ function pageHome() {
     : `<div class="t-top">${icon('clip', 26)}</div><div class="t-name">Буфер обмена</div><div class="t-sub">${icon('info', 13)}пока пусто</div>`;
   const ai = aiNow();
   return `
-    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти, спросить ИИ или посчитать: 15% от 2400 · 100 usd в eur" autocomplete="off" spellcheck="false" aria-label="Поиск или вопрос">
+    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти, спросить ИИ, «15% от 2400», «таймер 25», программа" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
       <button class="cap" data-a="ask-google" title="Enter">${icon('globe', 15)}Google</button>
       <button class="cap" data-a="ask-ai" title="Ctrl+Enter">${icon('spark', 15)}${ai[1]}</button>
       <button class="tab" data-a="ask-next" aria-label="Сменить ИИ" title="Сменить ИИ: ChatGPT, Gemini, Claude, Duck.ai, Perplexity, Copilot">${icon('restart')}</button></div>
-    <button class="calc" data-b="calc" data-a="calc-copy">${icon('gauge', 15)}<b></b><span></span></button>
+    <button class="calc" data-b="calc" data-a="calc-copy"><i></i><b></b><span></span></button>
+    <div class="qapps" data-b="apps"></div>
     <div class="tiles three">
       <button class="tile" data-a="page" data-v="${S.city || !T ? 'weather' : 'city'}" aria-label="Погода подробно">${weather}</button>
       <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
@@ -1546,6 +1754,9 @@ function pageSettings() {
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок</span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
+    <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
+    <div class="set">${icon('clip', 18)}<span class="grow">Подсказки при копировании<small>сумма в твоей валюте, цвет, ответ примера, перевод по кнопке</small></span><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Подсказки при копировании"><i></i></button></div>
+    <div class="set">${icon('gauge', 18)}<span class="grow">Моя валюта<small>в неё переводятся суммы из буфера</small></span><button class="cap small" data-a="home-cur" aria-label="Сменить валюту">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button></div>
     <div class="set">${icon('info', 18)}<span class="grow">Колесо мыши над островком: вверх — спрятать, вниз — раскрыть</span></div>
     <div class="buttons"><span class="grow"></span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
 }
@@ -1760,7 +1971,7 @@ function go(page) {
   if (page === 'shelf') { S.shelfMsg = S.dropping ? null : S.shelfMsg; setTimeout(() => shelfRefresh(), 0); }
   if (page !== 'shelf') S.shelfSel = [];
   S.remError = false;
-  if (page === 'settings') invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); });
+  if (page === 'settings') { invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); }); invoke('quick_hotkey').then((ok) => { S.quickHot = !!ok; render(); }).catch(() => {}); }
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
   if (!['city', 'add', 'note', 'new', 'clip', 'text', 'home', 'ai'].includes(page)) typing(false);
   S.clipQuery = ''; S.textDone = ''; S.confirm = null;
@@ -1783,7 +1994,7 @@ document.addEventListener('pointerdown', (e) => {
   if (e.target.closest('input, textarea')) typing(true);
 });
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'ask') calcShow();
+  if (e.target.id === 'ask') askShow();
   if (e.target.id === 'aiq') { S.aiq = e.target.value; store.set('aiq', S.aiq); }
   if (e.target.id === 'note') { const n = curNote(); n.text = e.target.value; saveNotes(); }
   if (e.target.id === 'clipq') { S.clipQuery = e.target.value; render(); }
@@ -1796,7 +2007,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'todo') actions['todo-add']();
   if (e.key === 'Enter' && e.target.id === 'ntitle') e.target.blur();
   if (e.key === 'Enter' && e.target.id === 'city') actions['city-save']();
-  if (e.key === 'Enter' && e.target.id === 'ask') { if (!e.ctrlKey && calcCopy()) return; ask(e.ctrlKey ? 'ai' : 'google'); }
+  if (e.key === 'Enter' && e.target.id === 'ask') { if (!e.ctrlKey && quickRun()) return; ask(e.ctrlKey ? 'ai' : 'google'); }
   if (e.key === 'Enter' && e.target.id === 'url') actions['pin-url']();
   if (e.key === 'Escape') { typing(false); setMode('compact'); }
 });
@@ -1960,7 +2171,17 @@ const actions = {
   hide: () => setMode('hidden'),
   collapse: () => setMode('compact'),
   'ask-google': () => ask('google'),
-  'calc-copy': () => calcCopy(),
+  'calc-copy': () => { if (!quickRun()) calcCopy(); },
+  'quick-app': (v) => { const a = (S.apps || []).find((x) => x.id === v); if (a) launchStart(a); },
+  'tip-tr': async () => {
+    const t = S.tip; if (!t || t.busy) return;
+    t.busy = true; t.failed = false; t.out = ''; render();
+    try { const [out] = await translate(t.src); t.out = out; } catch (e) { t.out = 'Перевод не удался: нет связи или исчерпан лимит'; t.failed = true; }
+    t.busy = false; render(); invoke('note', { text: 'tip translated ' + !t.failed });
+  },
+  'tip-copy': (v) => { const t = S.tip; const text = t && (v === 'out' ? t.out : t[v]); if (!text) return; ownCopy = text; invoke('copy_text', { text }); S.tipCopied = v; render(); },
+  tips: () => { S.tips = !S.tips; store.set('tips', S.tips); render(); },
+  'home-cur': () => { S.homeCur = MY_CURS[(MY_CURS.indexOf(homeCur()) + 1) % MY_CURS.length]; store.set('homeCur', S.homeCur); render(); },
   'ai-open': (v) => { const ai = AIS.find((a) => a[0] === v); if (ai) aiOpen(ai, S.aiq.trim()); },
   'ai-out': () => { S.aiOut = S.aiOut === 'browser' ? 'mini' : 'browser'; store.set('aiOut', S.aiOut); render(); },
   'aiq-paste': () => { if (S.clips[0] != null) { S.aiq = S.clips[0]; store.set('aiq', S.aiq); const el = $('#aiq'); if (el) el.value = S.aiq; } },
@@ -2159,6 +2380,24 @@ listen('clip', (e) => {
   if (text === ownCopy) { ownCopy = null; return; }      // это мы сами вернули текст из истории
   S.clips = [text, ...S.clips.filter((t) => t !== text)].slice(0, 12); S.copied = -1; S.clipLast = 'text';
   render();
+  clipTip(text);
+});
+
+// Alt+Пробел: открыть «Главную» и сразу печатать. Ушёл в другое окно — карточка сворачивается.
+let quickSession = false;
+listen('quick', () => {
+  quickSession = true;
+  loadApps();
+  if (S.mode !== 'open') setMode('open');
+  go('home');
+  typingOn = false; typing(true);
+  setTimeout(() => { const el = $('#ask'); if (el) { el.focus(); el.select(); askShow(); } }, 60);
+});
+window.addEventListener('blur', () => {
+  if (!quickSession) return;
+  quickSession = false;
+  invoke('quick_forget');      // сам ушёл в другое окно — фокус остаётся там
+  if (S.mode === 'open') setMode('compact');
 });
 listen('mic', (e) => {
   const was = S.mic.app;
@@ -2208,6 +2447,7 @@ function demo() {
       { path: 'C:\\Users\\Andrii\\Downloads\\old-draft.fig', name: 'old-draft.fig', size: 0, missing: true },
     ];
     S.running = [{ name: 'Figma', path: 'figma.exe' }, { name: 'Chrome', path: 'chrome.exe' }, { name: 'Code', path: 'code.exe' }];
+    S.apps = ['Steam', 'Telegram', 'Discord', 'Spotify', 'Блокнот', 'Калькулятор', 'Steam VR', 'Logitech G HUB', 'Telegram Desktop Beta'].map((name, i) => ({ name, id: 'demo' + i }));
     setInterval(() => {
       const wave = (base, k) => Math.round(base + 18 * Math.sin(Date.now() / k) + 6 * Math.random());
       S.stats = { cpu: wave(34, 4000), ram: 61, ram_used_gb: 9.8, ram_total_gb: 16, gpu: { name: 'RTX 4050 Laptop GPU', load: wave(22, 2600), temp: 54, vram: 31 }, down: 2.4e6, up: 1.2e5 };

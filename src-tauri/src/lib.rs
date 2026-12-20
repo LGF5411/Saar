@@ -15,6 +15,11 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 const HOTKEY: &str = "ctrl+shift+space";
 /// Горячая клавиша «открыть / закрыть мини-окно Claude».
 const HOTKEY_CLAUDE: &str = "ctrl+alt+space";
+/// Быстрая строка: как у лаунчеров в Windows (PowerToys Run, Raycast). Занята — остальное работает как раньше.
+const HOTKEY_QUICK: &str = "alt+space";
+static QUICK_HOTKEY: AtomicBool = AtomicBool::new(false);
+/// Окно, из которого вызвали быструю строку: после Enter или Esc фокус возвращается туда.
+static QUICK_PREV: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 /// Те же параметры браузера, что у окна островка (см. tauri.conf.json): окна с разными параметрами
 /// не могут делить одну папку данных.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
@@ -968,6 +973,36 @@ async fn running_apps() -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// Быстрая строка: карточка открывается на «Главной», курсор сразу в строке — можно печатать.
+fn quick_open(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let own = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+        let prev = saar_sys::foreground_window();
+        if prev != 0 && prev != own {
+            QUICK_PREV.store(prev, Ordering::Relaxed);
+        }
+        let _ = window.set_focusable(true);
+        let _ = window.set_focus();
+    }
+    selftest("quick open".to_string());
+    let _ = app.emit("quick", ());
+}
+
+/// Занята ли клавиша быстрой строки другой программой (для «Настроек»).
+#[tauri::command]
+fn quick_hotkey() -> bool {
+    QUICK_HOTKEY.load(Ordering::Relaxed)
+}
+
+/// Программы из «Пуска» для быстрой строки: название и id (запуск — shell:AppsFolder\<id>).
+#[tauri::command]
+async fn start_apps() -> Vec<serde_json::Value> {
+    let apps = saar_sys::start_apps();
+    let some: Vec<&str> = apps.iter().take(12).map(|(name, _)| name.as_str()).collect();
+    selftest(format!("start apps {}: {}", apps.len(), some.join(", ")));
+    apps.into_iter().map(|(name, id)| serde_json::json!({ "name": name, "id": id })).collect()
+}
+
 #[tauri::command]
 fn launch_app(path: String) {
     std::thread::spawn(move || saar_sys::launch_app(&path));
@@ -1016,6 +1051,18 @@ fn typing(app: AppHandle, on: bool) {
             let _ = window.set_focus();
         }
     }
+    if !on {
+        let prev = QUICK_PREV.swap(0, Ordering::Relaxed);
+        if prev != 0 {
+            saar_sys::activate_window(prev);
+        }
+    }
+}
+
+/// Быстрая строка закрылась не Enter/Esc (ушёл в другое окно, запустил программу) — фокус не трогаем.
+#[tauri::command]
+fn quick_forget() {
+    QUICK_PREV.store(0, Ordering::Relaxed);
 }
 
 /// Держать окно по центру верхнего края главного экрана
@@ -1276,7 +1323,7 @@ pub fn run() {
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
-            clip_image_copy, clip_image_save, clip_images_clear, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
+            clip_image_copy, clip_image_save, clip_images_clear, quick_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
@@ -1307,22 +1354,32 @@ pub fn run() {
                 }
             }
 
-            // Если клавиша занята другой программой, островок всё равно запускается.
-            if let Ok(builder) = tauri_plugin_global_shortcut::Builder::new().with_shortcuts([HOTKEY, HOTKEY_CLAUDE]) {
-                let plugin = builder
-                    .with_handler(|app, shortcut, event| {
-                        if event.state != ShortcutState::Pressed {
-                            return;
-                        }
-                        if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {
-                            let app = app.clone();
-                            std::thread::spawn(move || claude_toggle_now(&app));
-                        } else {
-                            let _ = app.emit("toggle-hide", ());
-                        }
-                    })
-                    .build();
-                let _ = app.handle().plugin(plugin);
+            // Каждая клавиша — отдельно: если одна занята другой программой (Alt+Пробел — например, PowerToys Run),
+            // остальные работают, а островок всё равно запускается.
+            let plugin = tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {
+                        let app = app.clone();
+                        std::thread::spawn(move || claude_toggle_now(&app));
+                    } else if shortcut.matches(Modifiers::ALT, Code::Space) {
+                        quick_open(app);
+                    } else {
+                        let _ = app.emit("toggle-hide", ());
+                    }
+                })
+                .build();
+            if app.handle().plugin(plugin).is_ok() {
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                for (key, name) in [(HOTKEY, "hide"), (HOTKEY_CLAUDE, "claude"), (HOTKEY_QUICK, "quick")] {
+                    let ok = app.global_shortcut().register(key);
+                    if key == HOTKEY_QUICK {
+                        QUICK_HOTKEY.store(ok.is_ok(), Ordering::Relaxed);
+                    }
+                    selftest(format!("hotkey {name} {}", if ok.is_ok() { "ok".to_string() } else { format!("busy {:?}", ok.err()) }));
+                }
             }
 
             let _ = tray(app);
