@@ -575,7 +575,7 @@ function calcCopy() {
 
 /* ---------- быстрая строка и умный буфер ---------- */
 // Alt+Пробел открывает «Главную» с курсором в строке. Строка понимает таймер, напоминание, расчёт и валюты,
-// перевод и программы из «Пуска»; остальное — поиск Google (Enter) или ИИ (Ctrl+Enter).
+// перевод, программы из «Пуска» и «claude …» (вопрос в чат Claude); остальное — поиск Google (Enter) или ИИ (Ctrl+Enter).
 // Умный буфер: скопировал сумму, цвет, пример или текст на чужом языке — островок тихо предлагает действие.
 // Сам текст никуда не уходит, пока не нажмёшь «Перевести».
 const HOME_CUR = { Kiev: 'UAH', Kyiv: 'UAH', Tallinn: 'EUR', Riga: 'EUR', Vilnius: 'EUR', Helsinki: 'EUR', Berlin: 'EUR', Paris: 'EUR', Madrid: 'EUR', Rome: 'EUR', Vienna: 'EUR', Warsaw: 'PLN', Prague: 'CZK', London: 'GBP', Moscow: 'RUB', Almaty: 'KZT', Chisinau: 'MDL', Tbilisi: 'GEL' };
@@ -650,6 +650,13 @@ function quickTry(raw) {
     const tr = S.quickTr && S.quickTr.src === m[1] ? S.quickTr : null;
     return { kind: 'tr', ic: 'translate', text: tr ? tr.out : `Перевести: «${m[1].slice(0, 60)}»`, hint: tr ? (tr.busy || tr.failed ? '' : tr.copied ? 'скопировано' : 'Enter — скопировать') : 'Enter — перевести', src: m[1] };
   }
+  // «claude …», «клод …», «спроси …» — вопрос сразу в чат Claude (отправляет он сам); «claude экран» — показать кусок экрана.
+  if ((m = t.match(/^(?:claude|клод|клауд|спроси(?:\s+(?:у\s+)?(?:claude|клода|клауда))?)(?=[\s,:—-]|$)[\s,:—-]*([\s\S]*)$/i))) {
+    const q = m[1].trim();
+    if (/^(?:про\s+)?(?:экран|экрана|скрин|скриншот|screen|screenshot)$/i.test(q)) return { kind: 'askscreen', bug: 1, text: 'Показать Claude кусок экрана: выдели мышью', hint: 'Enter — начать' };
+    if (q) return { kind: 'claude', bug: 1, text: `Спросить Claude: «${q.length > 60 ? q.slice(0, 60) + '…' : q}»`, hint: 'Enter — открыть чат, отправишь сам', q };
+    if (!appMatches(t).length) return { kind: 'claude', bug: 1, text: 'Открыть Claude', hint: 'Enter — открыть', q: '' };
+  }
   const c = calcTry(t);
   if (c) return { kind: 'calc', ic: 'gauge', text: c.text, hint: c.value ? 'Enter — скопировать' : '', value: c.value };
   const apps = appMatches(t);
@@ -663,7 +670,8 @@ function askShow() {
   if (!box) return;
   const q = S.quick;
   box.classList.toggle('on', !!q);
-  box.querySelector('i').innerHTML = q ? (q.kind === 'app' ? appIconHTML(q.app, 18) : icon(q.ic, 15)) : '';
+  box.querySelector('i').innerHTML = q ? (q.kind === 'app' ? appIconHTML(q.app, 18) : q.bug ? bugIcon(18, 'curious') : icon(q.ic, 15)) : '';
+  box.classList.toggle('claude', !!(q && q.bug));
   box.querySelector(':scope > b').textContent = q ? q.text : '';
   box.querySelector(':scope > span').textContent = q ? q.hint : '';
   if (row) row.innerHTML = q && q.kind === 'app' ? q.apps.slice(1).map((a) => `<button class="cap small" data-a="quick-app" data-v="${esc(a.id)}">${appIconHTML(a, 16)}${esc(a.name)}</button>`).join('') : '';
@@ -682,6 +690,8 @@ function quickRun() {
   }
   if (q.kind === 'tr') { quickTranslate(q.src); return true; }
   if (q.kind === 'trscreen') { done('trscreen'); setTimeout(() => invoke('snip_start', { mode: 'tr' }), 150); return true; }
+  if (q.kind === 'askscreen') { done('askscreen'); setTimeout(() => invoke('snip_start', { mode: 'ask' }), 150); return true; }
+  if (q.kind === 'claude') { if (el) el.value = ''; S.quick = null; tellClaude(q.q, 'quick'); return true; }
   if (q.kind === 'app') { launchStart(q.app); return true; }
   return false;
 }
@@ -1123,7 +1133,11 @@ function pageScreen() {
       <div class="res-text">${esc(r.text)}</div>
       <div class="buttons">${r.kind === 'qr' && isLink(r.text) ? btn('snip-link', 'globe', 'Открыть ссылку') : ''}${btn('snip-translate', 'translate', 'Перевести')}${btn('snip-to-text', 'text', 'Править в «Тексте»')}</div></div>`;
   }
-  return `<div class="tiles six">${SNIPS.map(([v, ic, label]) => `<button class="tile small" data-a="snip" data-v="${v}">${icon(ic, 22)}<span>${label}</span></button>`).join('')}</div>${recHTML()}${res}`;
+  // Спросить Claude про то, что на экране: снимок куска — в буфер, окно Claude открывается само, вставить — Ctrl+V.
+  const askRow = `<div class="recrow askrow"><span class="rr-ic">${bugIcon(26, 'curious')}</span>
+      <span class="grow"><b>Спросить Claude про экран</b><small>выдели кусок, откроется чат со мной, вставь снимок: Ctrl+V</small></span>
+      <button class="cap claude" data-a="claude-shot">${icon('crop', 16)}Выделить</button></div>`;
+  return `<div class="tiles six">${SNIPS.map(([v, ic, label]) => `<button class="tile small" data-a="snip" data-v="${v}">${icon(ic, 22)}<span>${label}</span></button>`).join('')}</div>${askRow}${recHTML()}${res}`;
 }
 // Запись экрана: строка с кнопкой, звук системы — переключателем; после записи — что получилось и куда.
 function recHTML() {
@@ -1156,6 +1170,11 @@ listen('rec', (e) => {
   render();
 });
 listen('snip', (e) => {
+  if (e.payload && e.payload.kind === 'ask') {      // «Спросить Claude»: снимок в буфере, окно Claude открывает сам Saar
+    invoke('note', { text: `ui ask ok=${e.payload.ok}` });
+    if (!e.payload.ok) toast('info', 'Снимок не получился', 'ещё раз');
+    return;
+  }
   if (e.payload && e.payload.kind === 'tr') {      // перевод показывается у самого текста — островок не раскрывается
     S.snip = { ...e.payload, out: '', failed: false };
     if (S.mode === 'open' && S.page === 'screen') render();
@@ -1383,6 +1402,45 @@ const doneText = (done) => {
     .filter(([k]) => done && done[k]).map(([k, w]) => `${done[k]}\u00a0${plural(done[k], w)}`);      // число и слово не разрываются
   return parts;
 };
+// Claude рядом: день словами — те же цифры, что на карточке. Текст встаёт в поле чата, отправляет он сам
+// (и может стереть строки, которыми делиться не хочет). Сам Saar ничего никуда не отправляет.
+const TELL_TITLE = 'Откроется чат с Claude, текст о дне уже в поле. Поправишь и отправишь сам';
+function dayStory(key) {
+  const d = dayOf(key);
+  if (!d || d.pc < 60) return '';
+  const date = new Date(key + 'T12:00').toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+  const named = (map, n) => topOfMap(map, n).filter(([, s]) => s >= 60).map(([name, s]) => `${name} (${hm(s)})`).join(', ');
+  const games = named(d.games, 3), apps = named(d.apps, 4), song = topOfMap(d.tracks, 1)[0], done = doneText(d.done).map((x) => x.replace(/\u00a0/g, ' '));
+  const lines = [`за компьютером ${hm(d.pc)}${d.first ? `, с ${d.first} до ${d.last}` : ''}`];
+  if (d.game >= 60) lines.push(`игры ${hm(d.game)}${games ? ': ' + games : ''}`);
+  if (d.music >= 60) lines.push(`музыка ${hm(d.music)}${song ? `, чаще всего «${song[0]}»` : ''}`);
+  if (apps) lines.push(`больше всего времени: ${apps}`);
+  if (done.length) lines.push(`сделано: ${done.join(', ')}`);
+  return `Привет! Вот как прошёл мой день, ${date} (посчитал мой островок Saar):\n${lines.map((l) => '— ' + l).join('\n')}\nКак тебе мой день? Давай поболтаем.`;
+}
+// Утро вместе с Claude: погода, напоминания на сегодня и вчерашний день; дальше он спросит, что главное.
+function morningStory() {
+  const w = S.weather, t = w && w.days[0], now = new Date();
+  const date = now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+  const lines = [];
+  if (w) {
+    const rain = rainSoon(w), what = sky(w.code, w.day)[1];
+    lines.push(`погода${S.city ? ` (${S.city.name})` : ''}: сейчас ${deg(w.t)}, ${what.charAt(0).toLowerCase() + what.slice(1)}${t ? `, днём до ${deg(t.max)}` : ''}${rain ? ', ' + rain : ', без осадков в ближайшие часы'}`);
+  }
+  const rems = todayReminders();
+  if (rems.length) lines.push(`напоминания: ${rems.map((r) => `${clock(new Date(r.at))} ${r.text}`).join('; ')}`);
+  const y = dayOf(dayKey(new Date(Date.now() - 864e5)));
+  if (y && y.pc >= 60) lines.push(`вчера за компьютером ${hm(y.pc)}${y.game >= 60 ? `, из них игры ${hm(y.game)}` : ''}`);
+  return `${greet()}! Помоги мне спланировать день. Сегодня ${date}.${lines.length ? '\n' + lines.map((l) => '— ' + l).join('\n') : ''}\nСпроси, что у меня сегодня главное, и давай вместе составим простой план.`;
+}
+// Открыть Claude с готовым текстом (адрес claude.ai/new?q= только подставляет его в поле).
+function tellClaude(text, why) {
+  const ai = AIS.find((a) => a[0] === 'claude');
+  invoke('quick_forget');      // фокус остаётся у окна Claude, а не у прежнего окна
+  invoke('note', { text: `claude ${why} len=${text.length}` });
+  petMood = 'love'; petUntil = Date.now() + 2400; showMood();
+  aiOpen(ai, text);
+}
 function pageDay(evening) {
   if (S.dayOff) {
     return `<div class="row"><div class="art">${icon('chart', 26)}</div><div class="grow"><div class="title">«День в цифрах» выключен</div><div class="sub wrap">Saar сейчас ничего не считает. Включи — и он начнёт замечать время за компьютером, в играх и с музыкой. Только на этом ПК.</div></div></div>
@@ -1415,11 +1473,17 @@ function pageDay(evening) {
     ${apps.length ? `<div class="day-apps"><div class="sect">${icon('grid', 13)}Больше всего времени</div>${apps.map(([name, secs]) => `<div class="da"><span class="da-n">${esc(name)}</span><span class="da-bar"><i style="width:${(secs / appMax * 100).toFixed(1)}%"></i></span><b>${hm(secs)}</b></div>`).join('')}</div>` : ''}
 `;
 }
+// Осадки скоро: «дождь через ~20 мин» или «Снег около 15:00»; сухо — пусто.
+function rainSoon(w) {
+  if (!w) return '';
+  if (w.rainIn != null) return `${w.t <= 0 ? 'снег' : 'дождь'} через ~${w.rainIn} мин`;
+  const wet = w.hours.find((x, i) => i > 0 && x.pp >= 60);
+  return wet ? `${sky(wet.code)[1]} около ${pad(wet.h)}:00` : '';
+}
 function pageHello(cur) {
   const w = S.weather, now = new Date(), t = w && w.days[0];
   const date = now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
-  const wet = w && w.rainIn == null && w.hours.find((x, i) => i > 0 && x.pp >= 60);
-  const rain = !w ? '' : w.rainIn != null ? `${w.t <= 0 ? 'снег' : 'дождь'} через ~${w.rainIn} мин` : wet ? `${sky(wet.code)[1]} около ${pad(wet.h)}:00` : '';
+  const rain = rainSoon(w);
   const weather = w
     ? `<button class="hl-wx" data-a="page" data-v="weather" aria-label="Погода подробно">${icon(sky(w.code, w.day)[0], 30)}<b>${deg(w.t)}</b><small>${t ? `${icon('up', 12)}${deg(t.max)} ${icon('down', 12)}${deg(t.min)}` : sky(w.code, w.day)[1]}</small></button>` : '';
   const rems = todayReminders();
@@ -1443,12 +1507,14 @@ function pageHello(cur) {
       ${weather}
     </div>
     <div class="tiles ${tiles.length === 3 ? 'three' : 'two'}">${tiles.join('')}</div>
-    <div class="buttons"><button class="cap fill grow" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего дня</button></div>`;
+    <div class="buttons"><button class="cap claude grow" data-a="claude-plan" data-v="${cur.id}" title="Откроется чат с Claude: погода и напоминания уже в поле. Поправишь и отправишь сам">${bugIcon(22, 'hello')}Спланировать день с Claude</button>
+      <button class="cap" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего дня</button></div>`;
 }
 function dayFoot() {
   if (S.dayOff) return '';
-  const ask = S.confirm === 'day-clear';
-  return `<div class="buttons tight"><span class="hint grow">${icon('lock', 13)}Только на этом ПК, никуда не отправляется</span>
+  const ask = S.confirm === 'day-clear', d = dayOf((S.day && S.day.date) || dayKey());
+  return `<div class="buttons tight"><span class="hint grow" title="Saar никуда не отправляет цифры. Claude увидит день, только если ты сам нажмёшь «Рассказать Claude» и отправишь">${icon('lock', 13)}Только на этом ПК</span>
+    ${d && d.pc >= 60 ? `<button class="cap small claude" data-a="claude-day" title="${TELL_TITLE}">${bugIcon(18, 'happy')}Рассказать Claude</button>` : ''}
     <button class="cap small" data-a="day-track">${icon('pause', 14)}Не считать</button>
     <button class="cap small ${ask ? 'ask' : ''}" data-a="day-clear">${icon('trash', 14)}${ask ? 'Стереть всё?' : 'Стереть'}</button></div>`;
 }
@@ -1967,7 +2033,8 @@ function pageAct(cur) {
   if (cur.kind === 'notice' && cur.n.key === 'clip-tip' && S.tip) return pageTip(cur);
   if (cur.kind === 'notice' && cur.n.key === 'hello') return pageHello(cur);
   if (cur.kind === 'notice' && cur.n.key === 'day') {
-    return pageDay(true) + `<div class="buttons"><button class="cap fill grow" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего вечера</button><button class="cap" data-a="page" data-v="settings">${icon('gear', 16)}Настроить</button></div>`;
+    return pageDay(true) + `<div class="buttons"><button class="cap claude grow" data-a="claude-day" data-v="${cur.id}" title="${TELL_TITLE}">${bugIcon(22, 'happy')}Рассказать Claude</button>
+      <button class="cap" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего вечера</button><button class="cap" data-a="page" data-v="settings">${icon('gear', 16)}Настроить</button></div>`;
   }
   if (cur.kind === 'notice') {
     return `
@@ -2065,7 +2132,7 @@ function pageHome() {
     : `<div class="t-top">${icon('clip', 26)}</div><div class="t-name">Буфер обмена</div><div class="t-sub">${icon('info', 13)}пока пусто</div>`;
   const ai = aiNow();
   return `
-    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти, спросить ИИ, «15% от 2400», «таймер 25», программа" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
+    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти, «claude вопрос», «15% от 2400», «таймер 25», программа" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
       <button class="cap" data-a="ask-google" title="Enter">${icon('globe', 15)}Google</button>
       <button class="cap" data-a="ask-ai" title="Ctrl+Enter">${icon('spark', 15)}${ai[1]}</button>
       <button class="tab" data-a="ask-next" aria-label="Сменить ИИ" title="Сменить ИИ: ChatGPT, Gemini, Claude, Duck.ai, Perplexity, Copilot">${icon('restart')}</button></div>
@@ -2159,7 +2226,7 @@ function pageSettings() {
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок</span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
-    <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
+    <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы, «claude …»<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('translate', 18)}<span class="grow">Перевод с экрана: выдели текст — перевод появится рядом<small>${!S.trKey ? 'клавиша выключена · переводи из «Экрана» или словом «перевод» в строке' : S.trHot === false ? 'Ctrl + Alt + T занята другой программой · переводи из «Экрана» или словом «перевод» в строке' : 'и в играх в окне без рамки · Enter — скопировать, Esc — закрыть'}</small></span>${key('Ctrl')}${key('Alt')}${key('T')}<button class="switch ${S.trKey ? 'on' : ''}" data-a="tr-key" role="switch" aria-checked="${S.trKey}" aria-label="Клавиша перевода с экрана"><i></i></button></div>
     <div class="set">${icon('clip', 18)}<span class="grow">Подсказки при копировании<small>сумма в твоей валюте, цвет, ответ примера, перевод текста и скриншотов по кнопке</small></span><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Подсказки при копировании"><i></i></button></div>
     <div class="set">${icon('gauge', 18)}<span class="grow">Моя валюта<small>в неё переводятся суммы из буфера</small></span><button class="cap small" data-a="home-cur" aria-label="Сменить валюту">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button></div>
@@ -2684,6 +2751,13 @@ const actions = {
   'm-toggle': () => { if (S.media) { S.media.playing = !S.media.playing; render(); } invoke('media_control', { action: 'toggle' }); },
   'm-open': () => { invoke('focus_app', { app: S.media ? S.media.app : '' }); setMode('compact'); },
   claude: () => { petMood = petMood === 'wink' ? 'love' : 'wink'; petUntil = Date.now() + 2400; showMood(); openMini(CLAUDE); },
+  // Claude рядом: рассказать о дне, спланировать утро, показать кусок экрана.
+  'claude-day': (v) => { const text = dayStory((S.day && S.day.date) || dayKey()); if (!text) return; if (v) actions.dismiss(v); tellClaude(text, 'day'); },
+  'claude-plan': (v) => { if (v) actions.dismiss(v); tellClaude(morningStory(), 'plan'); },
+  'claude-shot': () => {
+    setMode('compact'); invoke('snip_start', { mode: 'ask' });
+    if (!T) { S.mini = { id: 'claude', title: 'Claude', full: false }; toast('clip', 'Снимок у Claude', 'вставь Ctrl+V'); }
+  },
   'mini-full': () => { if (!T) S.mini.full = !S.mini.full; invoke('mini_full'); render(); },
   'mini-close': () => { if (!T) S.mini = { id: null, title: null, full: false }; invoke('mini_close'); render(); },
   dock: (v) => {

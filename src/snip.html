@@ -17,6 +17,8 @@ body.drag #box { display: block; }
 body.working #size, body.result #size { display: none; }
 #tip { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); height: 40px; padding: 0 16px 0 14px; border-radius: 20px; background: #000; display: flex; align-items: center; gap: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); animation: drop 0.45s cubic-bezier(0.2, 1.3, 0.3, 1) both; white-space: nowrap; }
 #tip svg { color: #9ec0ff; }
+#tipicon { display: flex; }
+#tip .bug { color: #f0a07c; stroke: none; }
 #tip span { color: #a1a1a8; }
 #tip kbd, #trp kbd { font: inherit; font-size: 11.5px; padding: 2px 7px; border-radius: 7px; background: rgba(255, 255, 255, 0.14); color: #f5f5f7; }
 @keyframes drop { from { opacity: 0; transform: translate(-50%, -16px) scale(0.94); } to { opacity: 1; transform: translateX(-50%); } }
@@ -54,10 +56,11 @@ body.working #trp, body.result #trp { display: flex; }
 <body data-mode="area">
 <div id="dim"></div>
 <div id="box"><div id="size"></div></div>
-<div id="tip"><svg id="tipicon" width="18" height="18" viewBox="0 0 24 24"></svg><b id="tiptext"></b><span id="tiphint"></span><kbd>Esc</kbd></div>
+<div id="tip"><span id="tipicon"></span><b id="tiptext"></b><span id="tiphint"></span><kbd>Esc</kbd></div>
 <div id="lens"><i id="chip"></i><span id="hex">#000000</span></div>
 <div id="trp" role="dialog" aria-label="Перевод с экрана"></div>
 <script src="icons.js"></script>
+<script src="bug.js"></script>
 <script src="translate.js"></script>
 <script>
 const T = window.__TAURI__;
@@ -67,6 +70,8 @@ const MODES = {
   area: ['Снимок области', 'выдели мышью', '<path d="M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13"/>'],
   text: ['Текст с экрана', 'выдели область с текстом', '<path d="M4 7V5h16v2M12 5v14M9 19h6"/>'],
   tr: ['Перевод с экрана', 'выдели текст — перевод появится рядом', P.translate],
+  // Спросить Claude: снимок куска уходит в буфер, окно Claude открывается само (вставить — Ctrl+V)
+  ask: ['Показать Claude', 'выдели, о чём спросить', null],
   qr: ['QR-код', 'выдели код', '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>'],
   color: ['Пипетка', 'нажми на нужный цвет', '<path d="M14 6l4 4M12.5 7.500l4 4L8 20H4v-4zM16 4.500a2.100 2.100 0 0 1 3 3L17.500 9l-3-3z"/>'],
 };
@@ -78,7 +83,7 @@ let sel = null, waiting = false, job = 0, res = null;
 function setMode(m) {
   mode = MODES[m] ? m : 'area'; start = null; busy = false; waiting = false; job++; res = null; sel = null;
   document.body.dataset.mode = mode; document.body.classList.remove('drag', 'working', 'result'); lens.classList.remove('on'); trp.innerHTML = ''; trp.className = '';
-  document.getElementById('tipicon').innerHTML = MODES[mode][2];
+  document.getElementById('tipicon').innerHTML = mode === 'ask' ? bugIcon(22, 'curious') : `<svg width="18" height="18" viewBox="0 0 24 24">${MODES[mode][2]}</svg>`;
   document.getElementById('tiptext').textContent = MODES[mode][0];
   document.getElementById('tiphint').textContent = MODES[mode][1];
 }

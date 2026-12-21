@@ -34,6 +34,10 @@ const SHELL_BUG: f64 = 30.0;
 const SHELL_HEAD: f64 = 46.0;
 const SHELL_PAD: f64 = 8.0;
 const CLAUDE_URL: &str = "https://claude.ai/new";
+/// «Спросить Claude про экран»: было ли окно Claude открыто, когда начали выделять (тогда вернётся тот же разговор).
+static ASK_CLAUDE: AtomicBool = AtomicBool::new(false);
+/// Когда снимок для Claude лёг в буфер (мс от 1970): только что открытая оболочка сама спросит и покажет подсказку Ctrl+V.
+static ASK_HINT_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Default)]
 struct Shared {
@@ -224,6 +228,16 @@ fn mini_hide(app: &AppHandle) {
     mini_emit(app);
 }
 
+/// Спрятать или вернуть показанное мини-окно, не закрывая его: на время снимка «спросить Claude» оно не должно попасть в кадр.
+fn mini_peek(app: &AppHandle, show: bool) {
+    let Some((id, _)) = mini_current(app) else { return };
+    for label in ["shell".to_string(), mini_label(&id)] {
+        if let Some(window) = app.get_webview_window(&label) {
+            let _ = if show { window.show() } else { window.hide() };
+        }
+    }
+}
+
 /// Открыть мини-окно сервиса; если оно уже открыто — закрыть.
 fn mini_toggle_now(app: &AppHandle, id: &str, url: &str, title: &str) {
     if mini_current(app).map(|c| c.0 == id).unwrap_or(false) {
@@ -308,7 +322,8 @@ fn mini_open(app: AppHandle, id: String, url: String, title: String) {
         if !url.starts_with("https://") {
             return;
         }
-        selftest(format!("mini_open {id}"));
+        // В журнал — только есть ли готовый текст и его длина, без самого текста.
+        selftest(format!("mini_open {id} q={} len={}", url.contains("?q="), url.len()));
         if let Some(site) = app.get_webview_window(&mini_label(&id)) {
             let _ = site.eval(&format!("location.href = {}", serde_json::to_string(&url).unwrap_or_default()));
         }
@@ -401,8 +416,16 @@ fn snip_start(app: AppHandle, mode: String) {
     if !own {
         SNIP_PREV.store(prev, Ordering::Relaxed);
     }
+    if mode == "ask" {
+        // После снимка фокус получит окно Claude, а не прежнее окно.
+        ASK_CLAUDE.store(mini_current(&app).map(|c| c.0 == "claude").unwrap_or(false), Ordering::Relaxed);
+        SNIP_PREV.store(0, Ordering::Relaxed);
+    }
     std::thread::spawn(move || {
         selftest(format!("snip start mode={mode}"));
+        if mode == "ask" {
+            mini_peek(&app, false);
+        }
         if mode == "full" {
             snip_finish(&app, "full", [0.0; 4]);
             return;
@@ -429,8 +452,50 @@ fn snip_cancel(app: AppHandle) {
     if let Some(window) = app.get_webview_window("snip") {
         let _ = window.hide();
     }
+    if app.state::<Shared>().snip.lock().unwrap().as_str() == "ask" {
+        // Передумал показывать экран — мини-окно возвращается как было.
+        ASK_CLAUDE.store(false, Ordering::Relaxed);
+        mini_peek(&app, true);
+        if let Some(site) = mini_site(&app) {
+            let _ = site.set_focus();
+        }
+    }
     snip_back();
     selftest("snip cancel");
+}
+
+/// Оболочка мини-окна только что открылась: показать ли подсказку «Ctrl+V — вставить снимок».
+#[tauri::command]
+fn shell_hint() -> bool {
+    let at = ASK_HINT_AT.swap(0, Ordering::Relaxed);
+    at != 0 && unix_ms().saturating_sub(at) < 10_000
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// «Спросить Claude про экран»: снимок уже в буфере. Окно Claude было открыто — возвращается тот же разговор,
+/// не было — открывается новый чат. Над окном подсказка «Ctrl+V»: вставляет и отправляет он сам, Saar в сайт ничего не вводит.
+fn ask_after(app: &AppHandle, ok: bool) {
+    let same = ASK_CLAUDE.swap(false, Ordering::Relaxed);
+    let claude_shown = mini_current(app).map(|c| c.0 == "claude").unwrap_or(false);
+    if !ok || claude_shown {
+        mini_peek(app, true);
+        if let Some(site) = mini_site(app) {
+            let _ = site.set_focus();
+        }
+    } else {
+        if let Some(site) = app.get_webview_window(&mini_label("claude")) {
+            let _ = site.eval(&format!("location.href = {}", serde_json::to_string(CLAUDE_URL).unwrap_or_default()));
+        }
+        mini_toggle_now(app, "claude", CLAUDE_URL, "Claude");
+    }
+    if ok {
+        ASK_HINT_AT.store(unix_ms(), Ordering::Relaxed);
+        let _ = app.emit_to("shell", "shell-hint", "paste");
+    }
+    selftest(format!("ask claude ok={ok} same={same}"));
 }
 
 /// Цвет точки экрана для пипетки: «#rrggbb».
@@ -468,7 +533,7 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
         if let Some(window) = app.get_webview_window("snip") {
             let _ = window.hide();
         }
-        if mode != "tr" {
+        if mode != "tr" && mode != "ask" {
             snip_back();
         }
     }
@@ -531,6 +596,11 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
                         own_clip();
                     }
                 }
+                // Для Claude: только в буфер (в «Изображения» не кладётся), окно Claude откроется само.
+                "ask" => {
+                    out.ok = saar_sys::set_clipboard_image(&part);
+                    own_clip();
+                }
                 _ => {
                     if let (Some(png), Ok(dir)) = (part.png(), app.path().picture_dir()) {
                         let dir = dir.join("Saar");
@@ -561,6 +631,9 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
         }
     }
     selftest(format!("snip done mode={mode} ok={} size={}x{} path={} text_len={} lang={}", out.ok, out.w, out.h, out.path, out.text.chars().count(), out.lang));
+    if mode == "ask" {
+        ask_after(app, out.ok);
+    }
     let _ = app.emit("snip", out);
 }
 
@@ -2005,7 +2078,7 @@ pub fn run() {
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
-            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear
+            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

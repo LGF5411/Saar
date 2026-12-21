@@ -778,3 +778,11 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .da-bar { height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; }
 .da-bar i { display: block; height: 100%; border-radius: 3px; background: var(--system); }
 .da b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Claude рядом: кнопки «Рассказать Claude», «Спланировать день», «Спросить про экран» — цвета жучка */
+.cap.claude { background: var(--claude); color: #2a1408; font-weight: 600; --bug-eye: var(--claude); }
+.cap.claude:hover { background: var(--claude); filter: brightness(1.08); }
+.cap.small.claude, .cap.small.claude:hover { color: #2a1408; }
+.cap.claude .bug { flex: none; }
+.calc.claude { background: color-mix(in srgb, var(--claude) 15%, transparent); color: var(--claude); }
+.askrow .rr-ic { width: 30px; color: var(--claude); }
+.askrow + .recrow { margin-top: 8px; }

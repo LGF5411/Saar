@@ -33,14 +33,27 @@ svg { display: block; }
 .bug[data-mood="hello"] .w2 { animation: bug-wave2 0.5s steps(1, end) infinite; }
 @keyframes bug-wave1 { 0% { opacity: 1; } 50% { opacity: 0; } }
 @keyframes bug-wave2 { 0% { opacity: 0; } 50% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { #frame, #bug.on, .bug, .bug.blink .bc, .bug .w1, .bug .w2 { animation: none; } }
+/* «Экран» у Claude: показать кусок экрана — снимок ляжет в буфер, вставить Ctrl+V */
+#ask { height: 32px; margin-right: 6px; padding: 0 12px 0 9px; border-radius: 16px; display: none; align-items: center; gap: 6px; background: rgba(240, 160, 124, 0.16); color: #f0a07c; font-size: 12.5px; font-weight: 600; transition: background 0.15s ease, scale 0.2s ease; }
+#ask.on { display: flex; }
+#ask:hover { background: rgba(240, 160, 124, 0.26); }
+#ask:active { scale: 0.94; }
+#ask svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+/* Подсказка жучка над рамкой: снимок в буфере — вставить в поле Claude */
+#hint { position: absolute; top: 1px; left: 82px; height: 26px; padding: 0 12px 0 10px; border-radius: 13px; background: #000; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 6px 18px rgba(0, 0, 0, 0.35); display: flex; align-items: center; gap: 7px; font-size: 12.5px; white-space: nowrap; opacity: 0; translate: 0 8px; pointer-events: none; transition: opacity 0.25s ease, translate 0.45s cubic-bezier(0.2, 1.4, 0.3, 1); }
+#hint.on { opacity: 1; translate: 0 0; pointer-events: auto; cursor: pointer; }
+#hint kbd { font: inherit; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 7px; background: #f0a07c; color: #2a1408; }
+#hint span { color: #a1a1a8; }
+@media (prefers-reduced-motion: reduce) { #frame, #bug.on, .bug, .bug.blink .bc, .bug .w1, .bug .w2 { animation: none; } #hint { transition: none; } }
 </style>
 </head>
 <body>
 <div id="bug" aria-hidden="true"></div>
+<div id="hint" role="status" title="Нажми, чтобы скрыть"></div>
 <div id="frame">
   <div id="head">
     <div id="title"></div>
+    <button id="ask" data-a="ask" aria-label="Показать Claude кусок экрана" title="Показать Claude кусок экрана: выдели мышью, снимок ляжет в буфер"><svg viewBox="0 0 24 24"><path d="M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13"/></svg>Экран</button>
     <button class="b" data-a="back" aria-label="Назад" title="Назад"><svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg></button>
     <button class="b" data-a="reload" aria-label="Обновить страницу" title="Обновить"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4.500V8h-3.5"/></svg></button>
     <button class="b" data-a="full" id="full" aria-label="На весь экран" title="На весь экран"><svg viewBox="0 0 24 24"><path d="M14 5h5v5M10 19H5v-5M19 5l-6 6M5 19l6-6"/></svg></button>
@@ -52,8 +65,10 @@ svg { display: block; }
 const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : async () => null;
 const title = document.getElementById('title'), bug = document.getElementById('bug'), full = document.getElementById('full');
+const askBtn = document.getElementById('ask'), hintEl = document.getElementById('hint');
 function show(state) {
-  if (!state || !state.id) { bug.classList.remove('on'); return; }
+  if (!state || !state.id) { bug.classList.remove('on'); hideHint(); return; }
+  askBtn.classList.toggle('on', state.id === 'claude');
   title.innerHTML = '';
   title.append(state.title || '');
   const mode = document.createElement('span'); mode.textContent = state.full ? ' · весь экран' : ' · мини-окно'; title.append(mode);
@@ -67,19 +82,34 @@ document.addEventListener('click', (e) => {
   const a = el.dataset.a;
   if (a === 'close') invoke('mini_close');
   else if (a === 'full') invoke('mini_full');
+  else if (a === 'ask') { hideHint(); invoke('snip_start', { mode: 'ask' }); }
   else invoke('mini_nav', { action: a });
 });
 // Жучок на кромке окна: обычно наблюдает за курсором, а под музыку или при важном событии меняет настроение.
-let mood = 'curious', look = [1, 1];
-function drawBug() { bug.innerHTML = bugIcon(33, mood, look); }
+let mood = 'curious', look = [1, 1], hintTimer = 0;
+function drawBug() { bug.innerHTML = bugIcon(33, hintTimer ? 'hello' : mood, look); }
 document.addEventListener('mousemove', (e) => {
   const next = [e.clientX > 56 ? 1 : 0, e.clientY > 22 ? 1 : 0];
   if (next[0] === look[0] && next[1] === look[1]) return;
-  look = next; if (mood === 'curious') drawBug();
+  look = next; if (mood === 'curious' || hintTimer) drawBug();
 });
 if (T) T.event.listen('mood', (e) => { const m = e.payload; mood = ['happy', 'surprised', 'love', 'wink', 'sleepy', 'hello', 'proud', 'yawn'].includes(m) ? m : 'curious'; drawBug(); });
+// Снимок для Claude лежит в буфере: жучок машет и подсказывает Ctrl+V. Вставляет и отправляет он сам — Saar в сайт ничего не вводит.
+function hint() {
+  hintEl.innerHTML = '<kbd>Ctrl+V</kbd>вставить снимок <span>· и спрашивай</span>';
+  hintEl.classList.add('on');
+  clearTimeout(hintTimer); hintTimer = setTimeout(hideHint, 14000);
+  drawBug();
+}
+function hideHint() {
+  if (!hintEl.classList.contains('on')) return;
+  hintEl.classList.remove('on'); clearTimeout(hintTimer); hintTimer = 0; drawBug();
+}
+hintEl.addEventListener('click', hideHint);
+if (T) T.event.listen('shell-hint', () => hint());
 drawBug();
 invoke('mini_state');
+invoke('shell_hint').then((on) => { if (on) hint(); });
 if (!T) show({ id: 'claude', title: 'Claude', full: false });
 </script>
 </body>
