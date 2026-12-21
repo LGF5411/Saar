@@ -50,8 +50,10 @@ body.working #trp, body.result #trp { display: flex; }
 #trp .bar { height: 3px; border-radius: 2px; background: linear-gradient(90deg, transparent, #9ec0ff, transparent); background-size: 200% 100%; animation: sweep 1.1s linear infinite; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
 @keyframes sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { #tip, #trp { animation: none; } #trp .bar { animation: none; background: #9ec0ff55; } }
+/* Без движения — как в Windows или по выбору в «Настройках» Saar (motion.js) */
+html.reduce-motion #tip, html.reduce-motion #trp { animation: none; } html.reduce-motion #trp .bar { animation: none; background: #9ec0ff55; }
 </style>
+<script src="motion.js"></script>
 </head>
 <body data-mode="area">
 <div id="dim"></div>
@@ -216,7 +218,7 @@ if (T) T.event.listen('snip', (e) => {
   run();
 });
 
-if (T) T.event.listen('snip-mode', (e) => setMode(e.payload));
+if (T) T.event.listen('snip-mode', (e) => { Motion.refresh(); setMode(e.payload); });   // выбор движения могли сменить, пока окно было спрятано
 setMode('area');
 invoke('snip_mode').then((m) => { if (m) setMode(m); });
 </script>

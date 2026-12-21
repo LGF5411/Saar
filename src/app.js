@@ -11,8 +11,12 @@ const ring = $('#ring rect'), bubble = $('#bubble'), buddy = $('#buddy');
 const goo = $('#goo'), twins = [[island, $('#g-island')], [bubble, $('#g-bubble')], [buddy, $('#g-buddy')]];
 
 const WIN_W = 760;      // ширина окна из tauri.conf.json — менять вместе
+const WIN_H = 740;      // высота окна оттуда же
 const TOP = 8;          // отступ капсулы от края экрана (--top в style.css)
 const CARD_W = 680;
+// Карточка не ниже окна: снизу остаётся 32 px под тень (иначе край окна режет её прямоугольником),
+// а длинная страница прокручивается внутри — вкладки и низ с «Свернуть» всегда видны (fitCard).
+const CARD_MAX = WIN_H - TOP - 32;
 const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['shelf', 'tray', 'Полка'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['ai', 'spark', 'ИИ'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['settings', 'gear', 'Настройки']];
 const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
@@ -1787,10 +1791,9 @@ window.addEventListener('resize', () => flow(300));
 // программа 25 раз в секунду сообщает громкость («level»), капли по краю поднимаются и опускаются.
 // Если уровень узнать нельзя (нет звукового устройства) — мягкий запасной ритм.
 const waves = [...document.querySelectorAll('#goo .wave')];
-const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 const D = { on: false, level: 0, smooth: 0, avg: 0, kick: 0, lastLevelAt: 0, start: 0 };
 function wantDance() {
-  return !!(S.media && S.media.playing && S.mode !== 'hidden' && S.kind === 'media' && !still.matches);
+  return !!(S.media && S.media.playing && S.mode !== 'hidden' && S.kind === 'media' && Motion.on());
 }
 function danceCheck() {
   const want = wantDance();
@@ -1800,6 +1803,7 @@ function danceCheck() {
   invoke('dance', { on: want });
   if (want) danceLoop(); else flow(600);
 }
+Motion.onChange(() => { danceCheck(); render(); });   // движение сменили в «Настройках» или в Windows
 function danceLoop() {
   if (!D.on) return;
   flow(200);
@@ -1887,6 +1891,7 @@ function signature(list, cur) {
     S.tip && [S.tip.kind, S.tip.busy, S.tip.out, S.tip.failed], S.tipCopied, S.tips, S.homeCur, S.quickHot, S.trKey, S.trHot,
     S.day && [S.day.date, Math.round(S.day.pc / 60), Math.round(S.day.game / 60), Math.round(S.day.music / 60), S.day.first, S.day.last],
     S.days && S.days.map((d) => [d.date, Math.round(d.pc / 60), Math.round(d.game / 60), Object.keys(d.apps || {}).length, JSON.stringify(d.done || {})]), S.dayOff, S.helloOn, S.eveOn, S.eveAt,
+    Motion.on(), Motion.chosen(), Motion.windowsOff(),
   ]);
 }
 
@@ -1906,6 +1911,8 @@ function render() {
     island.dataset.app = S.kind === 'mini' ? S.mini.id : '';
     const keep = card.querySelector('.scroll');
     const scrollTop = keep ? keep.scrollTop : 0;
+    const was = card.querySelector('.body.tall');        // длинная страница: та же — прокрутка остаётся на месте
+    const bodyTop = was && was.dataset.page === page ? was.scrollTop : 0;
     // Поле, в котором сейчас печатают, переживает пересборку: текст, курсор и фокус возвращаются.
     const field = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) ? document.activeElement : null;
     const typed = field && { id: field.id, value: field.value, at: field.selectionStart };
@@ -1920,6 +1927,7 @@ function render() {
     buddy.classList.toggle('lit', S.mini.id === 'claude');
     update(list, cur);        // сначала цифры, потом замер размеров
     layout(list);
+    if (bodyTop) { const b = card.querySelector('.body.tall'); if (b) b.scrollTop = bodyTop; }
     if (selftest) { clearTimeout(mapTimer); mapTimer = setTimeout(writeMap, 700); }
     danceCheck();
   }
@@ -2219,20 +2227,25 @@ function pageControl() {
     <div class="tiles four power-row">${power}</div>`;
 }
 
+// Подпись к «Движению»: что сейчас в Windows и что выбрано здесь (motion.js).
+function motionSub() {
+  const on = Motion.on();
+  if (Motion.windowsOff()) return on ? 'в Windows анимации выключены, а Saar всё равно двигается' : 'в Windows выключены «Эффекты анимации», поэтому Saar стоит · включи, чтобы двигался';
+  return on ? 'как в Windows: анимации включены' : 'выключено здесь: Saar стоит, хотя в Windows анимации включены';
+}
 function pageSettings() {
   const key = (k) => `<kbd>${k}</kbd>`;
   return `
     <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}</small></span>${updButton(false)}${updBar()}</div>
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
-    <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок</span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
+    <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок<small>или колесом мыши над островком: вверх — спрятать, вниз — раскрыть</small></span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы, «claude …»<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('translate', 18)}<span class="grow">Перевод с экрана: выдели текст — перевод появится рядом<small>${!S.trKey ? 'клавиша выключена · переводи из «Экрана» или словом «перевод» в строке' : S.trHot === false ? 'Ctrl + Alt + T занята другой программой · переводи из «Экрана» или словом «перевод» в строке' : 'и в играх в окне без рамки · Enter — скопировать, Esc — закрыть'}</small></span>${key('Ctrl')}${key('Alt')}${key('T')}<button class="switch ${S.trKey ? 'on' : ''}" data-a="tr-key" role="switch" aria-checked="${S.trKey}" aria-label="Клавиша перевода с экрана"><i></i></button></div>
-    <div class="set">${icon('clip', 18)}<span class="grow">Подсказки при копировании<small>сумма в твоей валюте, цвет, ответ примера, перевод текста и скриншотов по кнопке</small></span><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Подсказки при копировании"><i></i></button></div>
-    <div class="set">${icon('gauge', 18)}<span class="grow">Моя валюта<small>в неё переводятся суммы из буфера</small></span><button class="cap small" data-a="home-cur" aria-label="Сменить валюту">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button></div>
+    <div class="set">${icon('clip', 18)}<span class="grow">Подсказки при копировании<small>сумма в моей валюте (кнопка рядом), цвет, ответ примера, перевод по кнопке</small></span><button class="cap small" data-a="home-cur" aria-label="Моя валюта: сменить" title="Моя валюта: в неё переводятся суммы из буфера">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Подсказки при копировании"><i></i></button></div>
     <div class="set">${icon('sunrise', 18)}<span class="grow">Утро: погода, напоминания и заряд мыши<small>при первом включении за день, тихо в капсуле</small></span><button class="switch ${S.helloOn ? 'on' : ''}" data-a="hello-on" role="switch" aria-checked="${S.helloOn}" aria-label="Утренняя сводка"><i></i></button></div>
     <div class="set">${icon('chart', 18)}<span class="grow">Вечер: «День в цифрах»<small>${S.dayOff ? 'подсчёт выключен — включается на странице «Сегодня»' : 'время за ПК, в играх и с музыкой · считается только на этом ПК'}</small></span><button class="cap small" data-a="eve-at" aria-label="Во сколько показывать итоги">${icon('clock', 14)}${S.eveAt}:00</button><button class="switch ${S.eveOn ? 'on' : ''}" data-a="eve-on" role="switch" aria-checked="${S.eveOn}" aria-label="Вечерние итоги"><i></i></button></div>
-    <div class="set">${icon('info', 18)}<span class="grow">Колесо мыши над островком: вверх — спрятать, вниз — раскрыть</span></div>
+    <div class="set">${icon('drop', 18)}<span class="grow">Движение: жидкие формы, пружина, танец под музыку<small>${motionSub()}</small></span><button class="switch ${Motion.on() ? 'on' : ''}" data-a="motion" role="switch" aria-checked="${Motion.on()}" aria-label="Движение островка"><i></i></button></div>
     <div class="buttons"><span class="grow"></span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
 }
 
@@ -2342,7 +2355,7 @@ function cardHTML(list, cur, page) {
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
   const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="Новый таймер">${icon('timer')}<sup>+</sup></button>`;
   const player = page === 'act' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
-  return `<div class="nav">${nav}</div><div class="body">${body}</div><div class="foot">${tabs}${plus}<span class="grow"></span>${player}<button class="cap small" data-a="collapse">${icon('up', 14)}Свернуть</button><button class="tab" data-a="hide" aria-label="Спрятать островок совсем" title="Спрятать совсем — вернуть: колесо вниз у края экрана или Ctrl+Shift+Пробел">${icon('eyeoff')}</button></div>`;
+  return `<div class="nav">${nav}</div><div class="body" data-page="${page}">${body}</div><div class="foot">${tabs}${plus}<span class="grow"></span>${player}<button class="cap small" data-a="collapse">${icon('up', 14)}Свернуть</button><button class="tab" data-a="hide" aria-label="Спрятать островок совсем" title="Спрятать совсем — вернуть: колесо вниз у края экрана или Ctrl+Shift+Пробел">${icon('eyeoff')}</button></div>`;
 }
 
 // Меняющиеся цифры и полоски — без пересборки разметки, чтобы не терять нажатия.
@@ -2386,12 +2399,31 @@ function update(list = stack(), cur = topOf(list)) {
 }
 
 /* ---------- размеры и область нажатий ---------- */
+// Страница длиннее окна прокручивается внутри карточки: у .body появляется класс tall и предел высоты.
+// Мерим по scrollHeight, не снимая предела, — иначе каждая подгонка сбрасывала бы прокрутку.
+let tallNoted = '';
+// Низ длинной страницы мягко гаснет, пока ниже есть что прокрутить (класс end — дошли до конца).
+const scrollEnd = (b) => b.classList.toggle('end', !b.classList.contains('tall') || b.scrollTop + b.clientHeight >= b.scrollHeight - 2);
+document.addEventListener('scroll', (e) => { if (e.target.classList && e.target.classList.contains('tall')) scrollEnd(e.target); }, true);
+function fitCard() {
+  const body = card.querySelector('.body');
+  if (!body) return;
+  const room = CARD_MAX - (card.offsetHeight - body.offsetHeight);   // минус вкладки, низ и поля
+  const tall = body.scrollHeight > room + 1;
+  body.classList.toggle('tall', tall);
+  const mh = tall ? room + 'px' : '';
+  if (body.style.maxHeight !== mh) body.style.maxHeight = mh;
+  scrollEnd(body);
+  const note = tall ? `${S.page} ${body.scrollHeight}>${room}` : '';
+  if (note !== tallNoted) { tallNoted = note; if (note) invoke('note', { text: 'card tall ' + note }); }
+}
 let rectTimer, lastArea = 0;
 function layout(list = stack()) {
   let w, h, rect;
   const hasBubble = S.mode === 'compact' && !!S.side && !S.toast;
   const hasBuddy = S.mode === 'compact';
   if (S.mode === 'open') {
+    fitCard();
     w = CARD_W; h = card.offsetHeight;
     island.style.width = w + 'px'; island.style.height = h + 'px';
     rect = [(WIN_W - w) / 2, 0, w, TOP + h];
@@ -2663,6 +2695,12 @@ const actions = {
   'tr-key': () => { S.trKey = !S.trKey; store.set('trKey', S.trKey); invoke('tr_hotkey', { on: S.trKey }).then((ok) => { S.trHot = !!ok; render(); }); render(); },
   'tip-copy': (v) => { const t = S.tip; const text = t && (v === 'out' ? t.out : t[v]); if (!text) return; ownCopy = text; invoke('copy_text', { text }); S.tipCopied = v; render(); },
   tips: () => { S.tips = !S.tips; store.set('tips', S.tips); render(); },
+  motion: () => {
+    const v = !Motion.on();
+    Motion.set(v === !Motion.windowsOff() ? null : v, persist);
+    invoke('note', { text: `motion on=${Motion.on()} windows-off=${Motion.windowsOff()} chosen=${Motion.chosen()}` });
+    render();
+  },
   'hello-on': () => { S.helloOn = !S.helloOn; store.set('helloOn', S.helloOn); render(); },
   'eve-on': () => { S.eveOn = !S.eveOn; store.set('eveOn', S.eveOn); render(); },
   'eve-at': () => { const at = [20, 21, 22, 23]; S.eveAt = at[(at.indexOf(S.eveAt) + 1) % at.length]; store.set('eveAt', S.eveAt); render(); },
@@ -2829,8 +2867,9 @@ document.addEventListener('click', (e) => {
 // Колесо: вверх — свернуть и спрятать, вниз — показать и раскрыть, вбок — листать стопку.
 let wheelAt = 0;
 document.addEventListener('wheel', (e) => {
-  const area = e.target.closest && e.target.closest('.scroll');
-  if (area && area.scrollHeight > area.clientHeight + 1) return;      // внутри списка колесо прокручивает список
+  const scrolls = (el) => !!el && el.scrollHeight > el.clientHeight + 1;
+  const t = e.target.closest ? e.target : null;
+  if (t && (scrolls(t.closest('.scroll')) || scrolls(t.closest('.body.tall')))) return;   // внутри списка или длинной страницы колесо прокручивает её
   e.preventDefault();
   if (Date.now() - wheelAt < 320) return;
   const dx = e.deltaX, dy = e.deltaY;
@@ -3008,6 +3047,7 @@ setInterval(loadWeather, 15 * 60e3);
   loadPm();
   if (T) invoke('tr_hotkey', { on: S.trKey }).then((ok) => { S.trHot = !!ok; render(); }).catch(() => {});
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
+  invoke('note', { text: `motion on=${Motion.on()} windows-off=${Motion.windowsOff()} chosen=${Motion.chosen()}` });
   loadRates();
   if (selftest) invoke('note', { text: 'calc probe ' + JSON.stringify([calcTry('15% от 2400'), calcTry('1200 + 20%'), calcTry('2*(3+4)'), calcTry('saar island')]) });
   if (selftest && T) translate('Good morning. How are you?').then((r) => invoke('note', { text: `translate probe ok to=${r[1]} len=${r[0].length}` })).catch((e) => invoke('note', { text: 'translate probe error ' + e }));
