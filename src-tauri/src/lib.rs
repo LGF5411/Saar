@@ -359,11 +359,10 @@ struct SnipResult {
     h: u32,
     /// Язык распознавания («en-US»), если распознавали текст.
     lang: String,
+    /// Снимок вышел чёрным: программа (фильм с защитой, банк, игра на весь экран) не даёт себя снимать.
+    black: bool,
 }
 
-/// Окна выделения нет на снимках экрана (Windows 10 2004+): при переводе оно остаётся на месте,
-/// пока снимается экран, и показывает перевод прямо у выделенного текста.
-static SNIP_UNSEEN: AtomicBool = AtomicBool::new(false);
 /// Окно, где работали до выделения (например, игра): после перевода фокус возвращается туда.
 static SNIP_PREV: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 /// Номер буфера обмена после того, как его заполнил сам Saar (снимок, текст с экрана, цвет, QR, картинка из истории):
@@ -391,15 +390,6 @@ fn snip_window(app: &AppHandle) -> Option<WebviewWindow> {
         .build()
         .map_err(|error| selftest(format!("snip build error: {error}")))
         .ok()
-}
-
-fn snip_unseen(window: &WebviewWindow) {
-    #[cfg(windows)]
-    if let Ok(hwnd) = window.hwnd() {
-        SNIP_UNSEEN.store(saar_sys::hide_from_capture(hwnd.0 as isize, true), Ordering::Relaxed);
-    }
-    #[cfg(not(windows))]
-    let _ = window;
 }
 
 /// Вернуть фокус окну, где работали до выделения.
@@ -430,6 +420,8 @@ fn snip_start(app: AppHandle, mode: String) {
         ASK_CLAUDE.store(mini_current(&app).map(|c| c.0 == "claude").unwrap_or(false), Ordering::Relaxed);
         SNIP_PREV.store(0, Ordering::Relaxed);
     }
+    // Раскрытая карточка сворачивается: по Ctrl+Alt+T она бы закрывала экран, с которого выделяют.
+    let _ = app.emit_to("main", "snip-on", ());
     std::thread::spawn(move || {
         selftest(format!("snip start mode={mode}"));
         if mode == "ask" {
@@ -446,7 +438,6 @@ fn snip_start(app: AppHandle, mode: String) {
         }
         let _ = window.emit("snip-mode", &mode);
         let _ = window.show();
-        snip_unseen(&window);
         let _ = window.set_focus();
     });
 }
@@ -552,19 +543,55 @@ fn stamp() -> String {
     format!("{year:04}-{month:02}-{day:02} {:02}-{:02}-{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
+/// Стоит ли сам островок в выделенном месте (r — в пикселях экрана от угла основного монитора).
+fn island_in(app: &AppHandle, r: [f64; 4]) -> bool {
+    let Some(window) = app.get_webview_window("main") else { return false };
+    let (Ok(pos), Ok(scale)) = (window.outer_position(), window.scale_factor()) else { return false };
+    let [x, y, w, h] = *app.state::<Shared>().rect.lock().unwrap();
+    let (left, top) = (pos.x as f64 + x * scale, pos.y as f64 + y * scale);
+    w > 0.0 && r[0] < left + w * scale && r[0] + r[2] > left && r[1] < top + h * scale && r[1] + r[3] > top
+}
+
+/// Снять выделенное место (full — весь экран). `island`, `overlay` — спрятать на это мгновение островок и окно выделения.
+fn snip_grab(app: &AppHandle, mode: &str, r: [f64; 4], island: bool, overlay: bool) -> Option<saar_sys::Shot> {
+    let main = app.get_webview_window("main").filter(|_| island);
+    let snip = app.get_webview_window("snip").filter(|_| overlay);
+    if let Some(main) = &main {
+        let _ = main.hide();
+    }
+    if let Some(snip) = &snip {
+        let _ = snip.hide();
+    }
+    std::thread::sleep(Duration::from_millis(if island || overlay { 220 } else { 120 }));
+    let shot = saar_sys::screen_grab();
+    if let Some(main) = &main {
+        // При фильме на весь экран островок и был спрятан; в игре его окно — это игровая строка.
+        if !saar_sys::fullscreen() || app.state::<Shared>().game.lock().unwrap().is_some() {
+            let _ = main.show();
+            let _ = main.set_always_on_top(true);
+        }
+    }
+    if let Some(snip) = &snip {
+        let _ = snip.show();
+    }
+    shot.and_then(|s| if mode == "full" { Some(s) } else { s.crop(r[0] as i32, r[1] as i32, r[2] as i32, r[3] as i32) })
+}
+
 fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
     saar_sys::init_thread();
-    // Перевод показывается у выделенного текста: окно выделения остаётся, если его нет на снимке экрана.
-    let keep = mode == "tr" && SNIP_UNSEEN.load(Ordering::Relaxed);
-    if !keep {
+    // Перевод показывается у выделенного текста, поэтому окно выделения остаётся на экране. Снимку оно не мешает:
+    // внутри рамки оно пустое, а карточку страница рисует только после снимка (событие snip-shot). Прятать его от захвата
+    // (WDA_EXCLUDEFROMCAPTURE) нельзя: спрятанное и показанное снова, такое окно закрывает снимок экрана чёрным.
+    let tr = mode == "tr";
+    if !tr {
         if let Some(window) = app.get_webview_window("snip") {
             let _ = window.hide();
         }
-        if mode != "tr" && mode != "ask" {
+        if mode != "ask" {
             snip_back();
         }
     }
-    let mut out = SnipResult { kind: mode.to_string(), ok: false, text: String::new(), path: String::new(), w: 0, h: 0, lang: String::new() };
+    let mut out = SnipResult { kind: mode.to_string(), ok: false, text: String::new(), path: String::new(), w: 0, h: 0, lang: String::new(), black: false };
     if mode == "color" {
         std::thread::sleep(Duration::from_millis(140));
         if let Some(c) = saar_sys::pixel_at(r[0] as i32, r[1] as i32) {
@@ -574,45 +601,37 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
             own_clip();
         }
     } else {
-        // Сам островок в кадр не попадает. При переводе — без мигания: на миг исключается из снимков
-        // (во время записи экрана он и так исключён); иначе — на мгновение прячется.
-        let main = app.get_webview_window("main");
+        // Сам островок в кадр не попадает: на мгновение прячется. Во время записи экрана его на снимках и так нет,
+        // а при переводе он прячется, только если стоит в выделенном месте.
         let recording = app.state::<Shared>().recorder.lock().unwrap().is_some();
-        let unseen = mode == "tr" && (recording || saar_sys::hide_from_capture(main_hwnd(app), true));
-        if !unseen {
-            if let Some(main) = &main {
-                let _ = main.hide();
-            }
+        let mut part = snip_grab(app, mode, r, !recording && (!tr || island_in(app, r)), false);
+        if tr {
+            let _ = app.emit_to("snip", "snip-shot", ());
         }
-        std::thread::sleep(Duration::from_millis(if unseen { 120 } else { 220 }));
-        let shot = saar_sys::screen_grab();
-        if unseen && !recording {
-            saar_sys::hide_from_capture(main_hwnd(app), false);
-        }
-        if !unseen {
-            if let Some(main) = &main {
-                if !saar_sys::fullscreen() {
-                    let _ = main.show();
-                    let _ = main.set_always_on_top(true);
+        if let (true, Some(first)) = (matches!(mode, "text" | "tr"), &part) {
+            let mut read = snip_read(first);
+            // Снимок пустой, одним цветом: снять ещё раз, спрятав всё своё, — вдруг кадр закрыло окно Saar.
+            if read.0.is_empty() && first.flat().is_some() {
+                selftest(format!("snip flat {:?}, again", first.flat()));
+                if let Some(second) = snip_grab(app, mode, r, !recording, tr) {
+                    read = snip_read(&second);
+                    part = Some(second);
                 }
             }
+            (out.text, out.lang) = read;
+            out.ok = !out.text.is_empty();
         }
-        let part = shot.and_then(|s| if mode == "full" { Some(s) } else { s.crop(r[0] as i32, r[1] as i32, r[2] as i32, r[3] as i32) });
         if let Some(part) = part {
             out.w = part.w;
             out.h = part.h;
+            out.black = !out.ok && part.flat().is_some_and(|c| c.iter().all(|v| *v < 12));
             match mode {
-                "text" | "tr" => {
-                    let source = if part.w < 1400 && part.h < 900 { part.doubled() } else { part };
-                    if let Some((text, lang)) = saar_sys::ocr_best(&source) {
-                        out.ok = !text.trim().is_empty();
-                        out.text = text;
-                        out.lang = lang;
-                        // Перевод в буфер не кладётся сам: скопировать — кнопкой или Enter у перевода.
-                        if out.ok && mode == "text" {
-                            saar_sys::set_clipboard_text(&out.text);
-                            own_clip();
-                        }
+                // Перевод в буфер не кладётся сам: скопировать — кнопкой или Enter у перевода.
+                "tr" => {}
+                "text" => {
+                    if out.ok {
+                        saar_sys::set_clipboard_text(&out.text);
+                        own_clip();
                     }
                 }
                 "qr" => {
@@ -647,21 +666,36 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
             }
         }
     }
-    if mode == "tr" {
+    if tr {
         // Окно выделения — снова сверху и с фокусом: в нём сейчас появится перевод.
         if let Some(window) = app.get_webview_window("snip") {
-            if !keep {
-                let _ = window.show();
-            }
             let _ = window.set_always_on_top(true);
             let _ = window.set_focus();
         }
     }
-    selftest(format!("snip done mode={mode} ok={} size={}x{} path={} text_len={} lang={}", out.ok, out.w, out.h, out.path, out.text.chars().count(), out.lang));
+    selftest(format!(
+        "snip done mode={mode} ok={} size={}x{} path={} text_len={} lang={} black={}",
+        out.ok,
+        out.w,
+        out.h,
+        out.path,
+        out.text.chars().count(),
+        out.lang,
+        out.black
+    ));
     if mode == "ask" {
         ask_after(app, out.ok);
     }
     let _ = app.emit("snip", out);
+}
+
+/// Текст на снимке и язык, на котором он распознан; текста нет — пусто. Мелкий снимок сначала увеличивается.
+fn snip_read(part: &saar_sys::Shot) -> (String, String) {
+    let big = (part.w < 1400 && part.h < 900).then(|| part.doubled());
+    match saar_sys::ocr_best(big.as_ref().unwrap_or(part)) {
+        Some((text, lang)) if !text.trim().is_empty() => (text, lang),
+        _ => (String::new(), String::new()),
+    }
 }
 
 #[tauri::command]
@@ -794,21 +828,45 @@ fn main_hwnd(app: &AppHandle) -> isize {
     }
 }
 
+/// Спрятать островок от захвата экрана (идёт запись) или вернуть. У Windows 10 здесь две странности:
+/// — окну, сквозь которое проходят клики, она в этом иногда отказывает: на миг делаем его обычным;
+/// — окно, которое с этим признаком прятали и показали снова, на записи чёрное: признак снимаем и ставим заново.
+fn island_unseen(app: &AppHandle, on: bool) -> bool {
+    let Some(window) = app.get_webview_window("main") else { return false };
+    let hwnd = main_hwnd(app);
+    let _ = window.is_visible(); // дождаться, пока окно сделает то, о чём просили раньше (например, покажется)
+    saar_sys::hide_from_capture(hwnd, false);
+    if !on || saar_sys::hide_from_capture(hwnd, true) {
+        return true;
+    }
+    let _ = window.set_ignore_cursor_events(false);
+    let _ = window.is_visible();
+    let ok = saar_sys::hide_from_capture(hwnd, true);
+    let _ = window.set_ignore_cursor_events(true);
+    ok
+}
+
 /// Начать запись всего экрана в «Видео → Saar». Островок на записи не виден.
 #[tauri::command(async)]
 fn rec_start(app: AppHandle, state: State<Shared>, audio: bool) -> Result<String, String> {
-    let mut slot = state.recorder.lock().unwrap();
-    if slot.is_some() {
+    if state.recorder.lock().unwrap().is_some() {
         return Err("запись уже идёт".into());
     }
     let dir = app.path().video_dir().map_err(|e| e.to_string())?.join("Saar");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join(format!("Saar {}.mp4", stamp())).to_string_lossy().to_string();
-    let hidden = saar_sys::hide_from_capture(main_hwnd(&app), true);
-    let rec = saar_sys::rec_start(&path, 30, audio).inspect_err(|_| {
-        saar_sys::hide_from_capture(main_hwnd(&app), false);
-    })?;
-    *slot = Some(rec);
+    let hidden = island_unseen(&app, true); // окну нужен главный поток — не держать при этом замок записи
+    let started = {
+        let mut slot = state.recorder.lock().unwrap();
+        if slot.is_some() {
+            return Err("запись уже идёт".into());
+        }
+        saar_sys::rec_start(&path, 30, audio).map(|rec| *slot = Some(rec))
+    };
+    if let Err(error) = started {
+        island_unseen(&app, false);
+        return Err(error);
+    }
     selftest(format!("rec start audio={audio} hidden={hidden} path={path}"));
     let _ = app.emit("rec", serde_json::json!({ "on": true, "audio": audio }));
     Ok(path)
@@ -825,7 +883,7 @@ fn rec_stop(app: AppHandle, state: State<Shared>) -> serde_json::Value {
         }
         Err(e) => serde_json::json!({ "ok": false, "error": e }),
     };
-    saar_sys::hide_from_capture(main_hwnd(&app), false);
+    island_unseen(&app, false);
     selftest(format!("rec stop {out}"));
     let _ = app.emit("rec", serde_json::json!({ "on": false, "result": out.clone() }));
     out
@@ -2486,6 +2544,9 @@ fn poll_loop(app: AppHandle) {
                     }
                     let _ = window.show();
                     let _ = window.set_always_on_top(true);
+                    if app.state::<Shared>().recorder.lock().unwrap().is_some() {
+                        selftest(format!("rec island unseen={}", island_unseen(&app, true)));
+                    }
                     let _ = app.emit("game", serde_json::json!({ "on": false }));
                 }
             }

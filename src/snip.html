@@ -9,7 +9,7 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
 body { font: 13px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #f5f5f7; user-select: none; -webkit-user-select: none; cursor: crosshair; }
 svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.32); }
-body[data-mode="color"] #dim { background: rgba(0, 0, 0, 0.004); }
+body[data-mode="color"] #dim { background: transparent; }   /* цвет точки читается с экрана вместе с этим окном: ни капли затемнения */
 body.drag #dim { display: none; }
 #box { position: absolute; display: none; border-radius: 6px; box-shadow: 0 0 0 1.5px #fff, 0 0 0 200vmax rgba(0, 0, 0, 0.42); }
 body.drag #box { display: block; }
@@ -99,7 +99,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('#trp')) { e.preventDefault(); cancel(); } });
 document.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || e.target.closest('#trp')) return;
-  if (document.body.classList.contains('working')) return;      // ещё распознаём — подожди
+  if (waiting || document.body.classList.contains('working')) return;      // ещё распознаём — подожди
   if (shown()) { job++; res = null; waiting = false; busy = false; document.body.classList.remove('result'); trp.innerHTML = ''; }   // выделяешь новый кусок
   if (busy) return;
   if (mode === 'color') { busy = true; lens.classList.remove('on'); invoke('snip_done', { mode, x: e.clientX * k(), y: e.clientY * k(), w: 1, h: 1 }); return; }
@@ -107,7 +107,9 @@ document.addEventListener('mousedown', (e) => {
 });
 function draw(e) {
   const x = Math.min(start[0], e.clientX), y = Math.min(start[1], e.clientY), w = Math.abs(e.clientX - start[0]), h = Math.abs(e.clientY - start[1]);
-  box.style.left = x + 'px'; box.style.top = y + 'px'; box.style.width = w + 'px'; box.style.height = h + 'px';
+  // При переводе окно остаётся на экране во время снимка: рамка чуть шире выделения — её край и скруглённые углы в кадр не попадут.
+  const pad = mode === 'tr' ? 3 : 0;
+  box.style.left = x - pad + 'px'; box.style.top = y - pad + 'px'; box.style.width = w + 2 * pad + 'px'; box.style.height = h + 2 * pad + 'px';
   size.textContent = `${Math.round(w * k())} × ${Math.round(h * k())}`;
   return [x, y, w, h];
 }
@@ -135,9 +137,15 @@ document.addEventListener('mouseup', (e) => {
     return;
   }
   busy = true;
-  if (mode === 'tr') { sel = { x, y, w, h }; waiting = true; work('Распознаю текст…'); }
-  invoke('snip_done', { mode, x: x * k(), y: y * k(), w: w * k(), h: h * k() });
+  const send = () => invoke('snip_done', { mode, x: x * k(), y: y * k(), w: w * k(), h: h * k() });
+  if (mode !== 'tr') { send(); return; }
+  sel = { x, y, w, h }; waiting = true;
+  const my = job; painted().then(() => { if (my === job) send(); });
 });
+// Рамка дошла до экрана, прежней карточки внутри неё уже нет — можно снимать.
+function painted() {
+  return new Promise((ok) => { const late = setTimeout(ok, 250); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(late); ok(); })); });
+}
 
 /* ---------- перевод с экрана ---------- */
 const btn = (a, ic, label, fill) => `<button class="cap ${fill ? 'fill' : ''}" data-a="${a}">${icon(ic, 17)}${label}</button>`;
@@ -154,7 +162,7 @@ function show() {
   document.body.classList.remove('working'); document.body.classList.add('result');
   const src = `<div class="src">${esc(r.src || '')}</div>`;
   if (r.failed === 'ocr') {
-    panel('Текст не найден', '', '<div class="out quiet">Выдели область крупнее. Языки распознавания — те, что стоят в Windows.</div>', btn('again', 'crop', 'Выделить снова', true));
+    panel(r.black ? 'Экран не снимается' : 'Текст не найден', '', `<div class="out quiet">${r.black ? 'Снимок этого места вышел чёрным: программа не даёт себя снимать (фильм с защитой, банк). Если это игра, включи в ней «Окно без рамки».' : 'Выдели область крупнее. Языки распознавания — те, что стоят в Windows.'}</div>`, btn('again', 'crop', 'Выделить снова', true));
   } else if (r.failed) {
     trp.classList.add('src-on');
     panel('Перевод не удался', r.why || '', src, btn('retry', 'translate', 'Ещё раз', true) + btn('google', 'globe', 'Google Переводчик') + btn('copy-src', 'copy', 'Скопировать текст'));
@@ -209,12 +217,13 @@ trp.addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
   if (b && ACTS[b.dataset.a]) ACTS[b.dataset.a]();
 });
+if (T) T.event.listen('snip-shot', () => { if (mode === 'tr' && waiting) work('Распознаю текст…'); });      // экран снят — карточка уже не помешает
 if (T) T.event.listen('snip', (e) => {
   const r = e.payload || {};
   if (mode !== 'tr' || !waiting || r.kind !== 'tr') return;
   waiting = false;
   res = { src: (r.text || '').trim(), lang: r.lang || '' };
-  if (!r.ok || !res.src) { res.failed = 'ocr'; show(); invoke('note', { text: 'snip tr no text' }); return; }
+  if (!r.ok || !res.src) { res.failed = 'ocr'; res.black = !!r.black; show(); invoke('note', { text: `snip tr no text black=${!!r.black}` }); return; }
   run();
 });
 

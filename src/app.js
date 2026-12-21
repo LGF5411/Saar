@@ -169,14 +169,14 @@ async function loadWeather() {
   weatherBusy = true;
   try {
     if (!T) {            // просмотр в браузере: пример
-      S.city = S.city || { name: 'Таллинн' };
+      S.city = S.city || { name: 'Рига' };
       S.weather = { stamp: Date.now(), t: -2, feels: -6, code: 71, day: 0, wind: 5, hum: 86, press: 1012, rise: '2026-12-18T09:15', set: '2026-12-18T15:20', uv: 0.4, rain: 2.6,
         hours: [-2, -2, -3, -3, -4, -4, -3, -2].map((t, i) => ({ h: (new Date().getHours() + i) % 24, t, code: i < 3 ? 71 : 3, pp: i < 3 ? 70 : 20, day: 0 })),
         days: [[71, -5, -1], [3, -6, -2], [0, -9, -4], [73, -4, 0], [3, -2, 1], [61, 0, 3], [2, -3, 1]].map(([code, min, max], i) => ({ d: Date.now() + i * 864e5, code, min, max })), rainIn: null };
       return;
     }
     if (!S.city) {
-      // Город по умолчанию — из часового пояса Windows (Europe/Tallinn → Tallinn); меняется на странице погоды.
+      // Город по умолчанию — из часового пояса Windows (Europe/Riga → Riga); меняется на странице погоды.
       const guess = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/').pop().replace(/_/g, ' ');
       S.city = (guess && await findCity(guess)) || null;
       if (S.city) store.set('city', S.city);
@@ -1199,7 +1199,8 @@ function pageScreen() {
   const btn = (a, ic, label) => `<button class="cap small" data-a="${a}">${icon(ic, 14)}${label}</button>`;
   let res = `<div class="hint pad">${icon('info', 13)}Снимок сразу попадает в буфер обмена и в папку «Изображения → Saar». Текст, QR-код и цвет — в буфер. Перевод появляется прямо у выделенного текста${S.trKey && S.trHot ? ' · Ctrl+Alt+T' : ''}.</div>`;
   if (r && !r.ok) {
-    const why = r.kind === 'text' || r.kind === 'tr' ? 'Текст не найден. Выдели область крупнее; язык распознавания берётся из языков Windows.'
+    const why = r.black ? 'Снимок этого места вышел чёрным: программа не даёт себя снимать. В игре поможет «Окно без рамки».'
+      : r.kind === 'text' || r.kind === 'tr' ? 'Текст не найден. Выдели область крупнее; язык распознавания берётся из языков Windows.'
       : r.kind === 'qr' ? 'В выделенной области QR-код не найден.' : r.kind === 'color' ? 'Цвет прочитать не удалось.' : 'Снимок сохранить не удалось.';
     res = `<div class="res"><div class="res-head bad">${icon('info', 16)}<b>${why}</b></div></div>`;
   } else if (r && (r.kind === 'area' || r.kind === 'full')) {
@@ -1257,6 +1258,8 @@ listen('rec', (e) => {
   invoke('note', { text: `ui rec on=${!!p.on}` });
   render();
 });
+// Началось выделение на экране (кнопкой или Ctrl+Alt+T): раскрытая карточка сворачивается, чтобы не закрывать то, что выделяют.
+listen('snip-on', () => { if (S.mode === 'open') setMode('compact'); });
 listen('snip', (e) => {
   const sk = e.payload && e.payload.kind;
   used(sk === 'tr' ? 'trscreen' : sk === 'ask' ? 'askscreen' : sk === 'color' ? 'color' : '');
@@ -3409,7 +3412,7 @@ function pageCity() {
   return `
     <div class="row"><div class="art">${icon('pin', 26)}</div><div class="grow"><div class="title">Город для погоды</div><div class="sub">${S.cityError ? esc(S.cityError) : 'Напиши название и нажми «Сохранить»'}</div></div></div>
     <div class="buttons">
-      <input class="field grow" id="city" type="text" placeholder="Например, Таллинн" value="${esc(S.city ? S.city.name : '')}" autocomplete="off" spellcheck="false" aria-label="Название города">
+      <input class="field grow" id="city" type="text" placeholder="Например, Рига" value="${esc(S.city ? S.city.name : '')}" autocomplete="off" spellcheck="false" aria-label="Название города">
       <button class="cap fill" data-a="city-save">${icon('check', 16)}Сохранить</button>
     </div>`;
 }
@@ -4102,6 +4105,19 @@ const actions = {
   },
 };
 
+// Карточка могла перерисоваться, пока кнопка мыши нажата (пришло сообщение, прошла минута «Дня в цифрах»): той кнопки уже нет,
+// и click браузер не пришлёт. Тогда нажимается такая же кнопка на том же месте.
+let press = null;
+document.addEventListener('pointerdown', (e) => {
+  const el = e.button === 0 && e.target.closest('[data-a]');
+  press = el ? { node: e.target, a: el.dataset.a, v: el.dataset.v } : null;
+});
+document.addEventListener('pointerup', (e) => {
+  const was = press; press = null;
+  if (!was || e.button !== 0 || was.node.isConnected) return;
+  const el = e.target.closest && e.target.closest('[data-a]');
+  if (el && el.dataset.a === was.a && el.dataset.v === was.v) el.click();
+});
 document.addEventListener('click', (e) => {
   if (S.mode === 'hidden') { if (e.target.closest('#island')) setMode('compact'); return; }
   const el = e.target.closest('[data-a]');

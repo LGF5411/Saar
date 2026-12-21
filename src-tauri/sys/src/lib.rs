@@ -426,6 +426,16 @@ impl Shot {
         Some(Shot { w: cw, h: ch, rgba })
     }
 
+    /// Картинка одного цвета (чёрная, белая, пустой фон) — этот цвет. Отличаться может одна точка из пятисот:
+    /// след рамки, курсор.
+    pub fn flat(&self) -> Option<[u8; 3]> {
+        let total = self.rgba.len() / 4;
+        let middle = (self.h as usize / 2 * self.w as usize + self.w as usize / 2) * 4;
+        let c = [*self.rgba.get(middle)?, self.rgba[middle + 1], self.rgba[middle + 2]];
+        let other = self.rgba.chunks_exact(4).filter(|p| (0..3).any(|i| p[i].abs_diff(c[i]) > 6)).count();
+        (other * 500 <= total).then_some(c)
+    }
+
     /// Увеличить вдвое (ближайший сосед) — мелкий текст так распознаётся увереннее.
     pub fn doubled(&self) -> Shot {
         let (w, h) = (self.w as usize, self.h as usize);
@@ -943,6 +953,24 @@ mod tests {
         super::walk_old(&root, super::temp_cutoff(), &mut budget, &mut |_, len| { bytes += len; files += 1; });
         assert_eq!((bytes, files), (8, 2));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn flat_pictures() {
+        let plain = |w: u32, h: u32, c: [u8; 3]| Shot { w, h, rgba: [c[0], c[1], c[2], 255].repeat((w * h) as usize) };
+        assert_eq!(plain(100, 50, [0, 0, 0]).flat(), Some([0, 0, 0]));
+        assert_eq!(plain(100, 50, [250, 250, 250]).flat(), Some([250, 250, 250]));
+        // Пара чужих точек (курсор, след рамки) — всё равно пустая; строка текста — уже нет.
+        let mut dots = plain(100, 50, [0, 0, 0]);
+        for i in 0..10 {
+            dots.rgba[i * 4] = 255;
+        }
+        assert_eq!(dots.flat(), Some([0, 0, 0]));
+        for i in 0..60 {
+            dots.rgba[i * 4] = 255;
+        }
+        assert_eq!(dots.flat(), None);
+        assert_eq!(Shot { w: 0, h: 0, rgba: vec![] }.flat(), None);
     }
 
     #[test]

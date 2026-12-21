@@ -402,6 +402,23 @@ Tap "page:screen" 3
 Tap "rec-start" 7; Shot "52-rec-capsule"
 Start-Sleep 4
 Tap "open" 3; Shot "53-rec-card"
+# 0.31.1: пока идёт запись — снимок экрана и фильм на весь экран. В Windows 10 островок после этого оставался на записи
+# чёрным прямоугольником 760×740; снимок экрана видит то же, что запись.
+function Cover($name) {
+  $bmp = New-Object System.Drawing.Bitmap 760, 700
+  $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen([int](($b.Width - 760) / 2), 0, 0, 0, $bmp.Size)
+  $n = 0; $black = 0
+  for ($x = 10; $x -lt 760; $x += 30) { for ($y = 60; $y -lt 700; $y += 30) { $c = $bmp.GetPixel($x, $y); $n++; if ($c.R + $c.G + $c.B -lt 9) { $black++ } } }
+  $g.Dispose(); $bmp.Dispose()
+  "rec cover $name black=$([int](100 * $black / $n))%" | Out-File -Append shots\info.txt
+}
+Cover "before"
+Tap "page:screen" 3; Tap "snip:full" 7; Cover "after screenshot"
+Start-Process $edge -ArgumentList "--kiosk", "--no-first-run", "--user-data-dir=$env:TEMP\saar-edge-kiosk", $page
+Start-Sleep 8
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep 5; Cover "after film"; Shot "53-rec-after-film"
+Tap "open" 3
 Tap "rec-stop" 12; Shot "54-rec-saved"
 $v = Get-ChildItem "$env:USERPROFILE\Videos\Saar" -Filter *.mp4 -ErrorAction SilentlyContinue | Select-Object -First 1
 "recording: $($v.Name) $($v.Length) bytes" | Out-File -Append shots\info.txt
@@ -477,9 +494,17 @@ Set-Clipboard 'saar before tr'; Start-Sleep 2
 Keys "{ENTER}" 3
 "clipboard after tr enter: $(Get-Clipboard)" | Out-File -Append shots\info.txt
 Shot "74-tr-closed"
+# 0.31.1: тот же текст ещё раз (окно выделения прятали и показали снова), потом ещё раз, не закрывая перевод, и из строки.
+# До 0.31.1 со второго раза снимок выходил чёрным — «Текст не найден» (его находка).
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
+Hotkey 0x54; Start-Sleep 3
+LogMark; Drag 125 115 875 235; WaitLog 'snip tr (shown|no text|failed)' 14 | Out-Null; Start-Sleep 1; Shot "74-tr-second"
+LogMark; Drag 125 115 875 235; WaitLog 'snip tr (shown|no text|failed)' 14 | Out-Null; Start-Sleep 1; Shot "74-tr-third"
+Keys "{ESC}" 2
 AltSpace; Start-Sleep 3
 Keys "translate" 2; Shot "75-quick-translate"
 Keys "{ENTER}" 4; Shot "76-tr-from-quick"
+LogMark; Drag 125 115 875 235; WaitLog 'snip tr (shown|no text|failed)' 14 | Out-Null; Start-Sleep 1; Shot "76-tr-fourth"
 Keys "{ESC}" 2
 Stop-Process -Id $tp.Id -Force -ErrorAction SilentlyContinue
 # Скриншот с английским текстом в буфере → капля «Снимок в буфере», нашёлся текст — первой встаёт «Перевести» → перевод.
@@ -492,6 +517,7 @@ Tap "collapse" 2
 $script:shotH = 420
 $log = Get-Content shots\selftest.log -Encoding utf8
 "quick and tips: $(($log | Where-Object { $_ -match 'hotkey quick|quick open|quick |tip |drop |start apps|rates ' }) -join ' | ')" | Out-File -Append shots\info.txt
+"translate repeats: $(@($log | Where-Object { $_ -match 'snip done mode=tr ok=true' }).Count) of 4 read, $(@($log | Where-Object { $_ -match 'snip tr shown' }).Count) of 4 shown, $(@($log | Where-Object { $_ -match 'snip tr no text|snip flat' }).Count) empty" | Out-File -Append shots\info.txt
 "translate: $(($log | Where-Object { $_ -match 'hotkey tr|snip start mode=tr|snip done mode=tr|snip tr|snip copy|snip cancel|clip image text|tip tr-shot|drop img|tip translated|translate probe|own=true' }) -join ' | ')" | Out-File -Append shots\info.txt
 # --- Часть 15: игровая строка — «игра» на весь экран, строка справа сверху, Ctrl+Shift+стрелки, FPS, пинг ---
 "--- game bar ---" | Out-File -Append -Encoding utf8 shots\selftest.log
