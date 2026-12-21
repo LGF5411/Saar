@@ -47,6 +47,16 @@ function Hotkey($vk) {   # Ctrl+Alt+клавиша
   [M]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
 }
 function Wheel($d) { [M]::mouse_event(0x0800, 0, 0, $d, [UIntPtr]::Zero) }
+# Ждать новую строку в журнале Saar (после отметки LogMark), не дольше $secs секунд.
+function LogMark { $script:mark = @(Get-Content shots\selftest.log -Encoding utf8).Count }
+function WaitLog($pattern, $secs) {
+  for ($i = 0; $i -lt $secs * 2; $i++) {
+    if (@(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match $pattern }).Count) { return $true }
+    Start-Sleep -Milliseconds 500
+  }
+  "wait '$pattern': not in $secs s" | Out-File -Append shots\info.txt
+  return $false
+}
 
 Start-Process notepad -WindowStyle Maximized
 Start-Sleep 4
@@ -69,14 +79,35 @@ Remove-Item Env:SAAR_DEMO
 "--- real media ---" | Out-File -Append -Encoding utf8 shots\selftest.log
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 $page = "file:///" + ("$PWD\.github\media-test.html" -replace '\\', '/')
-Start-Process $edge -ArgumentList "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "--user-data-dir=$env:TEMP\saar-edge", "--window-size=900,600", $page
-Start-Sleep 12
+$edgeArgs = "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "--user-data-dir=$env:TEMP\saar-edge", "--window-size=900,600", $page
+# Страница загрузилась — у окна её заголовок. Edge на машине сборки иногда застревает на «Loading…» — тогда второй запуск.
+function EdgeReady($secs) {
+  for ($i = 0; $i -lt $secs; $i++) {
+    if (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Saar media test*' }) { return $true }
+    Start-Sleep 1
+  }
+  return $false
+}
+Start-Process $edge -ArgumentList $edgeArgs
+$ready = EdgeReady 25
+if (-not $ready) {
+  Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+  Start-Process $edge -ArgumentList $edgeArgs
+  $ready = EdgeReady 30
+}
+"media page: ready=$ready" | Out-File -Append shots\info.txt
+Start-Sleep 3
 [M]::SetCursorPos(200, 600) | Out-Null
+LogMark
 $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
-Start-Sleep 12
+# Первый запуск за день: Saar здоровается, привет 12 с впереди, потом отдаёт капсулу музыке (в журнале «notice yield»).
+# С 23:00 до 5:00 (время машины сборки) привета нет — музыка в капсуле сразу.
+if (WaitLog 'hello shown' 25) { WaitLog 'notice yield' 30 | Out-Null }
+Start-Sleep 2
 Shot "7-real-media"
 [M]::SetCursorPos($cx, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 2; Shot "8-real-media-open"
 [M]::SetCursorPos($cx, 146) | Out-Null; Start-Sleep 1; Click; Start-Sleep 4; Shot "9-real-media-paused"
+"media: $((Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match 'probe media=|hello shown|notice yield|kind=media' } | Select-Object -First 8) -join ' | ')" | Out-File -Append -Encoding utf8 shots\info.txt
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 2
 # --- Часть 3: полноэкранный режим — островок должен спрятаться и вернуться ---
 "--- fullscreen ---" | Out-File -Append -Encoding utf8 shots\selftest.log
@@ -520,6 +551,39 @@ $log = Get-Content shots\selftest.log -Encoding utf8
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 6
 "alive2=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+# --- Часть 16: утро, вечер и «День в цифрах» — приветствие при запуске, итоги дня, страница «Сегодня», настройки ---
+# SAAR_DAY_TEST: Saar здоровается сразу при запуске и показывает итоги через 30 секунд, в любое время суток.
+# Дни Saar считает и в прошлых частях: days.json в папке данных уже должен быть.
+"--- day ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+$script:shotH = 720
+$env:SAAR_DAY_TEST = "1"
+[M]::SetCursorPos(200, 600) | Out-Null
+LogMark
+$p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
+# Привет и итоги тихие: 12 с впереди, потом уступают живому (здесь — сработавший таймер из прошлых частей). Снимать сразу.
+WaitLog 'hello shown' 30 | Out-Null
+Start-Sleep 2
+Shot "90-hello-capsule"
+Tap "open" 3; Shot "91-hello-card"
+TapFirst "dismiss:" 2
+Tap "collapse" 2
+[M]::SetCursorPos(200, 600) | Out-Null
+WaitLog 'evening shown' 45 | Out-Null
+Start-Sleep 2
+Shot "92-evening-capsule"
+Tap "open" 3; Shot "93-evening-card"
+Tap "page:home" 3; Shot "94-home-dayrow"
+Tap "page:day" 3; Shot "95-day-page"
+Tap "page:settings" 3; Shot "96-settings"
+$days = Get-ChildItem "$env:APPDATA\*\days.json" -ErrorAction SilentlyContinue | Select-Object -First 1
+"day file: $($days.FullName) $($days.Length) bytes" | Out-File -Append shots\info.txt
+if ($days) { $raw = Get-Content $days.FullName -Raw -Encoding utf8; "day json: $($raw.Substring(0, [Math]::Min(900, $raw.Length)))" | Out-File -Append -Encoding utf8 shots\info.txt }
+$log = Get-Content shots\selftest.log -Encoding utf8
+"day: $(($log | Where-Object { $_ -match 'day load|day now|day hello|day track|hello |evening |notice yield|mood=(hello|proud|yawn|love)' } | Select-Object -Last 16) -join ' | ')" | Out-File -Append -Encoding utf8 shots\info.txt
+"alive3=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
+Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+Remove-Item Env:SAAR_DAY_TEST
+$script:shotH = 420
 # --- Часть 12: обновление в одно нажатие, целиком ---
 # Выпуск этой сборки уже лежит в Releases. Saar притворяется версией 0.0.0 (SAAR_UPDATE_TEST): находит выпуск,
 # скачивает установщик, сверяет размер и SHA-256, запускает установщик и выходит; установщик ставит Saar

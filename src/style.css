@@ -373,11 +373,21 @@ html.demo body { background: linear-gradient(160deg, #6d8fb3, #c9a5b8 60%, #e8c9
 .bug[data-mood="surprised"] { animation: bug-jump 0.5s steps(3, end) 3; }
 .bug[data-mood="sleepy"] { animation: bug-doze 3.2s steps(2, end) infinite; }
 .bug[data-mood="love"], .bug[data-mood="wink"] { animation: bug-jump 0.4s steps(3, end) 1; }
+/* Утро: машет лапкой — два кадра сменяют друг друга. Сделал дело — подпрыгивает дважды. Ночью — потягивается, зевая. */
+.bug .w2 { opacity: 0; }
+.bug[data-mood="hello"] { animation: bug-hop 0.56s steps(2, end) 3; }
+.bug[data-mood="hello"] .w1 { animation: bug-wave1 0.5s steps(1, end) infinite; }
+.bug[data-mood="hello"] .w2 { animation: bug-wave2 0.5s steps(1, end) infinite; }
+.bug[data-mood="proud"] { animation: bug-jump 0.45s steps(3, end) 2; }
+.bug[data-mood="yawn"] { transform-origin: 50% 100%; animation: bug-yawn 2.6s ease-in-out 1; }
+@keyframes bug-wave1 { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes bug-wave2 { 0% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes bug-yawn { 0%, 100% { scale: 1 1; } 45% { scale: 1.05 1.12; } }
 @keyframes bug-hop { 0% { translate: 0 0; } 50% { translate: 0 -2px; } 100% { translate: 0 0; } }
 @keyframes bug-jump { 0% { translate: 0 0; } 34% { translate: 0 -3px; } 100% { translate: 0 0; } }
 @keyframes bug-doze { 0% { translate: 0 0; } 50% { translate: 0 1px; } 100% { translate: 0 0; } }
 #buddy.lit { --bug-eye: var(--claude); }
-@media (prefers-reduced-motion: reduce) { .bug, .bug.blink .bc { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .bug, .bug.blink .bc, .bug .w1, .bug .w2 { animation: none; } }
 
 /* ---------- текст песни в карточке музыки ---------- */
 .lyr { margin: 16px 2px 4px; min-height: 86px; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
@@ -722,3 +732,49 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .qapps .cap.small { color: var(--text); gap: 8px; animation: surface 0.4s var(--spring) both; }
 .art.tipcolor { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
 .tipout { max-height: 168px; margin: 2px 0 12px; padding: 12px 16px; border-radius: 18px; background: var(--fill); font-size: 14px; line-height: 1.45; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+
+/* ---------- утро, вечер и «День в цифрах» ---------- */
+.dayrow .grow b { min-width: 0; font-weight: 600; }
+.tile.still { cursor: default; }
+.t-sub.two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.35; }
+.tiles:has(.t-sub.two) > .tile { justify-content: flex-start; }      /* у соседа две строки — верхи плиток на одной линии */
+.tile.still:hover { background: var(--fill); }
+.tile.still:active { scale: 1; }
+.tile.low .t-top { color: var(--alarm); }
+.tile.charge .t-top { color: var(--media); }
+.t-mid { font: 600 20px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.ell { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Утро: жучок машет, рядом приветствие и погода крупно */
+.hl-top { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.hl-top .title { font-size: 19px; }
+.hl-bug { width: 64px; height: 64px; border-radius: 18px; background: var(--fill); display: flex; align-items: center; justify-content: center; color: var(--claude); flex: none; }
+.hl-wx { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 8px; row-gap: 4px; padding: 8px 12px; border-radius: 18px; color: var(--system); transition: background 0.15s ease; flex: none; }
+.hl-wx:hover { background: var(--fill); }
+.hl-wx b { font: 300 38px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; color: var(--text); letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.hl-wx small { grid-column: 1 / -1; justify-self: end; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
+/* День: крупное число, неделя столбиками, плитки, программы полосками */
+.day-hero { display: flex; align-items: flex-end; gap: 18px; margin-bottom: 14px; }
+.day-cap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.day-cap svg { color: var(--system); }
+.day-big { margin: 8px 0 4px; font: 300 46px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -1.4px; font-variant-numeric: tabular-nums; }
+.dw { display: grid; grid-template-columns: repeat(7, 28px); gap: 8px; align-items: end; height: 104px; flex: none; }
+.day-hero + .tiles { margin-top: 0; }
+.row + .dw-wrap { margin-top: 16px; width: max-content; }
+.dw-wrap { flex: none; }
+.dw-key { margin-top: 7px; display: flex; align-items: center; justify-content: flex-end; gap: 5px; font-size: 11px; color: var(--muted); }
+.dw-key i { width: 8px; height: 8px; border-radius: 2px; background: var(--system); }
+.dw-key i.g { margin-left: 8px; background: var(--timer); }
+.dw-d { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; }
+.dw-bar { flex: 1; width: 100%; display: flex; align-items: flex-end; border-radius: 9px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.dw-bar > i { width: 100%; min-height: 3px; display: flex; align-items: flex-end; border-radius: 9px; background: color-mix(in srgb, var(--system) 45%, transparent); overflow: hidden; transition: height 0.6s var(--spring); }
+.dw-bar u { display: block; width: 100%; background: color-mix(in srgb, var(--timer) 80%, transparent); }
+.dw-d.now .dw-bar > i { background: var(--system); }
+.dw-d.now .dw-bar u { background: var(--timer); }
+.dw-d span { font-size: 11px; color: var(--muted); }
+.dw-d.now span { color: var(--text); font-weight: 600; }
+.day-apps .sect { margin-top: 14px; }
+.da { display: grid; grid-template-columns: 180px 1fr 96px; align-items: center; gap: 12px; min-height: 30px; font-size: 12.5px; }
+.da-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.da-bar { height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; }
+.da-bar i { display: block; height: 100%; border-radius: 3px; background: var(--system); }
+.da b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }

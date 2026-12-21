@@ -4,7 +4,7 @@
 use base64::Engine;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -63,6 +63,10 @@ struct Shared {
     clip_images: Mutex<Vec<(u64, saar_sys::Shot)>>,
     /// Идущая запись экрана.
     recorder: Mutex<Option<saar_sys::Recorder>>,
+    /// «День в цифрах»: дни и куда их сохранять (days.json в папке данных Saar), есть ли несохранённое.
+    days: Mutex<saar_sys::day::Days>,
+    days_path: Mutex<Option<std::path::PathBuf>>,
+    days_dirty: AtomicBool,
 }
 
 #[tauri::command]
@@ -87,6 +91,8 @@ fn boot() -> serde_json::Value {
         "demo": std::env::var("SAAR_DEMO").is_ok(),
         "selftest": std::env::var("SAAR_SELFTEST").is_ok(),
         "version": env!("CARGO_PKG_VERSION"),
+        // Проверка утра и вечера на GitHub: поздороваться сразу и показать итоги через полминуты.
+        "dayTest": std::env::var("SAAR_DAY_TEST").is_ok(),
     })
 }
 
@@ -725,12 +731,189 @@ fn rec_stop(app: AppHandle, state: State<Shared>) -> serde_json::Value {
     out
 }
 
-/// Выход из программы: идущую запись сначала сохранить, иначе файл останется битым.
+/// Выход из программы: идущую запись сначала сохранить, иначе файл останется битым; дни — тоже.
 fn finish_and_exit(app: &AppHandle) {
     if let Some(rec) = app.state::<Shared>().recorder.lock().unwrap().take() {
         let _ = rec.stop();
     }
+    days_save(app);
     app.exit(0);
+}
+
+/* ---------- день в цифрах ---------- */
+// Saar сам замечает, сколько он за компьютером, в играх и с музыкой (раз в 5 секунд, в poll_loop).
+// Хранится только на этом ПК: days.json в папке данных Saar, пять недель. Выключается на странице «Сегодня».
+
+/// Столько без мыши и клавиатуры — он отошёл: время за компьютером не идёт.
+const AWAY_AFTER: Duration = Duration::from_secs(3 * 60);
+/// Вернулся после такого перерыва (или ПК спал) — островок здоровается, если сегодня ещё не здоровался.
+const HELLO_AFTER: Duration = Duration::from_secs(45 * 60);
+/// Служебные окна Windows — не «программы» (мини-окна Saar с Claude считаются как «Saar»).
+const NOT_APPS: [&str; 8] = [
+    "lockapp.exe", "searchhost.exe", "searchapp.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe",
+    "textinputhost.exe", "applicationframehost.exe", "msedgewebview2.exe",
+];
+
+/// Дата сегодняшнего дня (день начинается в 5:00) и время «чч:мм».
+fn day_now() -> (String, String) {
+    let [y, m, d, h, mi] = saar_sys::local_time();
+    (saar_sys::day::day_of(y as i32, m, d, h), format!("{h:02}:{mi:02}"))
+}
+
+/// Память замеров между кругами опроса.
+#[derive(Default)]
+struct DayClock {
+    /// Когда был прошлый замер (по настенным часам): большой разрыв — ПК спал.
+    last: Option<SystemTime>,
+    /// Когда он в последний раз точно был за компьютером.
+    seen: Option<SystemTime>,
+    /// Названия программ по exe — чтобы не читать свойства файла каждые 5 секунд.
+    names: std::collections::HashMap<String, String>,
+    count: u32,
+}
+
+fn days_load(app: &AppHandle) {
+    let state = app.state::<Shared>();
+    let Ok(dir) = app.path().app_data_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("days.json");
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        *state.days.lock().unwrap() = saar_sys::day::Days::from_json(&text);
+    }
+    let days = state.days.lock().unwrap();
+    selftest(format!("day load days={} off={} path={}", days.days.len(), days.off, path.display()));
+    drop(days);
+    *state.days_path.lock().unwrap() = Some(path);
+}
+
+fn days_save(app: &AppHandle) {
+    let state = app.state::<Shared>();
+    if !state.days_dirty.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    let Some(path) = state.days_path.lock().unwrap().clone() else { return };
+    let text = state.days.lock().unwrap().to_json();
+    // Сначала во временный файл, потом подменить: выключение посреди записи не испортит сохранённое.
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+        state.days_dirty.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Один замер раз в 5 секунд: за компьютером ли он, что на переднем плане, идёт ли игра, играет ли музыка.
+fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: bool, fullscreen: bool) {
+    let now = SystemTime::now();
+    let gap = clock.last.and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
+    clock.last = Some(now);
+    let idle = Duration::from_millis(saar_sys::idle_ms() as u64);
+    // Игра или видео на весь экран — он здесь, даже если играет с геймпада и не трогает мышь.
+    let present = game || fullscreen;
+    let input_at = if present { now } else { now.checked_sub(idle).unwrap_or(now) };
+    if let Some(seen) = clock.seen {
+        // Вернулся после долгого перерыва (или ПК спал): интерфейс поздоровается, если сегодня ещё не здоровался.
+        if let Ok(away) = input_at.duration_since(seen) {
+            if away >= HELLO_AFTER && idle < Duration::from_secs(60) {
+                selftest(format!("day hello away_min={}", away.as_secs() / 60));
+                let _ = app.emit("hello", serde_json::json!({ "away_min": away.as_secs() / 60 }));
+            }
+        }
+    }
+    if clock.seen.map_or(true, |s| input_at > s) {
+        clock.seen = Some(input_at);
+    }
+
+    // После сна в счёт идёт только один обычный промежуток: время сна — не время за компьютером.
+    let secs = gap.min(Duration::from_secs(10)).as_secs() as u32;
+    let active = present || idle < AWAY_AFTER;
+    let mut name = None;
+    if active {
+        if let Some(path) = saar_sys::foreground_path() {
+            let exe = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+            // Впереди мини-окно Saar (Claude, сайт из дока) — считать по сервису, а не «Saar».
+            let mini = if exe == "saar.exe" { mini_current(app).map(|c| c.1).filter(|t| !t.is_empty()) } else { None };
+            if let Some(title) = mini {
+                name = Some(title);
+            } else if !exe.is_empty() && !NOT_APPS.contains(&exe.as_str()) {
+                name = Some(clock.names.entry(exe).or_insert_with(|| saar_sys::app_name(&path)).clone());
+            }
+        }
+    }
+    let sample = saar_sys::day::Sample {
+        active,
+        game: game.then(|| name.as_deref().unwrap_or("Игра")),
+        app: if game { None } else { name.as_deref() },
+        track,
+    };
+    let (date, hhmm) = day_now();
+    let state = app.state::<Shared>();
+    if state.days.lock().unwrap().add(&date, &hhmm, &sample, secs) {
+        state.days_dirty.store(true, Ordering::Relaxed);
+    }
+    clock.count += 1;
+    // Сводка сегодняшнего дня для «Главной» и вечерних итогов — раз в 30 секунд; на диск — раз в минуту.
+    if clock.count % 6 == 1 {
+        day_emit(app, idle, clock.count % 24 == 1);
+    }
+    if clock.count % 12 == 0 {
+        days_save(app);
+    }
+}
+
+fn day_emit(app: &AppHandle, idle: Duration, log: bool) {
+    let (date, _) = day_now();
+    let state = app.state::<Shared>();
+    let days = state.days.lock().unwrap();
+    let day = days.get(&date);
+    let payload = serde_json::json!({
+        "date": date,
+        "pc": day.map_or(0, |d| d.pc),
+        "game": day.map_or(0, |d| d.game),
+        "music": day.map_or(0, |d| d.music),
+        "first": day.map_or("", |d| d.first.as_str()),
+        "last": day.map_or("", |d| d.last.as_str()),
+        "idle": idle.as_secs(),
+        "off": days.off,
+    });
+    drop(days);
+    if log {
+        selftest(format!("day now {payload}"));
+    }
+    let _ = app.emit("day", payload);
+}
+
+/// Последние дни для страницы «Сегодня», утра и вечерних итогов.
+#[tauri::command]
+fn day_get(state: State<Shared>, n: usize) -> serde_json::Value {
+    let days = state.days.lock().unwrap();
+    serde_json::json!({ "today": day_now().0, "off": days.off, "days": days.recent(n.clamp(1, saar_sys::day::KEEP_DAYS)) })
+}
+
+/// Отметить сделанное за день: таймер, пункт списка, снимок, перевод, запись экрана.
+#[tauri::command]
+fn day_mark(state: State<Shared>, what: String) {
+    if state.days.lock().unwrap().mark(&day_now().0, &what) {
+        state.days_dirty.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Включить или выключить подсчёт (страница «Сегодня»).
+#[tauri::command]
+fn day_track(app: AppHandle, on: bool) {
+    let state = app.state::<Shared>();
+    state.days.lock().unwrap().off = !on;
+    state.days_dirty.store(true, Ordering::Relaxed);
+    days_save(&app);
+    selftest(format!("day track on={on}"));
+}
+
+/// Стереть всю историю дней.
+#[tauri::command]
+fn day_clear(app: AppHandle) {
+    let state = app.state::<Shared>();
+    state.days.lock().unwrap().days.clear();
+    state.days_dirty.store(true, Ordering::Relaxed);
+    days_save(&app);
+    selftest("day clear");
 }
 
 /* ---------- обновление в одно нажатие ---------- */
@@ -1607,6 +1790,9 @@ fn poll_loop(app: AppHandle) {
     selftest(format!("probe mic={:?} muted={:?} clip_seq={}", saar_sys::mic_in_use(), saar_sys::mic_muted(), last_clip));
     let mut was_fullscreen = false;
     let mut tick: u64 = 0;
+    // «День в цифрах»: что играет сейчас и память замеров.
+    let mut now_track: Option<String> = None;
+    let mut day_clock = DayClock::default();
     let mut monitor = saar_sys::Monitor::new();
     selftest(format!("probe apps={:?}", saar_sys::running_apps().iter().map(|a| (&a.name, saar_sys::app_icon(&a.path).map(|i| i.len()))).collect::<Vec<_>>()));
     selftest(format!("probe audio={:?}", saar_sys::audio()));
@@ -1722,6 +1908,9 @@ fn poll_loop(app: AppHandle) {
             match saar_sys::media() {
                 Some(media) => {
                     last_media_none = false;
+                    now_track = media.playing.then(|| {
+                        if media.artist.trim().is_empty() { media.title.clone() } else { format!("{} — {}", media.artist.trim(), media.title.trim()) }
+                    });
                     let track = (media.title.clone(), media.artist.clone());
                     let _ = app.emit("media", &media);
                     if media.playing != last_playing {
@@ -1740,6 +1929,7 @@ fn poll_loop(app: AppHandle) {
                     }
                 }
                 None => {
+                    now_track = None;
                     if !last_media_none {
                         last_media_none = true;
                         last_track = (String::new(), String::new());
@@ -1747,6 +1937,11 @@ fn poll_loop(app: AppHandle) {
                     }
                 }
             }
+        }
+
+        if tick % 10 == 5 {
+            let game = app.state::<Shared>().game.lock().unwrap().is_some();
+            day_sample(&app, &mut day_clock, now_track.as_deref(), game, fullscreen);
         }
     }
 }
@@ -1810,7 +2005,7 @@ pub fn run() {
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
-            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant
+            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -1885,6 +2080,7 @@ pub fn run() {
                 let _ = window.show();
             }
 
+            days_load(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || hit_loop(handle));
             let handle = app.handle().clone();

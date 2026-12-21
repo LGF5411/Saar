@@ -530,6 +530,9 @@ pub mod update;
 /// Счётчик кадров: разбор CSV Intel PresentMon (чистая логика, тесты и на Linux).
 pub mod fps;
 
+/// «День в цифрах»: время за ПК, в играх и с музыкой по дням (чистая логика, тесты и на Linux).
+pub mod day;
+
 #[cfg(windows)]
 mod rec;
 #[cfg(windows)]
@@ -635,6 +638,25 @@ mod stub {
     pub fn power_action(_action: &str) {}
     pub fn screen_grab() -> Option<Shot> { None }
     pub fn foreground_exe() -> Option<String> { None }
+    pub fn foreground_path() -> Option<String> { None }
+    pub fn app_name(path: &str) -> String { path.rsplit(['\\', '/']).next().unwrap_or(path).trim_end_matches(".exe").to_string() }
+    pub fn idle_ms() -> u32 { 0 }
+    pub fn local_time() -> [u32; 5] {
+        // Только для проверки на Linux: время по UTC.
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let (days, rest) = ((secs / 86400) as i64, secs % 86400);
+        // Дата из числа дней с 1970-01-01 (алгоритм Хиннанта).
+        let z = days + 719468;
+        let era = z.div_euclid(146097);
+        let doe = z - era * 146097;
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+        let y = (yoe + era * 400 + if m <= 2 { 1 } else { 0 }) as u32;
+        [y, m, d, (rest / 3600) as u32, (rest % 3600 / 60) as u32]
+    }
     pub fn power_plan(_high: bool) -> bool { false }
     pub fn pixel_at(_x: i32, _y: i32) -> Option<[u8; 3]> { None }
     pub fn set_clipboard_image(_shot: &Shot) -> bool { false }

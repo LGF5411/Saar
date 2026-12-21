@@ -32,6 +32,8 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
     PROCESS_QUERY_LIMITED_INFORMATION,
@@ -868,6 +870,46 @@ pub fn foreground_exe() -> Option<String> {
         let path = String::from_utf16_lossy(&buf[..len as usize]);
         Some(path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase())
     }
+}
+
+/// Полный путь программы на переднем плане: из него — название для «Дня в цифрах».
+pub fn foreground_path() -> Option<String> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 520];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(handle);
+        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
+/// Человеческое название программы по пути: из свойств файла, иначе — имя файла без «.exe».
+pub fn app_name(path: &str) -> String {
+    file_description(path).unwrap_or_else(|| pretty(path.rsplit(['\\', '/']).next().unwrap_or(path).trim_end_matches(".exe")))
+}
+
+/// Сколько миллисекунд не было ни мыши, ни клавиатуры (во всей системе).
+pub fn idle_ms() -> u32 {
+    unsafe {
+        let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        if !GetLastInputInfo(&mut info).as_bool() {
+            return 0;
+        }
+        GetTickCount().wrapping_sub(info.dwTime)
+    }
+}
+
+/// Местное время: год, месяц, день, час, минута.
+pub fn local_time() -> [u32; 5] {
+    let t = unsafe { GetLocalTime() };
+    [t.wYear as u32, t.wMonth as u32, t.wDay as u32, t.wHour as u32, t.wMinute as u32]
 }
 
 /// Схема питания Windows: «Высокая производительность» или «Сбалансированная».

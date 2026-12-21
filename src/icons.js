@@ -87,6 +87,7 @@ const P = {
   left: '<path d="M6.5 12h11M12 6.5V4"/>',
   minus: '<path d="M5.5 12h13"/>',
   calendar: '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  chart: '<path d="M4 20h16"/><rect x="5.5" y="11" width="3.4" height="6.5" rx="1"/><rect x="10.3" y="5.5" width="3.4" height="12" rx="1"/><rect x="15.1" y="8.5" width="3.4" height="9" rx="1"/>',
 };
 const SOLID = {
   play: '<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/>',

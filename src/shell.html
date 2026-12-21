@@ -28,7 +28,12 @@ svg { display: block; }
 @keyframes bug-shut { 0%, 94% { opacity: 0; } 95%, 99% { opacity: 1; } 100% { opacity: 0; } }
 .bug[data-mood="happy"] { animation: bug-hop 0.56s steps(2, end) infinite; }
 @keyframes bug-hop { 0% { translate: 0 0; } 50% { translate: 0 -2px; } 100% { translate: 0 0; } }
-@media (prefers-reduced-motion: reduce) { #frame, #bug.on, .bug, .bug.blink .bc { animation: none; } }
+.bug .w2 { opacity: 0; }
+.bug[data-mood="hello"] .w1 { animation: bug-wave1 0.5s steps(1, end) infinite; }
+.bug[data-mood="hello"] .w2 { animation: bug-wave2 0.5s steps(1, end) infinite; }
+@keyframes bug-wave1 { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes bug-wave2 { 0% { opacity: 0; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #frame, #bug.on, .bug, .bug.blink .bc, .bug .w1, .bug .w2 { animation: none; } }
 </style>
 </head>
 <body>
@@ -72,7 +77,7 @@ document.addEventListener('mousemove', (e) => {
   if (next[0] === look[0] && next[1] === look[1]) return;
   look = next; if (mood === 'curious') drawBug();
 });
-if (T) T.event.listen('mood', (e) => { const m = e.payload; mood = ['happy', 'surprised', 'love', 'wink', 'sleepy'].includes(m) ? m : 'curious'; drawBug(); });
+if (T) T.event.listen('mood', (e) => { const m = e.payload; mood = ['happy', 'surprised', 'love', 'wink', 'sleepy', 'hello', 'proud', 'yawn'].includes(m) ? m : 'curious'; drawBug(); });
 drawBug();
 invoke('mini_state');
 if (!T) show({ id: 'claude', title: 'Claude', full: false });
