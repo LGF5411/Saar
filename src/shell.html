@@ -96,9 +96,9 @@ document.addEventListener('mousemove', (e) => {
   look = next; if (mood === 'curious' || hintTimer) drawBug();
 });
 if (T) T.event.listen('mood', (e) => { const m = e.payload; mood = ['happy', 'surprised', 'love', 'wink', 'sleepy', 'hello', 'proud', 'yawn'].includes(m) ? m : 'curious'; drawBug(); });
-// Снимок для Claude лежит в буфере: жучок машет и подсказывает Ctrl+V. Вставляет и отправляет он сам — Saar в сайт ничего не вводит.
-function hint() {
-  hintEl.innerHTML = '<kbd>Ctrl+V</kbd>вставить снимок <span>· и спрашивай</span>';
+// Снимок (или длинный текст) для Claude лежит в буфере: жучок машет и подсказывает Ctrl+V. Вставляет и отправляет он сам — Saar в сайт ничего не вводит.
+function hint(kind) {
+  hintEl.innerHTML = `<kbd>Ctrl+V</kbd>${kind === 'paste-text' ? 'вставить текст' : 'вставить снимок'} <span>· и спрашивай</span>`;
   hintEl.classList.add('on');
   clearTimeout(hintTimer); hintTimer = setTimeout(hideHint, 14000);
   drawBug();
@@ -108,10 +108,10 @@ function hideHint() {
   hintEl.classList.remove('on'); clearTimeout(hintTimer); hintTimer = 0; drawBug();
 }
 hintEl.addEventListener('click', hideHint);
-if (T) T.event.listen('shell-hint', () => hint());
+if (T) T.event.listen('shell-hint', (e) => hint(e.payload));
 drawBug();
 invoke('mini_state');
-invoke('shell_hint').then((on) => { if (on) hint(); });
+invoke('shell_hint').then((kind) => { if (kind) hint(kind); });
 if (!T) show({ id: 'claude', title: 'Claude', full: false });
 </script>
 </body>

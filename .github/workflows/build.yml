@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths-ignore: ["**.md"]
   workflow_dispatch:
+    inputs:
+      smoke:
+        description: "Проверка: full — полная, release — только установка и обновление (как при выпуске)"
+        default: full
 permissions:
   contents: write
 jobs:
@@ -74,6 +78,9 @@ jobs:
       - name: Проверочный запуск
         if: always()
         shell: pwsh
+        env:
+          # Выпуск: тот же код уже прошёл полную проверку на dev — при выпуске только установка и обновление (~3 мин вместо ~18).
+          SAAR_SMOKE: ${{ github.ref == 'refs/heads/main' && 'release' || inputs.smoke || 'full' }}
         run: ./.github/smoke.ps1
       - uses: actions/upload-artifact@v4
         if: always()

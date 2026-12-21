@@ -60,6 +60,8 @@ function WaitLog($pattern, $secs) {
 
 Start-Process notepad -WindowStyle Maximized
 Start-Sleep 4
+# Выпуск (main): этот же код уже прошёл полную проверку на dev — при выпуске только сборка, установка и обновление (часть 12).
+if ($env:SAAR_SMOKE -eq 'release') { . "$PSScriptRoot\smoke-update.ps1"; return }
 [M]::SetCursorPos(200, 500) | Out-Null
 $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 Start-Sleep 12
@@ -177,6 +179,8 @@ Tap "open" 3
 Tap "page:home" 2
 Tap "page:settings" 3; Shot "30-settings"
 # 0.27.1: движение — как в Windows или своё («Движение» в «Настройках»); туда и обратно, в журнале motion on=…
+# Строка внизу длинной страницы: сначала прокрутить (карта кнопок перепишется после прокрутки).
+[M]::SetCursorPos([int]($b.Width / 2), 420) | Out-Null; Start-Sleep 1; Wheel -600; Start-Sleep 2
 LogMark; Tap "motion" 2; WaitLog 'motion on=' 6 | Out-Null; Shot "30b-motion"
 Tap "motion" 2
 Tap "page:home" 2
@@ -314,12 +318,16 @@ function DragPath($pts, $hold = 400) {
   [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 function Pos($key) {
-  $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
-  if (-not $line) { return $null }
-  $pt = ($line.Substring(8) | ConvertFrom-Json).$key
-  if (-not $pt) { return $null }
-  return @(([int](($b.Width - 760) / 2) + $pt[0]), $pt[1])
+  for ($i = 0; $i -lt 10; $i++) {      # кнопка могла только что появиться: карта пишется через 0,7 с после показа
+    $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
+    $pt = if ($line) { ($line.Substring(8) | ConvertFrom-Json).$key } else { $null }
+    if ($pt) { return @(([int](($b.Width - 760) / 2) + $pt[0]), $pt[1]) }
+    Start-Sleep -Milliseconds 300
+  }
+  return $null
 }
+# Навести курсор на кнопку: капля под курсором не уходит — так нажатие не опаздывает к её 5 с (машина проверки медленная).
+function Hover($key) { $t = Pos $key; if ($t) { [M]::SetCursorPos($t[0], $t[1]) | Out-Null; Start-Sleep -Milliseconds 900 } else { "hover $key : not found" | Out-File -Append shots\info.txt } }
 Tap "page:shelf" 3
 $t = Pos "shelf-item:0"
 if ($t) { "probe tile: $([W]::Chain($t[0], $t[1]))" | Out-File -Append shots\info.txt; DragPath @(@($t[0], $t[1]), @(60, 520, 700, "out-target")); Start-Sleep 3; Shot "44-shelf-drag-out" }
@@ -399,14 +407,19 @@ $before = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
 Keys "{ENTER}" 5
 "quick app: notepad processes before=$before after=$(@(Get-Process notepad -ErrorAction SilentlyContinue).Count)" | Out-File -Append shots\info.txt
 Shot "65-quick-app-launched"
-# Подсказки: сумма (курсы могут прийти не сразу — тогда подсказка появится после них), цвет, текст на английском.
+# Капля с действиями (0.29): сумма (курсы могут прийти не сразу — тогда капля появится после них), цвет, текст на английском.
 Tap "collapse" 2
-Set-Clipboard '$49.99'; Start-Sleep 6; Shot "66-tip-money"
-Tap "open" 3; Shot "67-tip-money-card"
-Tap "collapse" 2
-Set-Clipboard '#ff8800'; Start-Sleep 3; Shot "68-tip-color"
-Set-Clipboard 'The quick brown fox jumps over the lazy dog'; Start-Sleep 3; Shot "69-tip-translate"
-Tap "open" 3; Tap "tip-tr" 8; Shot "70-tip-translated"
+LogMark
+Set-Clipboard '$49.99'; WaitLog 'drop clip acts=copy' 10 | Out-Null; Start-Sleep 1; Hover "drop:copy"; Shot "66-drop-money"
+Tap "drop:copy" 2
+"clipboard after drop money: $(Get-Clipboard)" | Out-File -Append shots\info.txt
+LogMark
+Set-Clipboard '#ff8800'; WaitLog 'drop clip acts=hex' 6 | Out-Null; Start-Sleep 1; Hover "drop:hsl"; Shot "68-drop-color"
+Tap "drop:hsl" 2
+"clipboard after drop color: $(Get-Clipboard)" | Out-File -Append shots\info.txt
+LogMark
+Set-Clipboard 'The quick brown fox jumps over the lazy dog'; WaitLog 'drop clip acts=tr' 6 | Out-Null; Start-Sleep 1; Hover "drop:tr"; Shot "69-drop-translate"
+Tap "drop:tr" 8; Shot "70-tip-translated"
 Tap "tip-copy:out" 2
 "clipboard after tip copy: $(Get-Clipboard)" | Out-File -Append shots\info.txt
 Tap "page:settings" 3; Shot "71-settings"
@@ -442,16 +455,17 @@ Keys "translate" 2; Shot "75-quick-translate"
 Keys "{ENTER}" 4; Shot "76-tr-from-quick"
 Keys "{ESC}" 2
 Stop-Process -Id $tp.Id -Force -ErrorAction SilentlyContinue
-# Скриншот с английским текстом в буфере → подсказка «Перевести скриншот?» → перевод.
+# Скриншот с английским текстом в буфере → капля «Снимок в буфере», нашёлся текст — первой встаёт «Перевести» → перевод.
 Tap "collapse" 2
+LogMark
 & $ps5 -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 900, 160; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::White); `$g.DrawString('Your order has shipped. It will arrive on Tuesday between nine and noon.', (New-Object System.Drawing.Font('Segoe UI', 20)), [System.Drawing.Brushes]::Black, 16, 50); [System.Windows.Forms.Clipboard]::SetImage(`$b)"
-Start-Sleep 9; Shot "77-tip-shot"
-Tap "open" 3; Tap "tip-tr" 9; Shot "78-tip-shot-translated"
+WaitLog 'drop img\S+ more=tr' 12 | Out-Null; Start-Sleep 1; Hover "drop:tr"; Shot "77-drop-shot"
+Tap "drop:tr" 9; Shot "78-tip-shot-translated"
 Tap "collapse" 2
 $script:shotH = 420
 $log = Get-Content shots\selftest.log -Encoding utf8
-"quick and tips: $(($log | Where-Object { $_ -match 'hotkey quick|quick open|quick |tip |start apps|rates ' }) -join ' | ')" | Out-File -Append shots\info.txt
-"translate: $(($log | Where-Object { $_ -match 'hotkey tr|snip start mode=tr|snip done mode=tr|snip tr|snip copy|snip cancel|clip image text|tip tr-shot|tip translated|translate probe|own=true' }) -join ' | ')" | Out-File -Append shots\info.txt
+"quick and tips: $(($log | Where-Object { $_ -match 'hotkey quick|quick open|quick |tip |drop |start apps|rates ' }) -join ' | ')" | Out-File -Append shots\info.txt
+"translate: $(($log | Where-Object { $_ -match 'hotkey tr|snip start mode=tr|snip done mode=tr|snip tr|snip copy|snip cancel|clip image text|tip tr-shot|drop img|tip translated|translate probe|own=true' }) -join ' | ')" | Out-File -Append shots\info.txt
 # --- Часть 15: игровая строка — «игра» на весь экран, строка справа сверху, Ctrl+Shift+стрелки, FPS, пинг ---
 "--- game bar ---" | Out-File -Append -Encoding utf8 shots\selftest.log
 function ShotTop($name, $h = 110) {   # верх экрана во всю ширину: строка стоит в углу
@@ -736,35 +750,75 @@ $log = Get-Content shots\selftest.log -Encoding utf8
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Remove-Item Env:SAAR_BREAK_TEST
 $script:shotH = 420
-# --- Часть 12: обновление в одно нажатие, целиком ---
-# Выпуск этой сборки уже лежит в Releases. Saar притворяется версией 0.0.0 (SAAR_UPDATE_TEST): находит выпуск,
-# скачивает установщик, сверяет размер и SHA-256, запускает установщик и выходит; установщик ставит Saar
-# в AppData и запускает его снова — уже без проверочного режима, поэтому его ищем среди процессов.
-"--- update ---" | Out-File -Append -Encoding utf8 shots\selftest.log
-$script:shotH = 420
-$env:SAAR_UPDATE_TEST = "1"
-$installed = "$env:LOCALAPPDATA\Saar\saar.exe"
-"update: installed before = $(Test-Path $installed)" | Out-File -Append shots\info.txt
+# --- Часть 19: капля с действиями (0.29) — текст и «В заметку», наведение, ссылка → QR-код и мини-окно, снимок → Claude, текст со снимка, загрузка → полка ---
+"--- drop ---" | Out-File -Append -Encoding utf8 shots\selftest.log
+$script:shotH = 140
 [M]::SetCursorPos(200, 600) | Out-Null
 $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
-Start-Sleep 18
-Shot "55-update-capsule"
-Tap "open" 3; Shot "56-update-card"
-Tap "page:settings" 3; Shot "57-update-settings"
-Tap "update-install" 1
-Start-Sleep 1; Shot "58-update-downloading"
-$gone = $p.WaitForExit(60000)
-"update: old process exited = $gone" | Out-File -Append shots\info.txt
-$new = $null
-for ($i = 0; $i -lt 90 -and -not $new; $i++) {
-  Start-Sleep 1
-  $new = Get-Process saar -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $p.Id -and $_.Path -like "$env:LOCALAPPDATA\Saar\*" } | Select-Object -First 1
-}
-"update: installed after = $(Test-Path $installed); relaunched = $([bool]$new) $($new.Path)" | Out-File -Append shots\info.txt
-if (Test-Path $installed) { "update: installed version = $((Get-Item $installed).VersionInfo.ProductVersion)" | Out-File -Append shots\info.txt }
-Get-ChildItem "$env:TEMP\Saar-update" -ErrorAction SilentlyContinue | ForEach-Object { "update: temp file $($_.Name) $($_.Length) bytes" | Out-File -Append shots\info.txt }
-Start-Sleep 10; Shot "59-update-relaunched"
-if ($new) { Stop-Process -Id $new.Id -Force -ErrorAction SilentlyContinue }
-Remove-Item Env:SAAR_UPDATE_TEST
-Get-Content shots\info.txt -ErrorAction SilentlyContinue
-Get-Content shots\selftest.log -ErrorAction SilentlyContinue
+Start-Sleep 12
+# Сработавшие таймеры из прошлых частей занимают капсулу — убрать.
+Tap "open" 3; TapFirst "remove:" 2; TapFirst "remove:" 2; Tap "collapse" 2
+Shot "120d-drop-start"
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
+LogMark
+Set-Clipboard 'Встреча перенесена на четверг, 15:30'
+WaitLog 'drop clip acts=claude,google,note' 6 | Out-Null; Start-Sleep 1; Shot "121-drop-text"
+Hover "drop:google"; Shot "121b-drop-hover"
+LogMark
+Tap "drop:note" 2; WaitLog 'drop note' 4 | Out-Null; Shot "122-drop-note"
+# Ссылка: QR-код на карточке (снимок потом читается rqrr), «Скопировать ссылку»; другая ссылка — в мини-окне.
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
+LogMark
+Set-Clipboard 'https://github.com/LGF5411/Saar'
+WaitLog 'drop clip acts=open,qr,mini' 6 | Out-Null; Start-Sleep 1; Hover "drop:qr"; Shot "123-drop-link"
+Tap "drop:qr" 3; WaitLog 'drop qr len=\d+ ver=[1-9]' 4 | Out-Null
+$script:shotH = 740; Shot "123q-drop-qr"; $script:shotH = 140
+Set-Clipboard 'x'; Tap "qr-copy" 2
+"clipboard after qr-copy: $(Get-Clipboard)" | Out-File -Append shots\info.txt
+Tap "collapse" 2
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
+LogMark
+Set-Clipboard 'https://github.com/LGF5411/Saar/releases'
+WaitLog 'drop clip acts=open,qr,mini' 6 | Out-Null; Start-Sleep 1; Hover "drop:mini"
+Tap "drop:mini" 8; WaitLog 'mini_open link' 4 | Out-Null
+$script:shotH = 740; Shot "123b-drop-link-mini"; $script:shotH = 140
+ShellBtn 0 3
+# Снимок без текста: «Спросить Claude» — окно Claude и подсказка Ctrl+V (снимок уже в буфере).
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
+LogMark
+# (photo.png не годится: на нём снимок Блокнота с текстом — рисуем картинку без букв.)
+& $ps5 -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 640, 360; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(40, 60, 90)); `$g.FillEllipse([System.Drawing.Brushes]::Orange, 220, 70, 200, 200); `$g.FillRectangle([System.Drawing.Brushes]::SeaGreen, 0, 290, 640, 70); [System.Windows.Forms.Clipboard]::SetImage(`$b)"
+WaitLog 'drop img\S+ acts=claude,shelf,save' 8 | Out-Null; Start-Sleep 1; Hover "drop:claude"     # курсор на капле — она ждёт распознавания
+WaitLog 'drop img\S+ text letters' 10 | Out-Null; Shot "124-drop-image"
+Tap "drop:claude" 3; WaitLog 'ask claude ok=true .*text=false' 10 | Out-Null
+Start-Sleep 6; $script:shotH = 740; Shot "124b-drop-claude"; $script:shotH = 140
+"drop: clipboard has image = $(& $ps5 -NoProfile -STA -Command 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::ContainsImage()')" | Out-File -Append shots\info.txt
+ShellBtn 0 3
+# Снимок с коротким текстом не на чужом языке: первой встаёт «Скопировать текст со снимка».
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
+LogMark
+& $ps5 -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 700, 140; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::White); `$g.DrawString('Downloads Settings 2026', (New-Object System.Drawing.Font('Segoe UI', 28)), [System.Drawing.Brushes]::Black, 20, 40); [System.Windows.Forms.Clipboard]::SetImage(`$b)"
+WaitLog 'drop img\S+ more=text' 12 | Out-Null; Start-Sleep 1; Hover "drop:text"; Shot "125-drop-image-text"
+Tap "drop:text" 2
+"clipboard after drop text from image: $(Get-Clipboard)" | Out-File -Append shots\info.txt
+# Загрузка: «Загружено» и капля — открыть, папка, на полку.
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
+LogMark
+$tmp = Join-Path $dl "saar-drop-test.zip.crdownload"
+[System.IO.File]::WriteAllBytes($tmp, (New-Object byte[] (3MB)))
+Start-Sleep 4
+Rename-Item $tmp "saar-drop-test.zip"
+WaitLog 'drop dl\d+ acts=open,folder,shelf' 10 | Out-Null; Start-Sleep 1; Hover "drop:shelf"; Shot "126-drop-download"
+Tap "drop:shelf" 3; WaitLog 'shelf add 1/1 from=download' 4 | Out-Null; Shot "126b-drop-download-shelf"
+# Не трогал — капля сама втягивается обратно.
+[M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
+LogMark
+Set-Clipboard 'Купить молоко'
+WaitLog 'drop clip' 6 | Out-Null
+WaitLog 'drop gone clip' 14 | Out-Null; Start-Sleep 1; Shot "127-drop-gone"
+$log = Get-Content shots\selftest.log -Encoding utf8
+"drop: $(($log | Where-Object { $_ -match 'ui: drop |claude clip|ask claude|mini_open link|shelf add' } | Select-Object -Last 40) -join ' | ')" | Out-File -Append -Encoding utf8 shots\info.txt
+"alive19=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
+Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+$script:shotH = 420
+. "$PSScriptRoot\smoke-update.ps1"

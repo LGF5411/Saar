@@ -10,8 +10,8 @@ const listen = T ? T.event.listen : async (name, fn) => { (demoHandlers[name] = 
 const emitDemo = (name, payload) => (demoHandlers[name] || []).forEach((fn) => fn({ payload }));
 const $ = (s, r = document) => r.querySelector(s);
 const island = $('#island'), compact = $('#compact'), card = $('#card');
-const ring = $('#ring rect'), bubble = $('#bubble'), buddy = $('#buddy');
-const goo = $('#goo'), twins = [[island, $('#g-island')], [bubble, $('#g-bubble')], [buddy, $('#g-buddy')]];
+const ring = $('#ring rect'), bubble = $('#bubble'), buddy = $('#buddy'), droplet = $('#drop');
+const goo = $('#goo'), twins = [[island, $('#g-island')], [bubble, $('#g-bubble')], [buddy, $('#g-buddy')], [droplet, $('#g-drop')]];
 
 const WIN_W = 760;      // ширина окна из tauri.conf.json — менять вместе
 const WIN_H = 740;      // высота окна оттуда же
@@ -58,6 +58,8 @@ const S = {
   current: null,     // id задачи сверху стопки
   newMin: 15,
   toast: null,       // короткое системное событие в свёрнутом виде
+  drop: null, dropHover: null,   // капля с действиями рядом с капсулой: скопировал, снял экран, скачал
+  qr: null, qrCopied: false,     // QR-код ссылки из капли (страница «qr»)
   audio: null, power: null,
   mini: { id: null, title: null, full: false },   // открытое мини-окно (Claude или сервис из дока)
   dock: store.get('dock', []),                    // закреплённые: {type:'app',path,name,icon} | {type:'web',id,url,name}
@@ -348,7 +350,8 @@ listen('clip-image', (e) => {
   S.clipLast = 'image';
   invoke('note', { text: `ui clip-image ${img.w}x${img.h}${img.own ? ' own' : ''}` });
   render();
-  if (!img.own) shotTip(img);      // снимок экрана сделал сам Saar — подсказка «перевести?» перебила бы его результат
+  // Снимок экрана сделал сам Saar — подсказка перебила бы его результат. Свёрнутый островок — капля, раскрытая карточка — тихая подсказка.
+  if (!img.own && !(S.mode === 'compact' && imageOffer(img))) shotTip(img);
 });
 
 /* ---------- полка файлов ---------- */
@@ -774,26 +777,35 @@ function foreignText(t) {
   return t.length >= 12 && letters >= 8 && latin / letters > 0.85 && (t.match(/\s+/g) || []).length >= 2
     && !/(https?:\/\/|www\.|@\w+\.\w|[{}<>=;$`|\\_]|--|\s-\w\b|^[a-z]:|^\/|\.(exe|dll|js|py|json|txt|png|jpg)\b)/i.test(t);
 }
+// Что подсказать по скопированному тексту: сумма в своей валюте, цвет, ответ примера, перевод.
+// 'wait' — сумма есть, а курсов ещё нет: они придут, и подсказка появится сама (S.tipWait).
+function tipOf(t, text) {
+  let m, c;
+  if (t.length <= 40 && (m = moneyOf(t))) {
+    const home = homeCur(), to = m.cur === home ? (home === 'USD' ? 'EUR' : 'USD') : home;
+    if (!S.rates) { S.tipWait = text; loadRates(); return 'wait'; }
+    if (!S.rates[m.cur] || !S.rates[to]) return null;
+    const raw = (m.n / S.rates[m.cur]) * S.rates[to], v = raw >= 100 ? Math.round(raw) : Math.round(raw * 100) / 100;
+    return { kind: 'money', ic: 'gauge', title: `≈ ${nice(v)} ${CUR_SIGN[to] || to} · ${nice(m.n)} ${m.cur}`, sub: `по курсу на сегодня, ${m.cur} → ${to}`, value: String(v), valueText: `${nice(v)} ${CUR_SIGN[to] || to}` };
+  }
+  if (t.length <= 40 && (m = hexColor(t))) return { kind: 'color', ic: 'pipette', title: `${m.hex} · ${m.rgb}`, sub: m.hsl, ...m };
+  if (t.length <= 60 && /[+*/×÷^%]|\s-\s|\s(?:в|to|in)\s/i.test(t) && !/^\+?\d[\d\s()-]{6,}$/.test(t) && !/^\d{4}-\d{2}-\d{2}/.test(t) && (c = calcTry(t)) && c.value) {
+    return { kind: 'math', ic: 'gauge', title: c.text, sub: t, value: c.value, valueText: c.value };
+  }
+  if (foreignText(t)) {
+    const one = t.replace(/\s+/g, ' ');
+    return { kind: 'tr', ic: 'translate', title: 'Перевести? ' + (one.length > 34 ? one.slice(0, 34) + '…' : one), sub: 'на русский · текст уйдёт в сервис перевода, только если нажмёшь', src: t };
+  }
+  return null;
+}
 function clipTip(text) {
   if (!S.tips || S.game || S.mode === 'hidden') return;
   const t = text.trim();
-  if (!t || t.length > 2000) return;
-  let tip = null, m, c;
-  if (t.length <= 40 && (m = moneyOf(t))) {
-    const home = homeCur(), to = m.cur === home ? (home === 'USD' ? 'EUR' : 'USD') : home;
-    if (!S.rates) { S.tipWait = text; loadRates(); return; }      // курсы придут — подсказка появится
-    if (!S.rates[m.cur] || !S.rates[to]) return;
-    const raw = (m.n / S.rates[m.cur]) * S.rates[to], v = raw >= 100 ? Math.round(raw) : Math.round(raw * 100) / 100;
-    tip = { kind: 'money', ic: 'gauge', title: `≈ ${nice(v)} ${CUR_SIGN[to] || to} · ${nice(m.n)} ${m.cur}`, sub: `по курсу на сегодня, ${m.cur} → ${to}`, value: String(v), valueText: `${nice(v)} ${CUR_SIGN[to] || to}` };
-  } else if (t.length <= 40 && (m = hexColor(t))) {
-    tip = { kind: 'color', ic: 'pipette', title: `${m.hex} · ${m.rgb}`, sub: m.hsl, ...m };
-  } else if (t.length <= 60 && /[+*/×÷^%]|\s-\s|\s(?:в|to|in)\s/i.test(t) && !/^\+?\d[\d\s()-]{6,}$/.test(t) && !/^\d{4}-\d{2}-\d{2}/.test(t) && (c = calcTry(t)) && c.value) {
-    tip = { kind: 'math', ic: 'gauge', title: c.text, sub: t, value: c.value, valueText: c.value };
-  } else if (foreignText(t)) {
-    const one = t.replace(/\s+/g, ' ');
-    tip = { kind: 'tr', ic: 'translate', title: 'Перевести? ' + (one.length > 34 ? one.slice(0, 34) + '…' : one), sub: 'на русский · текст уйдёт в сервис перевода, только если нажмёшь', src: t };
-  }
-  if (!tip) return;
+  if (!t) return;
+  const tip = t.length <= 2000 ? tipOf(t, text) : null;
+  if (tip === 'wait') return;
+  if (S.mode === 'compact' && clipDrop(t, tip)) return;      // свёрнутый островок: «Скопировано» и капля с действиями
+  if (!tip) return;                                          // раскрытая карточка: тихая подсказка, как раньше
   S.tip = tip; S.tipCopied = null;
   notify('clip-tip', tip.ic, tip.title, tip.sub, 7000, true);
   invoke('note', { text: 'tip ' + tip.kind });
@@ -806,15 +818,22 @@ function shotTip(img) {
   shotSeen.add(img.id);
   invoke('clip_image_text', { id: img.id }).then((text) => shotTipFrom(img, text)).catch(() => {});
 }
-function shotTipFrom(img, text) {
+// Распознанный текст снимка: сколько в нём букв и не на чужом ли он языке (тогда tr — готовая подсказка перевода).
+function shotText(text) {
   const t = String(text || '').replace(/[ \t]+/g, ' ').trim();
   const letters = (t.match(/\p{L}/gu) || []).length, latin = (t.match(/[a-z]/gi) || []).length, words = (t.match(/[a-z]{2,}/gi) || []).length;
-  const fresh = S.clipLast === 'image' && S.clipImgs[0] && S.clipImgs[0].id === img.id;      // пока распознавали, не скопировали ли другое
-  if (!fresh || letters < 16 || words < 4 || latin / letters < 0.7 || !S.tips || S.game) return;
   const one = t.replace(/\s+/g, ' ');
-  const tip = { kind: 'tr', ic: 'translate', shot: true, title: 'Перевести скриншот? ' + (one.length > 30 ? one.slice(0, 30) + '…' : one), sub: 'текст распознан на этом ПК · в сервис перевода уйдёт, только если нажмёшь', src: t.slice(0, 1500), cut: t.length > 1500 };
-  S.tip = tip; S.tipCopied = null;
-  notify('clip-tip', tip.ic, tip.title, tip.sub, 9000, true);
+  const tr = letters >= 16 && words >= 4 && latin / letters >= 0.7
+    ? { kind: 'tr', ic: 'translate', shot: true, title: 'Перевести скриншот? ' + (one.length > 30 ? one.slice(0, 30) + '…' : one), sub: 'текст распознан на этом ПК · в сервис перевода уйдёт, только если нажмёшь', src: t.slice(0, 1500), cut: t.length > 1500 }
+    : null;
+  return { t, letters, tr };
+}
+const shotFresh = (img) => S.clipLast === 'image' && S.clipImgs[0] && S.clipImgs[0].id === img.id;      // пока распознавали, не скопировали ли другое
+function shotTipFrom(img, text) {
+  const { t, tr } = shotText(text);
+  if (!shotFresh(img) || !tr || !S.tips || S.game) return;
+  S.tip = tr; S.tipCopied = null;
+  notify('clip-tip', tr.ic, tr.title, tr.sub, 9000, true);
   invoke('note', { text: `tip tr-shot chars=${t.length}` });
 }
 function pageTip(cur) {
@@ -1678,6 +1697,15 @@ listen('download-done', (e) => {
   notify('dl' + f.id, 'download', 'Загружено', f.name, 15 * 60e3, true, { file: f });
   shelfThumb(f.path);
   invoke('note', { text: `dl done ui name=${f.name}` });
+  // Рядом с «Загружено» — капля: открыть, показать в папке, на полку (те же кнопки есть и в карточке).
+  const n = S.notices.find((x) => x.key === 'dl' + f.id);
+  if (n && S.current === n.id) {
+    offer('dl' + f.id, [
+      { id: 'open', ic: 'open', label: 'Открыть', run: () => actions['dl-open'](n.id) },
+      { id: 'folder', ic: 'folder', label: 'Показать в папке', run: () => actions['dl-folder'](f.path) },
+      { id: 'shelf', ic: 'tray', label: 'На полку', run: () => actions['dl-shelf'](n.id) },
+    ]);
+  }
   render();
 });
 listen('download-gone', (e) => { S.dls = S.dls.filter((d) => d.id !== e.payload); if (S.current === 'dl' + e.payload) S.current = null; render(); });
@@ -1927,6 +1955,206 @@ function toast(icon, label, value, level, badge) {
   render();
 }
 
+/* ---------- капля с действиями ---------- */
+// Скопировал текст, снял экран, скачал файл — капсула коротко говорит, что сохранилось, а справа от неё
+// отделяется капля с 2–3 кнопками под это действие (его идея 21.12: «не навязчивое, но удобное уведомление»).
+// Фокус не забирает; не трогал 5 с — капля втягивается обратно. Спрятанный островок, игра, запись экрана и раскрытая карточка — без капли.
+const DROP_MS = 5000;
+let dropMove = 0, dropShown = '';
+// acts: [{ id, ic, label, text?, run }]; say — что сказать в капсуле на это время: { ic | art, html }.
+function offer(key, acts, say) {
+  if (!S.tips || S.game || S.rec || S.mode !== 'compact' || !acts.length) return false;
+  const until = Date.now() + DROP_MS;
+  S.drop = { key, acts: acts.slice(0, 3), until };
+  S.dropHover = null;
+  if (say) S.toast = { icon: say.ic || 'check', art: say.art || '', html: say.html, label: say.html, value: '', level: null, until, drop: key };
+  invoke('note', { text: `drop ${key} acts=${S.drop.acts.map((a) => a.id).join(',')}` });
+  render();
+  return true;
+}
+// Капля уже показана, а выяснилось больше (на снимке нашёлся текст) — кнопки меняются на месте.
+function dropUpdate(key, acts) {
+  if (!S.drop || S.drop.key !== key) return;
+  S.drop.acts = acts.slice(0, 3);
+  S.drop.until = Math.max(S.drop.until, Date.now() + 4000);
+  if (S.toast && S.toast.drop === key) S.toast.until = S.drop.until;
+  invoke('note', { text: `drop ${key} more=${S.drop.acts.map((a) => a.id).join(',')}` });
+  render();
+}
+function dropOff() {
+  if (!S.drop) return;
+  if (S.toast && S.toast.drop === S.drop.key) S.toast = null;
+  S.drop = null; S.dropHover = null;
+}
+const dropHTML = () => S.drop.acts.map((a) => `<button class="${a.text ? 't' : ''}" data-a="drop" data-v="${a.id}" aria-label="${esc(a.label)}">${a.text ? `${a.art || ''}${esc(a.text)}` : icon(a.ic, 17)}</button>`).join('');
+// Навёл на кнопку — капсула называет её действие; пока курсор на капле или капсуле, капля не уходит.
+droplet.addEventListener('pointerover', (e) => {
+  const b = e.target.closest && e.target.closest('button');
+  dropMove = Date.now();
+  if (!S.drop) return;
+  const i = b ? S.drop.acts.findIndex((a) => a.id === b.dataset.v) : -1, h = i >= 0 ? i : null;
+  if (h !== S.dropHover) { S.dropHover = h; render(); }
+});
+droplet.addEventListener('pointermove', () => { dropMove = Date.now(); });
+droplet.addEventListener('pointerleave', () => {
+  if (S.drop) S.drop.until = Math.max(S.drop.until, Date.now() + 1500);
+  if (S.dropHover != null) { S.dropHover = null; render(); }
+});
+island.addEventListener('pointermove', () => { if (S.drop) dropMove = Date.now(); });
+// Курсор над островком — по словам самой программы: вне островка окно пропускает мышь насквозь
+// и не узнаёт, что она ушла (:hover залипает). В браузере (просмотр) верим :hover.
+let cursorIn = !T;
+listen('hit', (e) => {
+  cursorIn = !!e.payload;
+  if (!cursorIn && S.dropHover != null) { S.dropHover = null; render(); }
+});
+function dropTick() {
+  if (!S.drop || Date.now() < S.drop.until) return;
+  // Курсор на капле или капсуле (и двигался в последние 20 с): подождать.
+  if (cursorIn && (droplet.matches(':hover') || island.matches(':hover')) && Date.now() - dropMove < 20e3) {
+    S.drop.until = Date.now() + 1000;
+    if (S.toast && S.toast.drop === S.drop.key) S.toast.until = S.drop.until;
+    return;
+  }
+  invoke('note', { text: 'drop gone ' + S.drop.key });
+  dropOff();
+}
+
+const cut = (s, n) => (s.length > n ? s.slice(0, n).trimEnd() + '…' : s);
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+function copyOwn(text, shown) {
+  ownCopy = text; invoke('copy_text', { text });
+  toast('check', 'Скопировано', shown || cut(text, 28));
+}
+function googleFind(q) {
+  if (!T) S.mini = { id: 'google', title: 'Google', full: false };
+  invoke('mini_open', { id: 'google', url: `https://www.google.com/search?q=${encodeURIComponent(q)}`, title: 'Google' });
+}
+// В заметку: в список дел — пунктом (короткая строка), иначе — новой строкой в текстовую заметку.
+function noteAdd(text) {
+  const t = text.trim(), line = !/\n/.test(t) && t.length <= 200;
+  let n = curNote();
+  if (n && n.kind === 'list' && line) {
+    n.items.push({ id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), text: t, done: false });
+  } else {
+    if (!n || n.kind === 'list') n = S.notes.find((x) => x.kind === 'text');
+    if (!n) { n = { id: 'n' + Date.now().toString(36), kind: 'text', title: '', text: '', items: [] }; S.notes.push(n); }
+    n.text = n.text && n.text.trim() ? n.text.replace(/\s*$/, '') + '\n' + t : t;
+  }
+  saveNotes();
+  invoke('note', { text: `drop note kind=${n.kind} len=${t.length}` });
+  toast('edit', 'В заметке', n.title ? cut(n.title, 18) : n.kind === 'list' ? 'пунктом в список' : 'новой строкой');
+}
+// Claude и буфер: снимок или длинный текст уже скопирован — открыть Claude (был открыт — тот же разговор)
+// и подсказать Ctrl+V. Вставляет и отправляет он сам: Saar в сайт ничего не вводит.
+function claudeClip(text) {
+  invoke('quick_forget');
+  petMood = 'love'; petUntil = Date.now() + 2400; showMood();
+  invoke('note', { text: `claude clip ${text ? 'text' : 'image'}` });
+  if (!T) { S.mini = { id: 'claude', title: 'Claude', full: false }; render(); return; }
+  invoke('claude_with_clip', { text: !!text });
+}
+// Перевод из капли: та же карточка, что у подсказки, — и перевод начинается сразу.
+function tipOpen(tip) {
+  S.tip = tip; S.tipCopied = null;
+  notify('clip-tip', tip.ic, tip.title, tip.sub, 60e3, true, { fromDrop: true });
+  setMode('open');
+  actions['tip-tr']();
+}
+// Перевод, открытый из капли, сделан или брошен — свернул карточку, и «Перевести?» не висит в капсуле.
+// Пока перевод ещё идёт, подсказка остаётся: нажал на неё — увидел готовый перевод.
+function tipDone() {
+  const n = S.notices.find((x) => x.key === 'clip-tip' && x.fromDrop);
+  if (!n || (S.tip && S.tip.busy)) return;
+  S.notices = S.notices.filter((x) => x !== n);
+  if (S.current === n.id) S.current = null;
+}
+function cimgTo(what, id) {
+  const shelf = what === 'shelf';
+  if (!T) { toast(shelf ? 'tray' : 'check', shelf ? 'На полке' : 'Сохранено', shelf ? 'тяни в чат или папку' : 'Изображения → Saar'); return; }
+  invoke('clip_image_save', { id }).then((path) => {
+    if (!path) { toast('info', 'Не сохранилось', 'попробуй ещё раз'); return; }
+    if (shelf) shelfAdd([path], 'clip-image');
+    toast(shelf ? 'tray' : 'check', shelf ? 'На полке' : 'Сохранено', shelf ? 'тяни в чат или папку' : 'Изображения → Saar');
+  });
+}
+// QR-код ссылки: открыть её на телефоне, наведя камеру. Код рисует сам Saar (src/qr.js), ссылка никуда не уходит.
+function qrShow(url, host) {
+  const q = QR.encode(url);
+  S.qr = { url, host, ok: !!q }; S.qrCopied = false;
+  invoke('note', { text: `drop qr len=${url.length} ver=${q ? q.ver : 0} size=${q ? q.size : 0}` });
+  S.page = 'qr'; setMode('open');
+}
+function pageQr() {
+  const q = S.qr;
+  if (!q) return pageHome();
+  const code = q.ok ? QR.svg(q.url, 232) : `<div class="sub wrap">Ссылка слишком длинная для QR-кода</div>`;
+  return `
+    <div class="qrpage">
+      <div class="qrbox">${code}</div>
+      <div class="grow">
+        <div class="title">Открыть на телефоне</div>
+        <div class="sub wrap">наведи камеру телефона на код — откроется ${esc(q.host)}</div>
+        <div class="qrurl">${esc(cut(q.url, 160))}</div>
+        <div class="buttons">
+          <button class="cap fill grow" data-a="qr-copy">${icon(S.qrCopied ? 'check' : 'copy', 16)}${S.qrCopied ? 'Скопировано' : 'Скопировать ссылку'}</button>
+          <button class="cap" data-a="qr-open">${icon('globe', 16)}В браузере</button>
+        </div>
+      </div>
+    </div>`;
+}
+// Скопировал текст: что предложить — по самому тексту.
+function clipDrop(t, tip) {
+  const one = t.replace(/\s+/g, ' ');
+  const said = (ic, what) => ({ ic, html: `${what} <span>· ${esc(cut(one, 60))}</span>` });
+  const claude = { id: 'claude', ic: 'spark', label: 'Спросить Claude', run: () => (t.length <= 3000 ? tellClaude(t, 'drop') : claudeClip(true)) };
+  const note = { id: 'note', ic: 'edit', label: 'В заметку', run: () => noteAdd(t) };
+  if (tip && (tip.kind === 'money' || tip.kind === 'math')) {
+    const [big, from] = tip.kind === 'money' ? tip.title.split(' · ') : [tip.title, cut(one, 40)];
+    return offer('clip', [{ id: 'copy', ic: 'copy', label: 'Скопировать ' + tip.valueText, run: () => copyOwn(tip.value, tip.valueText) }], { ic: 'gauge', html: `<b>${esc(big)}</b> <span>· ${esc(from)}</span>` });
+  }
+  if (tip && tip.kind === 'color') {
+    const sw = `<i class="c-swatch" style="background:${tip.hex}"></i>`;
+    return offer('clip', ['hex', 'rgb', 'hsl'].map((k) => ({ id: k, text: k.toUpperCase(), label: 'Скопировать ' + tip[k], run: () => copyOwn(tip[k]) })), { art: sw, html: `${esc(tip.hex)} <span>· ${esc(tip.rgb)}</span>` });
+  }
+  if (tip && tip.kind === 'tr') {
+    return offer('clip', [{ id: 'tr', ic: 'translate', label: 'Перевести на русский', run: () => tipOpen(tip) }, claude, note], said('check', 'Скопировано'));
+  }
+  if (/^https?:\/\/\S+$/i.test(t)) {
+    const host = hostOf(t);
+    return offer('clip', [
+      { id: 'open', ic: 'globe', label: 'Открыть в браузере', run: () => invoke('launch_app', { path: t }) },
+      { id: 'qr', ic: 'qr', label: 'QR-код: открыть на телефоне', run: () => qrShow(t, host) },
+      { id: 'mini', ic: 'expand', label: 'Открыть в мини-окне', run: () => { if (!T) S.mini = { id: 'link', title: host, full: false }; invoke('mini_open', { id: 'link', url: t, title: host }); } },
+    ], { ic: 'globe', html: `Ссылка <span>· ${esc(host)}</span>` });
+  }
+  const acts = [claude];
+  if (one.length <= 120 && !/\n/.test(t)) acts.push({ id: 'google', ic: 'search', label: 'Найти в Google', run: () => googleFind(one) });
+  acts.push(note);
+  return offer('clip', acts, said('check', 'Скопировано'));
+}
+// Картинка в буфере (скриншот Win+Shift+S, «Копировать картинку» в браузере): «Снимок в буфере» и капля —
+// Claude, полка, сохранить. Нашёлся текст (распознаёт Windows на этом ПК) — первой встаёт «Текст» или «Перевести».
+function imageOffer(img) {
+  const key = 'img' + img.id;
+  const claude = { id: 'claude', ic: 'spark', label: 'Спросить Claude про снимок', run: () => claudeClip(false) };
+  const shelf = { id: 'shelf', ic: 'tray', label: 'На полку', run: () => cimgTo('shelf', img.id) };
+  const save = { id: 'save', ic: 'down', label: 'Сохранить в «Изображения»', run: () => cimgTo('save', img.id) };
+  const art = img.url ? `<img class="c-art" src="${img.url}" alt="">` : '';
+  if (!offer(key, [claude, shelf, save], { ic: 'image', art, html: `Снимок в буфере <span>· ${img.w}×${img.h}</span>` })) return false;
+  shotSeen.add(img.id);
+  const read = T ? invoke('clip_image_text', { id: img.id }) : Promise.resolve(img.demoText || '');
+  read.then((text) => {
+    const { t, letters, tr } = shotText(text);
+    if (!shotFresh(img)) return;
+    invoke('note', { text: `drop ${key} text letters=${letters} foreign=${!!tr}` });
+    const copyText = { id: 'text', ic: 'text', label: 'Скопировать текст со снимка', run: () => copyOwn(t, 'текст со снимка') };
+    if (tr) dropUpdate(key, [{ id: 'tr', ic: 'translate', label: 'Перевести текст со снимка', run: () => tipOpen(tr) }, copyText, claude]);
+    else if (letters >= 12) dropUpdate(key, [copyText, claude, shelf]);
+  }).catch(() => {});
+  return true;
+}
+
 /* ---------- жидкое движение ---------- */
 // Чёрные формы живут в отдельном слое с «жидким» фильтром и каждый кадр повторяют
 // положение капсулы и кружков. Цикл работает только пока что-то движется.
@@ -2048,7 +2276,8 @@ function signature(list, cur) {
     S.notes.map((n) => [n.id, n.kind, n.title, n.kind === 'list' ? n.items.map((i) => i.id + i.done) : '']), S.noteCur, S.noteRename, S.clean && JSON.stringify(S.clean), S.cleanMsg,
     !!S.rec, S.rec && S.rec.audio, S.recAudio, S.recBusy, S.recLast && (S.recLast.path || S.recLast.error),
     S.outs && S.outs.map((o) => o.id + o.default), S.periph && JSON.stringify(S.periph.devices.map((d) => [d.name, periphPct(d), d.charging, d.full, !!d.stale])), S.periph && S.periph.note,
-    S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level],
+    S.timers.map((t) => [t.id, !!t.end, t.done]), S.toast && [S.toast.label, S.toast.value, S.toast.icon, S.toast.level, S.toast.art],
+    S.drop && [S.drop.key, S.drop.acts.map((a) => a.id + ':' + a.label)], S.dropHover, S.qr && S.qr.url, S.qrCopied,
     today(), S.mini, S.weather && S.weather.stamp, S.city && S.city.name, S.cityError,
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
     S.clips.length, S.clips[0], S.copied, S.mic, S.auto, S.power, S.clipQuery, S.textDone, S.confirm, S.audio && S.audio.device,
@@ -2091,6 +2320,11 @@ function render() {
     if (again) { again.value = typed.value; again.focus(); try { again.setSelectionRange(typed.at, typed.at); } catch {} }
     bubble.innerHTML = bubbleHTML(S.side);
     bubble.dataset.a = S.kind === 'mini' ? 'open' : 'next';
+    // Кнопки капли пересобираются, только когда меняются сами (иначе они каждый раз заново «выпадали» бы).
+    // Ушедшая капля держит прежние кнопки, пока втягивается обратно.
+    const dropNow = S.drop ? dropHTML() : null;
+    if (dropNow != null && dropNow !== dropShown) { droplet.innerHTML = dropNow; dropShown = dropNow; }
+    droplet.setAttribute('aria-hidden', String(!(S.drop && S.mode === 'compact')));
     buddy.classList.toggle('lit', S.mini.id === 'claude');
     update(list, cur);        // сначала цифры, потом замер размеров
     layout(list);
@@ -2145,7 +2379,7 @@ function compactHTML(cur) {
       <button class="c-btn" data-a="mini-close" aria-label="Закрыть окно">${icon('x', 16)}</button></div>`;
   }
   if (S.toast) {
-    ic = icon(S.toast.icon); label = esc(S.toast.label);
+    ic = S.toast.art || icon(S.toast.icon); label = S.toast.html || esc(S.toast.label);
     val = (S.toast.level == null ? '' : `<span class="lvl"><i style="width:${clamp(S.toast.level) * 100}%"></i></span>`) + (S.toast.badge ? `<kbd class="c-kbd">${esc(S.toast.value)}</kbd>` : esc(S.toast.value));
   } else if (!cur) {
     const w = S.weather;
@@ -2182,6 +2416,9 @@ function compactHTML(cur) {
     label = esc(m.title) + (m.artist ? ` <span>— ${esc(m.artist)}</span>` : '');
     val = eq(m.playing);
   }
+  // Навёл на кнопку капли — капсула называет, что она сделает.
+  const hover = S.drop && S.dropHover != null && S.drop.acts[S.dropHover];
+  if (hover) label = `<span class="c-hint">${esc(hover.label)}</span>`;
   // Оранжевая точка — микрофоном сейчас кто-то пользуется (как на iPhone).
   const dot = S.mic.app && !S.toast ? `<i class="micdot ${S.mic.muted ? 'off' : ''}" title="Микрофон: ${esc(S.mic.app)}"></i>` : '';
   return `<button class="c-main" data-a="open" aria-label="Раскрыть островок"><span class="c-ic">${ic}</span><span class="c-label">${label}</span><span class="c-val">${val}</span>${dot}</button>`;
@@ -2477,7 +2714,7 @@ function pageSettings() {
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы, «claude …»<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('translate', 18)}<span class="grow">Перевод с экрана: выдели текст — перевод появится рядом<small>${!S.trKey ? 'клавиша выключена · переводи из «Экрана» или словом «перевод» в строке' : S.trHot === false ? 'Ctrl + Alt + T занята другой программой · переводи из «Экрана» или словом «перевод» в строке' : 'и в играх в окне без рамки · Enter — скопировать, Esc — закрыть'}</small></span>${key('Ctrl')}${key('Alt')}${key('T')}<button class="switch ${S.trKey ? 'on' : ''}" data-a="tr-key" role="switch" aria-checked="${S.trKey}" aria-label="Клавиша перевода с экрана"><i></i></button></div>
-    <div class="set">${icon('clip', 18)}<span class="grow">Подсказки при копировании<small>сумма в моей валюте (кнопка рядом), цвет, ответ примера, перевод по кнопке</small></span><button class="cap small" data-a="home-cur" aria-label="Моя валюта: сменить" title="Моя валюта: в неё переводятся суммы из буфера">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Подсказки при копировании"><i></i></button></div>
+    <div class="set">${icon('clip', 18)}<span class="grow">Капля с действиями<small>скопировал, снял экран, скачал — рядом с островком кнопки: перевести, Claude, в заметку, на полку; сумма — в моей валюте (кнопка рядом)</small></span><button class="cap small" data-a="home-cur" aria-label="Моя валюта: сменить" title="Моя валюта: в неё переводятся суммы из буфера">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Капля с действиями"><i></i></button></div>
     <div class="set">${icon('sunrise', 18)}<span class="grow">Утро: погода, напоминания и заряд мыши<small>при первом включении за день, тихо в капсуле</small></span><button class="switch ${S.helloOn ? 'on' : ''}" data-a="hello-on" role="switch" aria-checked="${S.helloOn}" aria-label="Утренняя сводка"><i></i></button></div>
     <div class="set">${icon('chart', 18)}<span class="grow">Вечер: «День в цифрах»<small>${S.dayOff ? 'подсчёт выключен — включается на странице «Сегодня»' : 'время за ПК, в играх и с музыкой · считается только на этом ПК'}</small></span><button class="cap small" data-a="eve-at" aria-label="Во сколько показывать итоги">${icon('clock', 14)}${S.eveAt}:00</button><button class="switch ${S.eveOn ? 'on' : ''}" data-a="eve-on" role="switch" aria-checked="${S.eveOn}" aria-label="Вечерние итоги"><i></i></button></div>
     <div class="set">${icon('clock', 18)}<span class="grow">Перерывы: жучок напомнит размяться<small>${S.breakOn ? `после ${hm(S.breakEvery * 60)} за компьютером без перерыва · молчит в играх, звонках и кино` : 'выключено'}</small></span><button class="cap small" data-a="break-every" aria-label="Через сколько напоминать">${icon('timer', 14)}${hmShort(S.breakEvery * 60)}</button><button class="switch ${S.breakOn ? 'on' : ''}" data-a="break-on" role="switch" aria-checked="${S.breakOn}" aria-label="Напоминать о перерывах"><i></i></button></div>
@@ -2584,9 +2821,9 @@ function cardHTML(list, cur, page) {
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl()
-    : page === 'day' ? pageDay(false) + dayFoot() : pageHome();
+    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : pageHome();
   // Вкладки сверху: большие, с подписями — всё главное в одно нажатие.
-  const at = page === 'city' ? 'weather' : page === 'add' || page === 'day' ? 'home' : page;
+  const at = page === 'city' ? 'weather' : page === 'add' || page === 'day' ? 'home' : page === 'qr' ? 'clip' : page;
   const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
   const nav = NAV.map(([v, ic, label]) => `<button class="nt ${at === v ? 'on' : ''}" data-a="page" data-v="${v === 'weather' && !S.city && T ? 'city' : v}">${icon(ic, 19)}<span>${label}</span>${v === 'settings' && updDot ? '<i class="nt-dot" aria-label="Есть обновление"></i>' : ''}</button>`).join('');
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
@@ -2645,7 +2882,11 @@ function update(list = stack(), cur = topOf(list)) {
 let tallNoted = '';
 // Низ длинной страницы мягко гаснет, пока ниже есть что прокрутить (класс end — дошли до конца).
 const scrollEnd = (b) => b.classList.toggle('end', !b.classList.contains('tall') || b.scrollTop + b.clientHeight >= b.scrollHeight - 2);
-document.addEventListener('scroll', (e) => { if (e.target.classList && e.target.classList.contains('tall')) scrollEnd(e.target); }, true);
+document.addEventListener('scroll', (e) => {
+  if (!(e.target.classList && e.target.classList.contains('tall'))) return;
+  scrollEnd(e.target);
+  if (selftest) { clearTimeout(mapTimer); mapTimer = setTimeout(writeMap, 700); }      // проверка нажимает по карте — после прокрутки она другая
+}, true);
 function fitCard() {
   const body = card.querySelector('.body');
   if (!body) return;
@@ -2661,7 +2902,8 @@ function fitCard() {
 let rectTimer, lastArea = 0;
 function layout(list = stack()) {
   let w, h, rect;
-  const hasBubble = S.mode === 'compact' && !!S.side && !S.toast;
+  const hasDrop = S.mode === 'compact' && !!S.drop;
+  const hasBubble = S.mode === 'compact' && !!S.side && !S.toast && !hasDrop;
   const hasBuddy = S.mode === 'compact';
   if (S.mode === 'open') {
     fitCard();
@@ -2674,25 +2916,28 @@ function layout(list = stack()) {
   } else {
     w = S.kind === 'idle' && S.weather ? WIDTH.idleWeather : WIDTH[S.kind] || WIDTH.idle;
     island.style.width = w + 'px'; island.style.height = '';
-    // Слева — значок Claude, справа — кружок задачи; вся группа остаётся по центру.
+    // Слева — значок Claude, справа — кружок задачи или капля с действиями; вся группа остаётся по центру.
     // Зазор 11 px: при меньшем «жидкий» фильтр склеивает соседей и в покое.
-    const shift = 23.5 - (hasBubble ? 23.5 : 0);
+    const dw = droplet.offsetWidth, right = hasDrop ? 11 + dw : hasBubble ? 47 : 0;
+    const shift = (47 - right) / 2;
     island.style.marginLeft = shift + 'px';
-    // Кружки «вытекают» из краёв капсулы: скрытый сидит внутри её края, видимый — рядом.
+    // Кружки и капля «вытекают» из краёв капсулы: скрытые сидят внутри её края, видимые — рядом.
     bubble.style.transform = `translateX(${hasBubble ? w / 2 + 11 + shift : w / 2 - 34 + shift}px)`;
+    droplet.style.transform = `translateX(${hasDrop ? w / 2 + 11 + shift : w / 2 + shift - Math.max(36, dw / 2 + 8)}px)`;
     buddy.style.transform = `translateX(${shift - w / 2 - 47}px)`;
-    rect = [(WIN_W - w) / 2 + shift - 53, 0, w + 59 + (hasBubble ? 47 : 0), TOP + 36 + 6];
+    rect = [(WIN_W - w) / 2 + shift - 53, 0, w + 59 + right, TOP + 36 + 6];
   }
   if (S.mode !== 'compact') {
     island.style.marginLeft = '';
     // Карточка и полоска втягивают кружки в себя.
-    bubble.style.transform = 'translateX(-18px)'; buddy.style.transform = 'translateX(-18px)';
+    bubble.style.transform = 'translateX(-18px)'; buddy.style.transform = 'translateX(-18px)'; droplet.style.transform = 'translateX(-18px)';
   }
   document.documentElement.classList.toggle('game', S.game && S.mode === 'hidden');
   syncBar();
   $('#g-buddy').classList.toggle('lit', S.mini.id === 'claude' && S.mode === 'compact');
   flow();
   bubble.classList.toggle('on', hasBubble);
+  droplet.classList.toggle('on', hasDrop);
   buddy.classList.toggle('on', hasBuddy);
   // Область нажатий: растёт сразу, сжимается после анимации.
   const area = rect[2] * rect[3];
@@ -2704,8 +2949,8 @@ function layout(list = stack()) {
 function setMode(mode) {
   if (mode === S.mode) return;
   S.mode = mode;
-  if (mode !== 'compact') S.toast = null;
-  if (mode !== 'open') { S.page = null; typing(false); }
+  if (mode !== 'compact') { S.toast = null; S.drop = null; S.dropHover = null; }
+  if (mode !== 'open') { S.page = null; typing(false); tipDone(); }
   island.dataset.mode = mode;
   gooMode(mode);
   render();
@@ -2920,6 +3165,14 @@ const actions = {
     shelfSay('полка пуста — сами файлы на своих местах', 'check');
   },
   open: () => setMode('open'),
+  // Кнопка капли: капля уходит, действие выполняется.
+  drop: (v) => {
+    const a = S.drop && S.drop.acts.find((x) => x.id === v);
+    if (!a) return;
+    invoke('note', { text: `drop tap ${S.drop.key} ${a.id}` });
+    dropOff(); render();
+    a.run();
+  },
   hide: () => setMode('hidden'),
   collapse: () => setMode('compact'),
   'ask-google': () => ask('google'),
@@ -2935,6 +3188,8 @@ const actions = {
   'snip-tr-copy': () => { if (S.snip && S.snip.out) { ownCopy = S.snip.out; invoke('copy_text', { text: S.snip.out }); toast('check', 'Скопировано', 'перевод в буфере'); } },
   'snip-gt': () => { if (S.snip && S.snip.text) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(S.snip.text), title: 'Google Переводчик' }); },
   'tr-key': () => { S.trKey = !S.trKey; store.set('trKey', S.trKey); invoke('tr_hotkey', { on: S.trKey }).then((ok) => { S.trHot = !!ok; render(); }); render(); },
+  'qr-copy': () => { if (!S.qr) return; ownCopy = S.qr.url; invoke('copy_text', { text: S.qr.url }); S.qrCopied = true; render(); },
+  'qr-open': () => { if (!S.qr) return; invoke('launch_app', { path: S.qr.url }); setMode('compact'); },
   'tip-copy': (v) => { const t = S.tip; const text = t && (v === 'out' ? t.out : t[v]); if (!text) return; ownCopy = text; invoke('copy_text', { text }); S.tipCopied = v; render(); },
   tips: () => { S.tips = !S.tips; store.set('tips', S.tips); render(); },
   motion: () => {
@@ -3230,6 +3485,9 @@ function writeMap() {
   document.querySelectorAll('[data-a], input, textarea').forEach((el) => {
     const r = el.getBoundingClientRect();
     if (!r.width || getComputedStyle(el).pointerEvents === 'none' || el.closest('#compact, #card') && getComputedStyle(el.closest('#compact, #card')).pointerEvents === 'none') return;
+    // Прокрученное за край длинной страницы не нажать — в карту не попадает (проверка сначала прокручивает).
+    const box = el.closest('.body.tall');
+    if (box) { const b = box.getBoundingClientRect(), cy = r.top + r.height / 2; if (cy < b.top + 4 || cy > b.bottom - 4) return; }
     const key = el.id && /^(INPUT|TEXTAREA)$/.test(el.tagName) ? '#' + el.id : el.dataset.a + (el.dataset.v ? ':' + el.dataset.v : '');
     if (!(key in map)) map[key] = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
   });
@@ -3283,6 +3541,7 @@ setInterval(() => {
   tickTimers();
   tickReminders();
   showMood();
+  dropTick();
   if (S.toast && Date.now() > S.toast.until) S.toast = null;
   if (S.mode === 'open' && S.page === 'control' && Date.now() - S.radiosAt > 6000) loadRadios();
   if (S.updLater && !S.game) updNotice();

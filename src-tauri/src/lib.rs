@@ -38,6 +38,8 @@ const CLAUDE_URL: &str = "https://claude.ai/new";
 static ASK_CLAUDE: AtomicBool = AtomicBool::new(false);
 /// Когда снимок для Claude лёг в буфер (мс от 1970): только что открытая оболочка сама спросит и покажет подсказку Ctrl+V.
 static ASK_HINT_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// В буфере для Claude не снимок, а длинный текст (капля после копирования): подсказка «вставить текст».
+static ASK_HINT_TEXT: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct Shared {
@@ -469,11 +471,24 @@ fn snip_cancel(app: AppHandle) {
     selftest("snip cancel");
 }
 
-/// Оболочка мини-окна только что открылась: показать ли подсказку «Ctrl+V — вставить снимок».
+/// Оболочка мини-окна только что открылась: показать ли подсказку Ctrl+V — «paste» (снимок), «paste-text» или ничего.
 #[tauri::command]
-fn shell_hint() -> bool {
+fn shell_hint() -> &'static str {
     let at = ASK_HINT_AT.swap(0, Ordering::Relaxed);
-    at != 0 && unix_ms().saturating_sub(at) < 10_000
+    if at == 0 || unix_ms().saturating_sub(at) >= 10_000 {
+        ""
+    } else if ASK_HINT_TEXT.load(Ordering::Relaxed) {
+        "paste-text"
+    } else {
+        "paste"
+    }
+}
+
+/// Капля после скриншота (или длинного текста): «Спросить Claude» — то, что нужно, уже в буфере.
+/// Открыть Claude (был открыт — тот же разговор) и подсказать Ctrl+V; вставляет и отправляет он сам.
+#[tauri::command]
+fn claude_with_clip(app: AppHandle, text: bool) {
+    std::thread::spawn(move || ask_show(&app, true, text));
 }
 
 fn unix_ms() -> u64 {
@@ -483,6 +498,10 @@ fn unix_ms() -> u64 {
 /// «Спросить Claude про экран»: снимок уже в буфере. Окно Claude было открыто — возвращается тот же разговор,
 /// не было — открывается новый чат. Над окном подсказка «Ctrl+V»: вставляет и отправляет он сам, Saar в сайт ничего не вводит.
 fn ask_after(app: &AppHandle, ok: bool) {
+    ask_show(app, ok, false);
+}
+
+fn ask_show(app: &AppHandle, ok: bool, text: bool) {
     let same = ASK_CLAUDE.swap(false, Ordering::Relaxed);
     let claude_shown = mini_current(app).map(|c| c.0 == "claude").unwrap_or(false);
     if !ok || claude_shown {
@@ -497,10 +516,11 @@ fn ask_after(app: &AppHandle, ok: bool) {
         mini_toggle_now(app, "claude", CLAUDE_URL, "Claude");
     }
     if ok {
+        ASK_HINT_TEXT.store(text, Ordering::Relaxed);
         ASK_HINT_AT.store(unix_ms(), Ordering::Relaxed);
-        let _ = app.emit_to("shell", "shell-hint", "paste");
+        let _ = app.emit_to("shell", "shell-hint", if text { "paste-text" } else { "paste" });
     }
-    selftest(format!("ask claude ok={ok} same={same}"));
+    selftest(format!("ask claude ok={ok} same={same} text={text}"));
 }
 
 /// Цвет точки экрана для пипетки: «#rrggbb».
@@ -1839,6 +1859,8 @@ fn hit_loop(app: AppHandle) {
         if ignoring != Some(!inside) {
             if window.set_ignore_cursor_events(!inside).is_ok() {
                 ignoring = Some(!inside);
+                // Ставшее сквозным окно не узнаёт, что мышь ушла (:hover залипает), — сказать интерфейсу самим.
+                let _ = app.emit_to("main", "hit", inside);
                 selftest(format!("hit: inside={inside} cursor=({cx},{cy}) rect=({left:.0},{top:.0},{:.0},{:.0})", w * scale, h * scale));
             }
         }
@@ -1957,8 +1979,11 @@ fn dl_loop(app: AppHandle) {
     // Обычные файлы при прошлом взгляде: быстрая загрузка (меньше секунды) проскакивает мимо временного файла,
     // её видно как новый файл с «меткой интернета».
     let mut known: Option<std::collections::HashSet<String>> = None;
+    // Новый файл пока без метки: Edge ставит её чуть позже, чем файл получает настоящее имя (21.12 на машине
+    // проверки метку не застали дважды) — смотреть ещё 6 с. Имя файла → когда появился.
+    let mut unmarked: std::collections::HashMap<String, Instant> = std::collections::HashMap::new();
     loop {
-        std::thread::sleep(Duration::from_millis(if active.is_empty() { 1500 } else { 1000 }));
+        std::thread::sleep(Duration::from_millis(if active.is_empty() && unmarked.is_empty() { 1500 } else { 1000 }));
         let now = Instant::now();
         // Временные файлы сейчас: имя файла → (имя будущего файла, имя ещё не выбрано, размер).
         let mut temps: Vec<(String, String, bool, u64)> = Vec::new();
@@ -2034,19 +2059,39 @@ fn dl_loop(app: AppHandle) {
         // Сразу много новых файлов — это распаковка или копирование, не загрузка.
         if appeared.len() <= 3 {
             for (file, size, recent) in appeared {
-                if finished.contains(&file) || active.values().any(|d| d.name == file) {
-                    continue;
+                if finished.contains(&file) || active.values().any(|d| d.name == file) || file.to_ascii_lowercase().ends_with(".tmp") {
+                    continue;      // <guid>.tmp — черновик загрузки Edge, готовый файл появится под своим именем
                 }
                 let path = dir.join(&file);
                 let marked = from_internet(&path);
                 if !(recent && size > 0 && marked) {
                     selftest(format!("dl new name={file} size={size} recent={recent} internet={marked}"));
+                    if recent && size > 0 {
+                        unmarked.insert(file, now);
+                    }
                     continue;
                 }
                 next_id += 1;
                 selftest(format!("dl done name={file} size={size} quick"));
                 let _ = app.emit("download-done", serde_json::json!({ "id": next_id, "name": file, "path": path.to_string_lossy(), "size": size }));
             }
+        }
+        // Метка появилась позже самого файла — это всё-таки загрузка.
+        let mut late: Vec<(String, u64)> = Vec::new();
+        unmarked.retain(|file, since| {
+            let path = dir.join(file.as_str());
+            let Ok(meta) = std::fs::metadata(&path) else { return false };
+            if *since != now && from_internet(&path) {
+                late.push((file.clone(), meta.len()));
+                return false;
+            }
+            now.duration_since(*since) < Duration::from_secs(6)
+        });
+        for (file, size) in late {
+            next_id += 1;
+            let path = dir.join(&file);
+            selftest(format!("dl done name={file} size={size} quick late"));
+            let _ = app.emit("download-done", serde_json::json!({ "id": next_id, "name": file, "path": path.to_string_lossy(), "size": size }));
         }
         known = Some(files);
         // Идущие — интерфейсу; совсем короткие (меньше секунды) не мигают в капсуле.
@@ -2459,7 +2504,7 @@ pub fn run() {
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
-            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint,
+            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.

@@ -147,6 +147,28 @@ img { display: block; }
 #bubble svg.r { position: absolute; inset: 0; }
 #bubble svg.r circle { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray 0.5s linear; }
 
+/* Капля с действиями: скопировал текст, снял экран, скачал файл — справа от капсулы отделяется капля
+   с 2–3 кнопками под это действие (чёрную форму рисует #g-drop в жидком слое) и через 7 с втягивается обратно */
+#drop {
+  position: absolute; top: var(--top); left: 50%; height: 36px; padding: 0 2px;
+  display: flex; align-items: center; gap: 2px; border-radius: 18px;
+  opacity: 0; scale: 0.5; pointer-events: none; transform-origin: left center;
+  transition: transform 0.7s var(--spring), opacity 0.3s ease, scale 0.6s var(--spring);
+}
+#drop.on { opacity: 1; scale: 1; pointer-events: auto; }
+#drop button { position: relative; min-width: 32px; height: 32px; border-radius: 16px; display: flex; align-items: center; justify-content: center; color: var(--text); transition: background 0.15s ease, color 0.15s ease, scale 0.25s var(--spring); }
+#drop button::after { content: ""; position: absolute; inset: -6px -1px; }      /* зона нажатия — 44 px в высоту */
+#drop button:first-child { color: var(--system); }
+#drop button.t { padding: 0 9px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--muted); }
+#drop button:hover { background: var(--fill-hover); color: var(--text); }
+#drop button:active { scale: 0.88; }
+#drop.on button { animation: drop 0.5s var(--spring) both; }
+#drop.on button:nth-child(2) { animation-delay: 0.05s; }
+#drop.on button:nth-child(3) { animation-delay: 0.1s; }
+.c-swatch { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28); }
+/* Навёл на кнопку капли — капсула называет её действие */
+.c-label .c-hint { color: var(--text); font-weight: 500; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; animation: surface 0.3s var(--spring) both; }
+
 /* ---------- карточка ---------- */
 #card {
   position: absolute; top: 0; left: 50%; width: 680px;
@@ -342,8 +364,8 @@ kbd { font: inherit; font-size: 11.5px; padding: 3px 7px; border-radius: 7px; ba
 #island[data-kind="alarm"] .c-ic, #island[data-kind="alarm"] .art { animation: pulse 1.1s ease-in-out infinite; }
 
 /* Без движения: в Windows выключены «Эффекты анимации» и в «Настройках» Saar не выбрано «двигаться всегда» (motion.js) */
-html.reduce-motion #island, html.reduce-motion #card, html.reduce-motion #compact, html.reduce-motion #bubble, html.reduce-motion #buddy, html.reduce-motion .track i, html.reduce-motion #ring rect { transition-duration: 0.01s; }
-html.reduce-motion #island.jelly, html.reduce-motion #compact.swap .c-main > *, html.reduce-motion .body.swap > *, html.reduce-motion .body.swap .tile, html.reduce-motion .body.swap .tool, html.reduce-motion .body.swap .app, html.reduce-motion .body.swap .hour, html.reduce-motion .body.swap .round, html.reduce-motion .body.swap .presets .cap { animation: none; }
+html.reduce-motion #island, html.reduce-motion #card, html.reduce-motion #compact, html.reduce-motion #bubble, html.reduce-motion #buddy, html.reduce-motion #drop, html.reduce-motion .track i, html.reduce-motion #ring rect { transition-duration: 0.01s; }
+html.reduce-motion #island.jelly, html.reduce-motion #drop.on button, html.reduce-motion .c-label .c-hint, html.reduce-motion .qrbox, html.reduce-motion #compact.swap .c-main > *, html.reduce-motion .body.swap > *, html.reduce-motion .body.swap .tile, html.reduce-motion .body.swap .tool, html.reduce-motion .body.swap .app, html.reduce-motion .body.swap .hour, html.reduce-motion .body.swap .round, html.reduce-motion .body.swap .presets .cap { animation: none; }
 html.reduce-motion .eq i, html.reduce-motion #island[data-kind="alarm"] .c-ic, html.reduce-motion #island[data-kind="alarm"] .art { animation: none; }
 html.reduce-motion .eq:not(.off) i:nth-child(1) { transform: scaleY(0.45); }
 html.reduce-motion .eq:not(.off) i:nth-child(2) { transform: scaleY(0.9); }
@@ -739,6 +761,12 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .qapps .cap.small { color: var(--text); gap: 8px; animation: surface 0.4s var(--spring) both; }
 .art.tipcolor { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
 .tipout { max-height: 168px; margin: 2px 0 12px; padding: 12px 16px; border-radius: 18px; background: var(--fill); font-size: 14px; line-height: 1.45; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+.qrpage { display: flex; gap: 22px; align-items: center; padding: 4px 4px 2px; }
+.qrbox { flex: none; width: 256px; height: 256px; display: grid; place-items: center; border-radius: 26px; background: #fff; animation: surface 0.4s var(--spring) both; }
+.qrbox .qr { display: block; width: 232px; height: 232px; image-rendering: pixelated; }
+.qrbox .sub { color: #333; padding: 20px; text-align: center; }
+.qrpage .title { font-size: 17px; }
+.qrurl { margin: 12px 0 16px; padding: 10px 14px; border-radius: 14px; background: var(--fill); color: var(--muted); font-size: 12.5px; line-height: 1.4; word-break: break-all; }
 
 /* ---------- утро, вечер и «День в цифрах» ---------- */
 .dayrow .grow b { min-width: 0; font-weight: 600; }

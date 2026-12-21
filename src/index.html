@@ -17,7 +17,7 @@
     <feComposite in="SourceGraphic" in2="goo" operator="atop"/>
   </filter>
 </svg>
-<div id="goo" aria-hidden="true"><i id="g-island"></i><i id="g-bubble"></i><i id="g-buddy"></i>
+<div id="goo" aria-hidden="true"><i id="g-island"></i><i id="g-bubble"></i><i id="g-buddy"></i><i id="g-drop"></i>
   <!-- Капли по кромке капсулы: под музыку они поднимаются и опускаются, фильтр сливает их в волну -->
   <i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i></div>
 <!-- Островок: чёрная капсула у верхнего края. Состояния: hidden · compact · open -->
@@ -31,11 +31,14 @@
 </div>
 <!-- Вторая задача из стопки — отдельным кружком рядом, как на iPhone -->
 <button id="bubble" data-a="next" aria-label="Следующая задача"></button>
+<!-- Капля с действиями: скопировал, снял экран, скачал — рядом 2–3 кнопки под это действие -->
+<div id="drop" role="group" aria-label="Действия"></div>
 <!-- Claude всегда под рукой: значок слева от капсулы открывает мини-окно -->
 <button id="buddy" data-a="claude" aria-label="Открыть или закрыть Claude"></button>
 <script src="icons.js"></script>
 <script src="bug.js"></script>
 <script src="translate.js"></script>
+<script src="qr.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
