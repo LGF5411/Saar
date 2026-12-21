@@ -20,7 +20,18 @@ const CARD_W = 680;
 // Карточка не ниже окна: снизу остаётся 32 px под тень (иначе край окна режет её прямоугольником),
 // а длинная страница прокручивается внутри — вкладки и низ с «Свернуть» всегда видны (fitCard).
 const CARD_MAX = WIN_H - TOP - 32;
-const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['shelf', 'tray', 'Полка'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['ai', 'spark', 'ИИ'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['settings', 'gear', 'Настройки']];
+// Пять вкладок по делам, а не двенадцать по функциям (его «меню перегружено», 21.12); «Настройки» — шестерёнка.
+// Внутри вкладки — подвкладки, страницы прежние. Вкладка открывает свою первую страницу.
+const GROUPS = [
+  ['home', 'home', 'Главная', [['home', 'grid', 'Обзор'], ['weather', 'cloud', 'Погода'], ['day', 'chart', 'Сегодня'], ['ai', 'spark', 'ИИ']]],
+  ['screen', 'crop', 'Экран', [['screen', 'crop', 'Снимок и запись'], ['text', 'text', 'Текст']]],
+  ['pocket', 'pocket', 'Карман', [['clip', 'clip', 'Буфер'], ['shelf', 'tray', 'Полка']]],
+  ['note', 'edit', 'Заметки', [['note', 'edit', 'Заметки']]],
+  ['sys', 'cpu', 'Система', [['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра']]],
+];
+// Страницы без своей подвкладки подсвечивают ту, из которой в них попадают.
+const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip' };
+const groupOf = (page) => GROUPS.find((g) => g[3].some((x) => x[0] === (PAGE_AS[page] || page))) || null;
 const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
@@ -1538,7 +1549,7 @@ function pageHello(cur) {
   const rems = todayReminders();
   const remTile = rems.length
     ? `<button class="tile" data-a="page" data-v="note"><div class="t-top">${icon('bell', 22)}<span class="t-mid">${clock(new Date(rems[0].at))}</span></div><div class="t-name ell">${esc(rems[0].text)}</div><div class="t-sub">${rems.length > 1 ? `ещё ${rems.length - 1} на сегодня` : 'напоминание на сегодня'}</div></button>`
-    : `<button class="tile" data-a="page" data-v="note"><div class="t-top">${icon('bell', 22)}</div><div class="t-name">Напоминаний нет</div><div class="t-sub">${icon('plus', 12)}добавить в «Заметке»</div></button>`;
+    : `<button class="tile" data-a="page" data-v="note"><div class="t-top">${icon('bell', 22)}</div><div class="t-name">Напоминаний нет</div><div class="t-sub">${icon('plus', 12)}добавить в «Заметках»</div></button>`;
   const dev = S.periph && S.periph.devices[0], p = dev && periphPct(dev);
   const devTile = dev
     ? `<button class="tile ${periphTone(dev)}" data-a="page" data-v="control"><div class="t-top">${icon(kindIcon(dev.kind), 22)}<span class="t-mid">${p != null ? p + '%' : '—'}</span></div><div class="t-name ell">${esc(dev.name)}</div><div class="t-sub">${dev.charging ? 'заряжается' : p != null && p <= 20 ? 'зарядить сегодня' : dev.stale ? 'спит' : 'заряда хватит'}</div></button>`
@@ -2259,7 +2270,8 @@ function gooMode(mode) {
 }
 
 /* ---------- отрисовка ---------- */
-let lastSig = '', lastFace = '', lastPageKey = '', lastGlow = null;
+let lastSig = '', lastFace = '', lastPageKey = '';
+const glows = {};       // где стояла подсветка вкладок в прошлый раз: ряд сверху и подвкладки каждого дела
 function pageOf(cur) {
   // Какая страница карточки показана: выбранная, иначе текущая задача, иначе «дом».
   if (S.page) return S.page;
@@ -2349,24 +2361,28 @@ function motion(cur, page) {
     body.querySelectorAll('.dock, .hours, .presets, .row').forEach((group) => [...group.children].forEach((el, i) => el.style.setProperty('--i', i)));
   }
   lastPageKey = pageKey;
-  // Подсветка вкладки перетекает со старого места на новое, растягиваясь по пути.
-  const foot = card.querySelector('.nav'), on = card.querySelector('.nt.on');
-  if (foot && on) {
-    const glow = document.createElement('i'); glow.className = 'tabglow';
-    const x = on.offsetLeft, w = on.offsetWidth;
-    glow.style.width = w + 'px'; glow.style.transform = `translateX(${x}px)`;
-    foot.prepend(glow);
-    if (lastGlow != null && lastGlow !== x && S.mode === 'open' && glow.animate) {
-      const from = Math.min(lastGlow, x), span = Math.abs(lastGlow - x) + w;
-      glow.animate([
-        { transform: `translateX(${lastGlow}px) scaleX(1)` },
-        { transform: `translateX(${from}px) scaleX(${span / w})`, offset: 0.42 },
-        { transform: `translateX(${x}px) scaleX(1)` },
-      ], { duration: 460, easing: 'cubic-bezier(0.3, 0.9, 0.3, 1)' });
-    }
-    lastGlow = x;
-  }
+  // Подсветка вкладки и подвкладки перетекает со старого места на новое, растягиваясь по пути.
+  const sub = card.querySelector('.subnav');
+  glide(card.querySelector('.nav'), card.querySelector('.nt.on'), 'nav', 'nav');
+  glide(sub, sub && sub.querySelector('.st.on'), 'sub', sub && sub.dataset.g);
   flow();
+}
+// Подвкладки другого дела — другой ряд: там подсветка не перетекает, а сразу стоит на месте.
+function glide(box, on, key, row) {
+  if (!box || !on) { delete glows[key]; return; }
+  const glow = document.createElement('i'); glow.className = 'tabglow';
+  const x = on.offsetLeft, y = on.offsetTop, w = on.offsetWidth, last = glows[key];
+  glow.style.width = w + 'px'; glow.style.height = on.offsetHeight + 'px'; glow.style.transform = `translate(${x}px, ${y}px)`;
+  box.prepend(glow);
+  if (last && last.row === row && last.x !== x && last.y === y && S.mode === 'open' && Motion.on() && glow.animate) {
+    const from = Math.min(last.x, x), to = Math.max(last.x + last.w, x + w);
+    glow.animate([
+      { transform: `translate(${last.x}px, ${y}px) scaleX(${last.w / w})` },
+      { transform: `translate(${from}px, ${y}px) scaleX(${(to - from) / w})`, offset: 0.42 },
+      { transform: `translate(${x}px, ${y}px) scaleX(1)` },
+    ], { duration: 460, easing: 'cubic-bezier(0.3, 0.9, 0.3, 1)' });
+  }
+  glows[key] = { x, y, w, row };
 }
 
 function compactHTML(cur) {
@@ -2822,14 +2838,18 @@ function cardHTML(list, cur, page) {
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl()
     : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : pageHome();
-  // Вкладки сверху: большие, с подписями — всё главное в одно нажатие.
-  const at = page === 'city' ? 'weather' : page === 'add' || page === 'day' ? 'home' : page === 'qr' ? 'clip' : page;
+  // Вкладки сверху: пять дел с подписями и шестерёнка «Настроек»; под ними — подвкладки этого дела.
+  const as = PAGE_AS[page] || page, grp = groupOf(page);
   const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
-  const nav = NAV.map(([v, ic, label]) => `<button class="nt ${at === v ? 'on' : ''}" data-a="page" data-v="${v === 'weather' && !S.city && T ? 'city' : v}">${icon(ic, 19)}<span>${label}</span>${v === 'settings' && updDot ? '<i class="nt-dot" aria-label="Есть обновление"></i>' : ''}</button>`).join('');
+  const pageV = (v) => (v === 'weather' && !S.city && T ? 'city' : v);
+  const nav = GROUPS.map(([g, ic, label, pages]) => `<button class="nt ${grp && grp[0] === g ? 'on' : ''}" data-a="page" data-v="${pageV(pages[0][0])}">${icon(ic, 21)}<span>${label}</span></button>`).join('')
+    + `<button class="nt gear ${page === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Настройки" title="Настройки">${icon('gear', 22)}${updDot ? '<i class="nt-dot" aria-label="Есть обновление"></i>' : ''}</button>`;
+  const count = (v) => { const n = v === 'clip' ? S.clips.length + S.clipImgs.length : v === 'shelf' ? S.shelf.length : 0; return n ? `<small>${n}</small>` : ''; };
+  const sub = grp && grp[3].length > 1 ? `<div class="subnav" data-g="${grp[0]}">${grp[3].map(([v, ic, label]) => `<button class="st ${as === v ? 'on' : ''}" data-a="page" data-v="${pageV(v)}">${icon(ic, 15)}<span>${label}</span>${count(v)}</button>`).join('')}</div>` : '';
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
   const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="Новый таймер">${icon('timer')}<sup>+</sup></button>`;
   const player = page === 'act' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
-  return `<div class="nav">${nav}</div><div class="body" data-page="${page}">${body}</div><div class="foot">${tabs}${plus}<span class="grow"></span>${player}<button class="cap small" data-a="collapse">${icon('up', 14)}Свернуть</button><button class="tab" data-a="hide" aria-label="Спрятать островок совсем" title="Спрятать совсем — вернуть: колесо вниз у края экрана или Ctrl+Shift+Пробел">${icon('eyeoff')}</button></div>`;
+  return `<div class="nav">${nav}</div>${sub}<div class="body" data-page="${page}">${body}</div><div class="foot">${tabs}${plus}<span class="grow"></span>${player}<button class="cap small" data-a="collapse">${icon('up', 14)}Свернуть</button><button class="tab" data-a="hide" aria-label="Спрятать островок совсем" title="Спрятать совсем — вернуть: колесо вниз у края экрана или Ctrl+Shift+Пробел">${icon('eyeoff')}</button></div>`;
 }
 
 // Меняющиеся цифры и полоски — без пересборки разметки, чтобы не терять нажатия.

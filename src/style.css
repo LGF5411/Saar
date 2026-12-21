@@ -853,3 +853,19 @@ html.reduce-motion #ring rect.spin, html.reduce-motion .dl-go i { animation: non
 .msg > svg:last-child { align-self: center; color: var(--muted); }
 /* Перерыв: жучок потягивается крупно. */
 .art.bug-art { color: var(--text); background: var(--fill); }
+
+/* ---------- пять вкладок по делам и подвкладки внутри (0.30) ---------- */
+.nav { gap: 4px; }
+.nt { flex: 1 1 0; min-width: 0; height: 58px; padding: 0 6px; gap: 6px; font-size: 12px; }
+.nt.gear { flex: 0 0 58px; }
+.nt.gear .nt-dot { top: 13px; right: 14px; }
+.subnav { position: relative; display: flex; gap: 4px; margin: -4px -2px 12px; }
+.subnav > * { position: relative; z-index: 1; }
+.subnav > .tabglow { position: absolute; z-index: 0; left: 0; top: 0; border-radius: 17px; background: var(--fill-hover); transform-origin: left center; pointer-events: none; }
+.st { height: 34px; padding: 0 14px; border-radius: 17px; display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; white-space: nowrap; transition: color 0.15s ease, background 0.15s ease, scale 0.2s ease; }
+.st:hover { color: var(--text); background: var(--fill); }
+.st:active { scale: 0.95; }
+.st.on { color: var(--text); }
+.st.on svg { color: var(--system); }
+.st small { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: var(--fill); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.st.on small { background: rgba(158, 192, 255, 0.18); color: var(--system); }

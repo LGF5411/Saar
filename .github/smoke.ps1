@@ -31,16 +31,34 @@ function Shot($name) {
 }
 function Click { [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
 # Нажать на кнопку островка по её имени: программа сама пишет в журнал, где какие кнопки (строка «ui: map»).
+# 0.30: пять вкладок по делам, остальные страницы — подвкладки внутри: нет страницы в карте — сначала её вкладка.
+$script:pageRoot = @{ weather = 'home'; city = 'home'; day = 'home'; ai = 'home'; add = 'home'; text = 'screen'; shelf = 'clip'; control = 'pc'; game = 'pc' }
 function Tap($key, $wait = 2) {
   $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
   if (-not $line) { "tap $key : no map" | Out-File -Append shots\info.txt; return }
   $map = $line.Substring(8) | ConvertFrom-Json
   $pt = $map.$key
+  if ($pt) { $pt = @(([int](($b.Width - 760) / 2) + $pt[0]), $pt[1]) }
+  elseif ($key -like 'page:*' -and $script:pageRoot.ContainsKey($key.Substring(5))) {
+    Tap "page:$($script:pageRoot[$key.Substring(5)])" 2
+    $pt = Pos $key
+  }
   if (-not $pt) { "tap $key : not found in $($line.Substring(8))" | Out-File -Append shots\info.txt; return }
-  [M]::SetCursorPos([int](($b.Width - 760) / 2) + $pt[0], $pt[1]) | Out-Null
+  [M]::SetCursorPos($pt[0], $pt[1]) | Out-Null
   Start-Sleep -Milliseconds 700; Click; Start-Sleep $wait
   "tap $key ok" | Out-File -Append shots\info.txt
 }
+function Pos($key) {
+  for ($i = 0; $i -lt 10; $i++) {      # кнопка могла только что появиться: карта пишется через 0,7 с после показа
+    $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
+    $pt = if ($line) { ($line.Substring(8) | ConvertFrom-Json).$key } else { $null }
+    if ($pt) { return @(([int](($b.Width - 760) / 2) + $pt[0]), $pt[1]) }
+    Start-Sleep -Milliseconds 300
+  }
+  return $null
+}
+# Навести курсор на кнопку: капля под курсором не уходит — так нажатие не опаздывает к её 5 с (машина проверки медленная).
+function Hover($key) { $t = Pos $key; if ($t) { [M]::SetCursorPos($t[0], $t[1]) | Out-Null; Start-Sleep -Milliseconds 900 } else { "hover $key : not found" | Out-File -Append shots\info.txt } }
 function Hotkey($vk) {   # Ctrl+Alt+клавиша
   [M]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [M]::keybd_event($vk, 0, 0, [UIntPtr]::Zero)
   Start-Sleep -Milliseconds 80
@@ -190,6 +208,8 @@ Tap "#text" 2
 Tap "text-op:1" 2; Shot "32-text-upper"
 Tap "page:home" 2
 Tap "page:control" 6; Shot "33-control"
+# 0.30: под подвкладками «Управление» длиннее карточки — «Питание» внизу: сначала прокрутить (карта перепишется сама)
+[M]::SetCursorPos([int]($b.Width / 2), 420) | Out-Null; Start-Sleep 1; Wheel -600; Start-Sleep 2; Shot "33b-control-scrolled"
 Tap "power:lock" 2
 Tap "open" 3
 Tap "page:home" 2
@@ -317,17 +337,6 @@ function DragPath($pts, $hold = 400) {
   Start-Sleep -Milliseconds $hold
   [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
-function Pos($key) {
-  for ($i = 0; $i -lt 10; $i++) {      # кнопка могла только что появиться: карта пишется через 0,7 с после показа
-    $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
-    $pt = if ($line) { ($line.Substring(8) | ConvertFrom-Json).$key } else { $null }
-    if ($pt) { return @(([int](($b.Width - 760) / 2) + $pt[0]), $pt[1]) }
-    Start-Sleep -Milliseconds 300
-  }
-  return $null
-}
-# Навести курсор на кнопку: капля под курсором не уходит — так нажатие не опаздывает к её 5 с (машина проверки медленная).
-function Hover($key) { $t = Pos $key; if ($t) { [M]::SetCursorPos($t[0], $t[1]) | Out-Null; Start-Sleep -Milliseconds 900 } else { "hover $key : not found" | Out-File -Append shots\info.txt } }
 Tap "page:shelf" 3
 $t = Pos "shelf-item:0"
 if ($t) { "probe tile: $([W]::Chain($t[0], $t[1]))" | Out-File -Append shots\info.txt; DragPath @(@($t[0], $t[1]), @(60, 520, 700, "out-target")); Start-Sleep 3; Shot "44-shelf-drag-out" }
