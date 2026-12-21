@@ -32,7 +32,7 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount, GetTickCount64};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
@@ -514,30 +514,45 @@ pub fn set_clipboard_text(text: &str) -> bool {
 
 /* ---------- микрофон ---------- */
 
-/// Какая программа сейчас пользуется микрофоном (Windows ведёт этот учёт в реестре).
-pub fn mic_in_use() -> Option<String> {
+/// Какие программы сейчас пользуются микрофоном (Windows ведёт этот учёт в реестре).
+/// После сбоя или пропавшего питания запись остаётся «включённой» навсегда — такие не считаются:
+/// начата раньше, чем включили компьютер, или самой программы уже нет.
+pub fn mics_in_use() -> Vec<String> {
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
     const STORE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone";
-    let active = |key: &RegKey| -> Option<String> {
-        key.enum_keys().flatten().find(|name| {
-            key.open_subkey(name)
-                .ok()
-                .and_then(|sub| sub.get_value::<u64, _>("LastUsedTimeStop").ok())
-                .map(|stop| stop == 0)
-                .unwrap_or(false)
-        })
+    const SECOND: u64 = 10_000_000;                             // время в реестре — в сотнях наносекунд от 1601 года
+    const EPOCH_1970: u64 = 116_444_736_000_000_000;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64 / 100 + EPOCH_1970).unwrap_or(0);
+    let boot = now.saturating_sub(unsafe { GetTickCount64() } * 10_000);
+    let active = |key: &RegKey| -> Vec<String> {
+        key.enum_keys()
+            .flatten()
+            .filter(|name| {
+                let Ok(sub) = key.open_subkey(name) else { return false };
+                let time = |value: &str| sub.get_value::<u64, _>(value).ok();
+                time("LastUsedTimeStop") == Some(0) && time("LastUsedTimeStart").map_or(true, |start| start + 60 * SECOND >= boot)
+            })
+            .collect()
     };
-    let root = RegKey::predef(HKEY_CURRENT_USER).open_subkey(STORE).ok()?;
+    let Ok(root) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(STORE) else { return Vec::new() };
     // Обычные программы записаны путём к exe, где «\» заменён на «#».
-    if let Some(name) = root.open_subkey("NonPackaged").ok().and_then(|key| active(&key)) {
-        let exe = name.rsplit('#').next().unwrap_or(&name);
-        return Some(pretty(exe.trim_end_matches(".exe").trim_end_matches(".EXE")));
-    }
+    let mut list: Vec<String> = root
+        .open_subkey("NonPackaged")
+        .map(|key| active(&key))
+        .unwrap_or_default()
+        .iter()
+        .map(|name| name.rsplit('#').next().unwrap_or(name))
+        .filter(|exe| crate::exe_running(exe))
+        .map(|exe| pretty(exe.trim_end_matches(".exe").trim_end_matches(".EXE")))
+        .collect();
     // Программы из магазина — именем пакета: «Издатель.Программа_код».
-    let name = active(&root)?;
-    let short = name.split('_').next().unwrap_or(&name);
-    Some(pretty(short.rsplit('.').next().unwrap_or(short)))
+    list.extend(active(&root).iter().map(|name| {
+        let short = name.split('_').next().unwrap_or(name);
+        pretty(short.rsplit('.').next().unwrap_or(short))
+    }));
+    list.dedup();
+    list
 }
 
 fn pretty(name: &str) -> String {
@@ -919,6 +934,33 @@ pub fn power_plan(high: bool) -> bool {
     let scheme = if high { "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c" } else { "381b4222-f694-41f0-9685-ff5bb260df2e" };
     std::process::Command::new("powercfg")
         .args(["/setactive", scheme])
+        .creation_flags(NO_WINDOW)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+/// Какая схема питания включена сейчас (её GUID) — после игры вернуть именно её, а не «Сбалансированную».
+/// powercfg пишет на языке Windows, но GUID в строке одинаков на любом языке.
+pub fn power_scheme() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new("powercfg").arg("/getactivescheme").creation_flags(NO_WINDOW).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    text.split(|c: char| !(c.is_ascii_hexdigit() || c == '-'))
+        .find(|w| w.len() == 36 && w.matches('-').count() == 4)
+        .map(|w| w.to_ascii_lowercase())
+}
+
+/// Включить схему питания по её GUID (ту, что была до игры).
+pub fn power_set(guid: &str) -> bool {
+    use std::os::windows::process::CommandExt;
+    const NO_WINDOW: u32 = 0x0800_0000;
+    if guid.len() != 36 || !guid.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return false;
+    }
+    std::process::Command::new("powercfg")
+        .args(["/setactive", guid])
         .creation_flags(NO_WINDOW)
         .status()
         .map(|s| s.success())

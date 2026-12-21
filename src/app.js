@@ -27,12 +27,12 @@ const GROUPS = [
   ['screen', 'crop', 'Экран', [['screen', 'crop', 'Снимок и запись'], ['text', 'text', 'Текст']]],
   ['pocket', 'pocket', 'Карман', [['clip', 'clip', 'Буфер'], ['shelf', 'tray', 'Полка']]],
   ['note', 'edit', 'Заметки', [['note', 'edit', 'Заметки']]],
-  ['sys', 'cpu', 'Система', [['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра']]],
+  ['sys', 'cpu', 'Система', [['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['scenes', 'wand', 'Сценарии']]],
 ];
 // Страницы без своей подвкладки подсвечивают ту, из которой в них попадают.
-const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip' };
+const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip' };
 const groupOf = (page) => GROUPS.find((g) => g[3].some((x) => x[0] === (PAGE_AS[page] || page))) || null;
-const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316 };
+const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, call: 132 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
 // Сервисы, которые удобно держать в мини-окне (предлагаются при добавлении в док).
@@ -81,13 +81,13 @@ const S = {
   stats: null, cpuHist: [], gpuHist: [],
   clips: [],         // история буфера обмена: только в памяти, после перезапуска пусто
   copied: -1,        // какой элемент истории только что скопирован
-  mic: { app: null, muted: null },
+  mic: { app: null, apps: [], muted: null },      // кто держит микрофон: главная программа и все
   note: store.get('note', ''), rates: store.get('rates', null), ratesAt: store.get('ratesAt', 0), calc: null, ai: store.get('ai', 'duck'), aiq: store.get('aiq', ''), aiOut: store.get('aiOut', 'mini'),
   reminders: store.get('reminders', []), remError: false,
   gameOn: store.get('game', true), game: false, perf: false, perfFail: false, procs: null,
   // Строка в игре: где (своё место для игры важнее общего), сколько показывать, счётчик кадров и его разрешение.
   barSide: store.get('barSide', 'right'), barSides: store.get('barSides', {}), barMode: store.get('barMode', 'standard'),
-  gameExe: '', fps: null, ping: null, fpsOn: store.get('fpsOn', true), pmAccess: null, pmTool: true, pmBusy: false, pmMsg: '',
+  gameExe: store.get('lastGame', ''), fps: null, ping: null, fpsOn: store.get('fpsOn', true), pmAccess: null, pmTool: true, pmBusy: false, pmMsg: '',
   auto: null, version: '',
   upd: { state: 'idle' }, updSeen: store.get('updSeen', ''), updLater: false,   // обновление: состояние проверки и скачивания
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
@@ -103,6 +103,16 @@ const S = {
   msgOn: store.get('msgOn', false), msgAccess: '', msgs: [], msgMute: store.get('msgMute', []),
   // Перерывы: жучок мягко зовёт размяться после стольких минут за компьютером без перерыва.
   breakOn: store.get('breakOn', true), breakEvery: store.get('breakEvery', 60),
+  // Сценарии (0.31): что Saar делает сам — игра, вечер, фокус, созвон; включено каждое отдельно.
+  sc: { game: true, evening: true, focus: true, call: true, ...store.get('scenes', {}) },
+  gameClose: store.get('gameClose', {}),   // что закрывать при запуске игры: { 'cs2.exe': ['chrome.exe', …] }
+  gamePower: store.get('gamePower', false), gameSess: store.get('gameSess', null), gameBack: null,   // высокая производительность на время игры; идущая игра (переживает перезапуск Saar); что вернуть
+  eveBri: store.get('eveBri', 40), eveFrom: store.get('eveFrom', 'sun'), eve: store.get('eve', null),   // вечер: до какой яркости, с какого часа; что было днём
+  callApp: '', micAt: 0, callAt: 0, callSkip: store.get('callSkip', []),         // созвон: чья программа и с какого времени (от 4 с)
+  quietErr: '',                             // «Не беспокоить» в Windows на время фокуса: почему не включилось
+  hold: '', held: 0,                        // почему сообщения сейчас ждут и сколько пришло
+  hintsOn: store.get('hintsOn', true), hint: null, used: store.get('used', {}), hintsSeen: store.get('hintsSeen', []),   // подсказки жучка
+  fresh: null,                              // только что скопировал или снял экран — карточка откроется на этом
 };
 
 /* ---------- заметки и списки дел ---------- */
@@ -362,7 +372,7 @@ listen('clip-image', (e) => {
   invoke('note', { text: `ui clip-image ${img.w}x${img.h}${img.own ? ' own' : ''}` });
   render();
   // Снимок экрана сделал сам Saar — подсказка перебила бы его результат. Свёрнутый островок — капля, раскрытая карточка — тихая подсказка.
-  if (!img.own && !(S.mode === 'compact' && imageOffer(img))) shotTip(img);
+  if (!img.own) imageOffer(img);
 });
 
 /* ---------- полка файлов ---------- */
@@ -408,7 +418,7 @@ async function shelfAdd(paths, from) {
   invoke('note', { text: `shelf add ${fresh.length}/${all.length} from=${from}` });
   if (!fresh.length) { shelfSay(all.length ? 'эти файлы уже на полке' : 'в буфере нет файлов — скопируй их в Проводнике (Ctrl+C)', 'info'); return; }
   S.shelf = [...fresh.map((path) => ({ path, added: Date.now(), name: baseName(path) })), ...S.shelf].slice(0, SHELF_MAX);
-  saveShelf();
+  saveShelf(); used('shelf');
   shelfSay(`положил ${files(fresh.length)}`, 'tray');
   await shelfRefresh(fresh);
 }
@@ -657,6 +667,11 @@ function quickTry(raw) {
   const t = raw.trim();
   if (!t) return null;
   let m;
+  if (/^(?:\?|？|помощь|допомога|help|команды|что умеешь\??)$/i.test(t)) return { kind: 'help', ic: 'info', text: 'Что умеет строка: нажми пример — он встанет сюда', hint: 'Esc — закрыть' };
+  if ((m = t.match(/^(?:фокус|focus)(?:\s+(\d{1,3})\s*(?:мин\S*|хв\S*|m|min)?)?$/i)) || (m = t.match(/^(?:работа|робота|work)\s+(\d{1,3})\s*(?:мин\S*|хв\S*|m|min)?$/i))) {
+    const min = Math.max(1, Math.min(240, Number(m[1] || 50)));
+    return { kind: 'focus', ic: 'focus', text: `Фокус ${durText(min)}${S.sc.focus ? ' · сообщения подождут' : ''}`, hint: 'Enter — начать', min };
+  }
   if (/^(напомни|нагадай|remind)/i.test(t)) {
     const r = parseReminder(t.replace(/^(нагадай|remind(\s+me)?)\s*/i, 'напомни '));
     return r ? { kind: 'rem', ic: 'bell', text: `Напомнить ${remWhen(r.at)}: ${r.text}`, hint: 'Enter — добавить', r }
@@ -714,17 +729,24 @@ function askShow() {
   box.classList.toggle('claude', !!(q && q.bug));
   box.querySelector(':scope > b').textContent = q ? q.text : '';
   box.querySelector(':scope > span').textContent = q ? q.hint : '';
-  if (row) row.innerHTML = q && q.kind === 'app' ? q.apps.slice(1).map((a) => `<button class="cap small" data-a="quick-app" data-v="${esc(a.id)}">${appIconHTML(a, 16)}${esc(a.name)}</button>`).join('') : '';
+  row && row.classList.toggle('help', !!(q && q.kind === 'help'));
+  if (row) row.innerHTML = q && q.kind === 'app' ? q.apps.slice(1).map((a) => `<button class="cap small" data-a="quick-app" data-v="${esc(a.id)}">${appIconHTML(a, 16)}${esc(a.name)}</button>`).join('')
+    : q && q.kind === 'help' ? QUICK_HELP.map(([ic, ex, shown, note]) => `<button class="cap small qx" data-a="quick-ex" data-v="${esc(ex)}">${icon(ic, 14)}${esc(shown)}${note ? `<small>${esc(note)}</small>` : ''}</button>`).join('') : '';
+  if (S.mode === 'open') layout();      // плашка и примеры меняют высоту карточки: длинная — прокручивается внутри
+  if (selftest) { clearTimeout(mapTimer); mapTimer = setTimeout(writeMap, 700); }      // примеры «?» — новые кнопки: проверке нужна карта
 }
 // Enter в строке: сделать то, что показано на плашке. Нечего — значит, это поиск.
 function quickRun() {
   const q = S.quick; if (!q) return false;
   const el = $('#ask');
   const done = (what) => { if (el) el.value = ''; S.quick = null; invoke('note', { text: 'quick ' + what }); typing(false); setMode('compact'); };
-  if (q.kind === 'calc') return calcCopy();
+  if (q.kind === 'help') return true;      // Enter на «?» ничего не ищет
+  if (q.kind === 'calc') { used('calc'); return calcCopy(); }
+  if (q.kind === 'focus') { done('focus ' + q.min); startFocus(q.min); return true; }
   if (q.kind === 'timer') { addTimer(q.min, q.name || `Таймер на ${durText(q.min)}`); done('timer ' + q.min); return true; }
   if (q.kind === 'rem') {
     if (!q.r) return true;
+    used('remind');
     S.reminders.push(q.r); store.set('reminders', S.reminders);
     done('reminder'); toast('bell', 'Напомню', remWhen(q.r.at), null); return true;
   }
@@ -810,12 +832,15 @@ function tipOf(t, text) {
   return null;
 }
 function clipTip(text) {
-  if (!S.tips || S.game || S.mode === 'hidden') return;
+  if (S.game || S.mode === 'hidden') return;
   const t = text.trim();
   if (!t) return;
   const tip = t.length <= 2000 ? tipOf(t, text) : null;
   if (tip === 'wait') return;
-  if (S.mode === 'compact' && clipDrop(t, tip)) return;      // свёрнутый островок: «Скопировано» и капля с действиями
+  const a = clipActs(t, tip);
+  freshSet(a.kind, { src: text, ...a });                     // раскроешь островок в ближайшие минуты — карточка откроется на этом
+  if (!S.tips) return;
+  if (S.mode === 'compact' && offer('clip', a.acts, a.say)) return;      // свёрнутый островок: «Скопировано» и капля с действиями
   if (!tip) return;                                          // раскрытая карточка: тихая подсказка, как раньше
   S.tip = tip; S.tipCopied = null;
   notify('clip-tip', tip.ic, tip.title, tip.sub, 7000, true);
@@ -824,11 +849,6 @@ function clipTip(text) {
 // Скриншот (Win+Shift+S) или картинка с текстом на другом языке → тихая подсказка «Перевести скриншот?».
 // Текст распознаётся на этом ПК; в сервис перевода уходит, только если нажать «Перевести».
 const shotSeen = new Set();
-function shotTip(img) {
-  if (!S.tips || S.game || S.mode === 'hidden' || shotSeen.has(img.id)) return;
-  shotSeen.add(img.id);
-  invoke('clip_image_text', { id: img.id }).then((text) => shotTipFrom(img, text)).catch(() => {});
-}
 // Распознанный текст снимка: сколько в нём букв и не на чужом ли он языке (тогда tr — готовая подсказка перевода).
 function shotText(text) {
   const t = String(text || '').replace(/[ \t]+/g, ' ').trim();
@@ -998,7 +1018,8 @@ function setBarMode(mode) {
 listen('game', (e) => {
   const p = e.payload, on = p && typeof p === 'object' ? !!p.on : !!p;
   S.game = on;
-  if (on) { S.gameExe = (p && p.exe) || ''; S.fps = null; S.ping = null; }      // имя игры остаётся после неё — для настроек на вкладке
+  if (on) { S.gameExe = (p && p.exe) || ''; S.fps = null; S.ping = null; if (S.gameExe) store.set('lastGame', S.gameExe); }      // имя игры остаётся после неё — для настроек на вкладке
+  if (on) gameStart(S.gameExe, (p && p.pid) || 0); else gameAt = 0;
   invoke('note', { text: 'game=' + S.game + (on ? ` exe=${S.gameExe} side=${barSide()} mode=${S.barMode}` : '') });
   if (S.game) setMode('hidden'); else if (S.mode === 'hidden') setMode('compact');
   barText = ''; gameBar(); layout();
@@ -1051,7 +1072,7 @@ function presentNote(mode) {
 function loadProcs() {
   S.procs = null; render();
   invoke('top_apps').then((list) => {
-    S.procs = list || [{ name: 'chrome.exe', cpu: 12, ram_mb: 2380, count: 24 }, { name: 'Telegram.exe', cpu: 1, ram_mb: 410, count: 1 }, { name: 'Figma.exe', cpu: 3, ram_mb: 1260, count: 6 }, { name: 'steamwebhelper.exe', cpu: 0, ram_mb: 520, count: 7 }];
+    S.procs = list || [{ name: 'chrome.exe', cpu: 12, ram_mb: 2380, count: 24 }, { name: 'Telegram.exe', cpu: 1, ram_mb: 410, count: 1 }, { name: 'Figma.exe', cpu: 3, ram_mb: 1260, count: 6 }, { name: 'steamwebhelper.exe', cpu: 0, ram_mb: 520, count: 7, keep: true }];
     render();
   });
 }
@@ -1090,11 +1111,19 @@ function pageGame() {
   const mem = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' ГБ' : mb + ' МБ');
   const rows = S.procs == null ? `<div class="hint pad">${icon('gauge', 13)}замеряю нагрузку…</div>`
     : !S.procs.length ? `<div class="hint pad">${icon('check', 13)}Тяжёлых программ в фоне нет</div>`
-    : S.procs.map((p) => { const ask = S.confirm === 'close:' + p.name; return `<div class="proc"><span class="p-name">${esc(p.name.replace(/\.exe$/i, ''))}${p.count > 1 ? `<small>×${p.count}</small>` : ''}</span><span class="p-val">${icon('cpu', 13)}${p.cpu}%</span><span class="p-val">${icon('ram', 13)}${mem(p.ram_mb)}</span><button class="cap small ${ask ? 'ask' : ''}" data-a="proc-close" data-v="${esc(p.name)}">${icon('x', 14)}${ask ? 'Точно закрыть?' : 'Закрыть'}</button></div>`; }).join('');
+    : S.procs.map((p) => {
+      const ask = S.confirm === 'close:' + p.name;
+      // Сценарий «Игра»: отметить, что закрывать при запуске этой игры (саму игру — нельзя).
+      const mine = S.sc.game && S.gameExe && p.name.toLowerCase() !== S.gameExe.toLowerCase(), can = mine && !p.keep, picked = can && (S.gameClose[S.gameExe] || []).includes(p.name);
+      const pick = mine && p.keep ? '<span class="p-keep" title="Магазин игр или античит: закрыть его — закрыть и игру">нужна игре</span>' : can ? `<button class="cap small ${picked ? 'on' : ''}" data-a="game-pick" data-v="${esc(p.name)}" title="${picked ? 'Не закрывать' : 'Закрывать'} при запуске ${esc(gameName(S.gameExe))}">${icon(picked ? 'check' : 'gamepad', 14)}При игре</button>` : '';
+      return `<div class="proc"><span class="p-name">${esc(p.name.replace(/\.exe$/i, ''))}${p.count > 1 ? `<small>×${p.count}</small>` : ''}</span><span class="p-val">${icon('cpu', 13)}${p.cpu}%</span><span class="p-val">${icon('ram', 13)}${mem(p.ram_mb)}</span>${pick}<button class="cap small ${ask ? 'ask' : ''}" data-a="proc-close" data-v="${esc(p.name)}">${icon('x', 14)}${ask ? 'Точно закрыть?' : 'Закрыть'}</button></div>`;
+    }).join('');
   return `
     <div class="set">${icon('gamepad', 18)}<span class="grow">Игровой режим<small>в игре вместо капсулы строка с FPS и нагрузкой, сообщения молчат; показать островок — Ctrl+Shift+Пробел</small></span>${sw('game-toggle', S.gameOn, 'Игровой режим')}</div>
     ${S.gameOn ? barSettings() : ''}
-    <div class="set">${icon('bolt', 18)}<span class="grow">Максимальная производительность<small>${S.perfFail ? 'в этой Windows такой схемы питания нет — включить не удалось' : 'схема питания Windows на время игры; потом выключи — меньше шума и нагрева'}</small></span>${sw('perf-toggle', S.perf, 'Максимальная производительность')}</div>
+    <div class="set">${icon('bolt', 18)}<span class="grow">Максимальная производительность<small>${S.perfFail ? 'в этой Windows такой схемы питания нет — включить не удалось' : S.sc.game ? 'схема питания Windows — включить сейчас вручную' : 'схема питания Windows на время игры; потом выключи — меньше шума и нагрева'}</small></span>${sw('perf-toggle', S.perf, 'Максимальная производительность')}</div>
+    ${S.sc.game ? `<div class="set">${icon('wand', 18)}<span class="grow">Включать её сама на время игры<small>сценарий «Игра»: игра закрылась — вернётся схема, что была</small></span>${sw('game-power', S.gamePower, 'Максимальная производительность на время игры')}</div>` : ''}
+    ${gameSceneHTML()}
     <div class="sect">${icon('gauge', 13)}Кто сейчас нагружает компьютер<span class="grow"></span><button class="cap small" data-a="proc-refresh">${icon('restart', 14)}Обновить</button></div>
     <div class="scroll">${rows}</div>
     <div class="hint pad">${icon('info', 13)}«Закрыть» завершает программу сразу: несохранённое в ней пропадёт. Системные процессы в список не попадают.</div>`;
@@ -1216,7 +1245,7 @@ function recHTML() {
 listen('rec', (e) => {
   const p = e.payload || {};
   S.recBusy = false;
-  if (p.on) { S.rec = { at: Date.now(), audio: !!p.audio }; S.recLast = null; S.current = 'rec'; }
+  if (p.on) { S.rec = { at: Date.now(), audio: !!p.audio }; S.recLast = null; S.current = 'rec'; used('rec'); }
   else {
     S.rec = null; S.recLast = p.result || null;
     if (S.current === 'rec') S.current = null;
@@ -1229,6 +1258,8 @@ listen('rec', (e) => {
   render();
 });
 listen('snip', (e) => {
+  const sk = e.payload && e.payload.kind;
+  used(sk === 'tr' ? 'trscreen' : sk === 'ask' ? 'askscreen' : sk === 'color' ? 'color' : '');
   if (e.payload && e.payload.kind === 'ask') {      // «Спросить Claude»: снимок в буфере, окно Claude открывает сам Saar
     invoke('note', { text: `ui ask ok=${e.payload.ok}` });
     if (!e.payload.ok) toast('info', 'Снимок не получился', 'ещё раз');
@@ -1368,6 +1399,9 @@ document.addEventListener('pointerup', () => {
 // Вечером — «День в цифрах»: сколько за компьютером, в играх и с музыкой. Считает сам Saar (sys/src/day.rs),
 // только на этом ПК. Никаких упрёков: только цифры и то, что было хорошего.
 let dayTest = false;    // проверка на GitHub (SAAR_DAY_TEST): утро сразу, вечер через 30 секунд
+// Проверка сценариев (SAAR_SCENE_TEST, в браузере ?scene): вечер наступает, когда его включили, и проходит за минуту;
+// подсказка жучка — после фокуса; для «игры» проверки (powershell.exe) заранее выбран Блокнот.
+let sceneTest = false, eveTestNight = false;
 // День начинается в 5:00, как в подсчёте у Saar: ночная игра — ещё вчерашний вечер.
 function dayKey(d = new Date()) { const x = new Date(d.getTime() - 5 * 3600e3); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; }
 const hm = (secs) => { const m = Math.round((secs || 0) / 60); return m < 1 ? 'меньше минуты' : m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ' ' + (m % 60) + ' мин' : ''}`; };
@@ -1433,6 +1467,7 @@ listen('day', (e) => {
   if (before && before !== p.date) helloCheck('day');     // новый день начался, пока Saar работал
   eveningCheck();
   breakCheck();
+  hintCheck();
   const cur = topOf(), k = cur && cur.kind === 'notice' && cur.n.key;
   if (S.mode === 'open' && (S.page === 'day' || (!S.page && (k === 'day' || k === 'hello')))) loadDays();
   render();
@@ -1458,7 +1493,7 @@ function weekChart(key) {
   }).join('')}</div><div class="dw-key"><i></i>за ПК<i class="g"></i>из них игры</div></div>`;
 }
 const doneText = (done) => {
-  const parts = [['timer', ['таймер', 'таймера', 'таймеров']], ['todo', ['дело', 'дела', 'дел']], ['shot', ['снимок', 'снимка', 'снимков']], ['tr', ['перевод', 'перевода', 'переводов']], ['rec', ['запись', 'записи', 'записей']], ['rest', ['перерыв', 'перерыва', 'перерывов']]]
+  const parts = [['timer', ['таймер', 'таймера', 'таймеров']], ['todo', ['дело', 'дела', 'дел']], ['shot', ['снимок', 'снимка', 'снимков']], ['tr', ['перевод', 'перевода', 'переводов']], ['rec', ['запись', 'записи', 'записей']], ['rest', ['перерыв', 'перерыва', 'перерывов']], ['focus', ['фокус', 'фокуса', 'фокусов']]]
     .filter(([k]) => done && done[k]).map(([k, w]) => `${done[k]}\u00a0${plural(done[k], w)}`);      // число и слово не разрываются
   return parts;
 };
@@ -1602,7 +1637,7 @@ let restAt = 0, restTip = 0, breakTest = false;      // раньше этого 
 function breakCheck() {
   const d = S.day;
   if (!S.breakOn || !d || d.streak == null || (isDemo && !breakTest)) return;
-  if (S.game || S.rec || S.mic.app || d.film) return;                        // игра, запись, звонок, кино — не время
+  if (S.game || S.rec || S.callApp || d.film || focusNow()) return;          // игра, запись, звонок, кино, фокус — не время
   if (S.timers.some((t) => t.rest && !t.done) || S.notices.some((n) => n.key === 'rest')) return;
   if (store.get('restSkip', '') === dayKey()) return;                         // «Не сегодня»
   const every = breakTest ? 150 : S.breakEvery * 60;
@@ -1676,7 +1711,8 @@ function msgEnable(on) {
 listen('toast', (e) => {
   const m = e.payload; if (!m || S.msgMute.includes(m.aumid)) return;
   S.msgs = [m, ...S.msgs.filter((x) => x.id !== m.id)].slice(0, 30);
-  if (S.game || S.rec) { render(); return; }
+  const why = holdWhy();      // игра, запись, фокус, созвон — молча в список; потом одной строкой
+  if (why) { S.held++; invoke('note', { text: `msg held why=${why} n=${S.held} app=${m.app}` }); render(); return; }
   notify('msg', 'bell', m.title || m.app, m.body || '', 30 * 60e3, true);
   invoke('note', { text: `msg shown app=${m.app} count=${S.msgs.length}` });
 });
@@ -1687,6 +1723,559 @@ listen('toast-gone', (e) => {
   render();
 });
 listen('toasts-access', (e) => { S.msgAccess = e.payload || ''; invoke('note', { text: 'msg access ' + S.msgAccess }); render(); });
+
+/* ---------- сценарии (0.31) ---------- */
+// Что Saar делает сам, без похода в меню (его просьба 21.12 «автоматизировать некоторые функции»):
+// игра — закрыть выбранное для этой игры и вернуть после; вечер — яркость мониторов после заката, утром как было;
+// фокус — таймер, при котором сообщения ждут до конца и молчит сам Windows; созвон — микрофон занят: островок маленький.
+const saveScenes = () => store.set('scenes', S.sc);
+const appLabel = (name) => String(name || '').replace(/\.exe$/i, '');
+const closedNames = (list) => (list || []).map((c) => c.title || appLabel(c.name)).join(', ');      // «Google Chrome, Discord»
+const msgsWord = (n) => `${n} ${plural(n, ['сообщение', 'сообщения', 'сообщений'])}`;
+const waitMsgs = (n) => `${plural(n, ['ждёт', 'ждут', 'ждут'])} ${msgsWord(n)}`;
+const focusNow = () => S.timers.find((t) => t.focus && !t.done && t.end);
+// Держит микрофон, но это не созвон: сам Windows (службы, голосовой ввод, страница «Звук»), видеокарта (повтор игры, шумоподавление),
+// программы мыши, клавиатуры и звука, изменение голоса, запись и монтаж. Ещё — голосовой чат самой игры и то, что он отметил сам.
+const MIC_TOOLS = new RegExp(`^(${[
+  'svchost|rundll32|dllhost|explorer|bcastdvr|igfx|speech|voiceaccess|immersivecontrolpanel|cbs$|core$',
+  'nv|rtx|amd|radeon',
+  'lghub|lcore|logi|razer|steelseries|icue|corsair|ngenuity|hyperx|armoury|asus|elgato|wavelink|stream ?deck|nahimic|sonic|realtek|rtk|dolby|waves',
+  'voicemod|voicemeeter|clownfish|krisp|audiorelay',
+  'obs(32|64)?$|streamlabs|xsplit|medal|overwolf|outplayed|bandicam|sharex|audacity|adobe|afterfx|resolve|capcut|windowssoundrecorder|windowscamera|screensketch|snippingtool',
+].join('|')})`, 'i');
+const callOk = (a) => !S.callSkip.includes(a) && !MIC_TOOLS.test(a) && a.toLowerCase() !== appLabel(S.gameExe).toLowerCase();
+const callNow = () => !!(S.sc.call && !S.game && S.callApp && S.micAt && Date.now() - S.micAt >= 4000);
+// Почему сообщения сейчас ждут (в капсулу не выходят, копятся в список): игра, запись экрана, фокус, созвон.
+function holdWhy() {
+  if (S.game) return 'game';
+  if (S.rec) return 'rec';
+  if (S.sc.focus && focusNow()) return 'focus';
+  if (callNow()) return 'call';
+  return '';
+}
+const HOLD_TEXT = { game: 'за игру', rec: 'за запись экрана', focus: 'за фокус', call: 'за созвон' };
+// Ждать кончилось — пришедшее за это время одной тихой строкой (после игры и записи — при сценарии «Игра»).
+function holdEnd(why) {
+  const n = Math.min(S.held, S.msgs.length);
+  S.held = 0;
+  if (!n || ((why === 'game' || why === 'rec') && !S.sc.game)) return;
+  notify('msg', 'bell', `${msgsWord(n)} ${HOLD_TEXT[why] || ''}`.trim(), '', 30 * 60e3, true, { held: why });
+  invoke('note', { text: `msg summary why=${why} n=${n}` });
+}
+
+// Созвон: программа держит микрофон 4 секунды — островок сжимается до значка и времени; закончился — коротко, сколько длился.
+// Играет музыка — впереди она, а созвон ждёт кружком рядом; замолчала — снова маленький созвон.
+let callWas = false, musicWas = false, silentAt = 0;
+function callTick() {
+  const apps = S.mic.apps || [];
+  const app = S.callApp && apps.includes(S.callApp) && callOk(S.callApp) ? S.callApp : apps.find(callOk) || '';      // пока держит — другие её не сменяют
+  if (app !== S.callApp) { S.callApp = app; S.micAt = app ? Date.now() : 0; S.mic.app = app || apps[0] || null; }
+  const playing = !!(S.media && S.media.playing);
+  if (playing) silentAt = 0; else if (!silentAt) silentAt = Date.now();
+  const music = playing || Date.now() - silentAt < 3000;      // между песнями плеер на миг молчит
+  const on = callNow();
+  if (on && callWas && music !== musicWas && S.mode !== 'open' && S.current === (music ? 'call' : 'media')) {
+    S.current = music ? 'media' : 'call';
+    flow(1200);
+  }
+  musicWas = music;
+  if (on === callWas) return;
+  callWas = on;
+  if (on) {
+    S.callAt = S.micAt;
+    const cur = topOf();
+    if (S.mode === 'open') { /* смотрит в карточку — не подменять её */ }
+    else if (playing) { if (!cur || cur.kind === 'call') S.current = 'media'; }
+    else if (!cur || !['alarm', 'rec'].includes(cur.kind)) S.current = 'call';
+    invoke('note', { text: `scene call start app=${app} music=${playing}` });
+    flow(1200);
+  } else {
+    const min = (Date.now() - (S.callAt || Date.now())) / 60e3;
+    if (S.current === 'call') S.current = null;
+    invoke('note', { text: `scene call end min=${min.toFixed(1)} held=${S.held}` });
+    if (min >= 0.5 && !S.held) toast('mic', 'Созвон окончен', durText(Math.max(1, Math.round(min))), null);
+    flow(1200);
+  }
+}
+
+// Игра: при запуске закрыть выбранное для этой игры (и включить высокую производительность, если выбрано).
+// Закрываю по-хорошему, как крестиком: спросила про сохранение — остаётся открытой. Игра закрылась совсем
+// (а не Alt+Tab) — схема питания возвращается сама, программы — одной кнопкой, браузер — с теми же вкладками.
+const gameSave = () => store.set('gameSess', S.gameSess);
+function gameStart(exe, pid) {
+  if (!S.sc.game || !exe) return;
+  if (S.gameSess && S.gameSess.exe === exe) { if (pid) { S.gameSess.pid = pid; gameSave(); } return; }      // та же игра после Alt+Tab
+  const carry = S.gameSess ? gameEnd('next') : [];      // сразу другая игра: закрытое перед прошлой вернётся после этой
+  const names = (S.gameClose[exe] || []).slice();
+  if (!names.length && !S.gamePower && !carry.length) { invoke('note', { text: `scene game start exe=${exe} nothing to do` }); return; }
+  const g = S.gameSess = { exe, pid: pid || 0, at: Date.now(), closed: carry, left: [], plan: null };
+  gameSave();
+  invoke('note', { text: `scene game start exe=${exe} pid=${g.pid} close=${names.join(',') || '-'} power=${S.gamePower}` });
+  if (names.length) {
+    invoke('close_apps', { names }).then((list) => {
+      const got = list || (T ? [] : names.map((name) => ({ name, path: name, closed: true })));
+      const to = S.gameSess || g;      // пока закрывались, игру могли закрыть или запустить другую
+      to.closed = [...to.closed, ...got.filter((c) => c.closed && !to.closed.some((x) => x.name === c.name))];
+      to.left = got.filter((c) => !c.closed);
+      invoke('note', { text: `scene game closed ${to.closed.map((c) => c.name).join(',') || '-'} left=${to.left.map((c) => c.name).join(',') || '-'}` });
+      if (S.gameSess) gameSave(); else gameOffer(g);
+      render();
+    }).catch(() => {});
+  }
+  if (S.gamePower) {
+    invoke('power_get').then((guid) => { g.plan = guid || ''; if (S.gameSess === g) gameSave(); return invoke('power_plan', { high: true }); })
+      .then((ok) => { if (ok) S.perf = true; }).catch(() => {});
+  }
+}
+let gameAsk = false;
+function gameWatch() {
+  const g = S.gameSess;
+  if (!g || S.game || gameAsk || !T) return;
+  gameAsk = true;
+  invoke('game_alive', { pid: g.pid, exe: g.exe }).then((alive) => {
+    gameAsk = false;
+    if (alive === false && S.gameSess === g) gameEnd('exit');
+  }).catch(() => { gameAsk = false; });
+}
+function gameEnd(why) {
+  const g = S.gameSess;
+  if (!g) return [];
+  S.gameSess = null; gameSave();
+  if (g.plan != null) {
+    (g.plan ? invoke('power_set', { guid: g.plan }) : invoke('power_plan', { high: false })).catch(() => {});
+    S.perf = false;
+  }
+  invoke('note', { text: `scene game end why=${why} exe=${g.exe} min=${Math.round((Date.now() - g.at) / 60e3)} back=${g.closed.map((c) => c.name).join(',') || '-'} plan=${g.plan == null ? '-' : g.plan || 'balanced'}` });
+  if (why === 'next') return g.closed;
+  gameOffer(g);
+  return [];
+}
+// Предложить вернуть закрытое перед игрой (если прошлое предложение ещё висит — вместе с ним).
+function gameOffer(g) {
+  const old = S.notices.some((n) => n.key === 'game-over') ? S.gameBack || [] : [];
+  const back = [...g.closed.filter((c) => c.path), ...old.filter((c) => !g.closed.some((x) => x.name === c.name))];
+  if (!back.length) return;
+  S.gameBack = back;
+  const names = closedNames(back);
+  notify('game-over', 'gamepad', `Игра закрыта · ${gameName(g.exe)}`, `Вернуть ${names}?`, 30 * 60e3, true,
+    { plan: g.plan != null, left: closedNames(g.left) });
+  // Рядом — капля «Вернуть»: одно нажатие, не раскрывая карточку. Только что из игры — подождёт подольше обычной.
+  const n = S.notices.find((x) => x.key === 'game-over');
+  if (n && S.current === n.id) offer('game', [{ id: 'back', text: 'Вернуть', label: `Вернуть ${names}`, run: () => actions['game-back'](n.id) }], null, 12e3);
+}
+function pageGameOver(cur) {
+  const back = S.gameBack || [], left = cur.n.left;
+  return `
+    <div class="row">
+      <div class="art">${icon('gamepad', 26)}</div>
+      <div class="grow"><div class="title">${esc(cur.n.title)}</div><div class="sub wrap">закрыто перед игрой: ${esc(closedNames(back))}${left ? ` · осталось открытым: ${esc(left)} — похоже, спрашивает про сохранение` : ''}${cur.n.plan ? ' · схема питания уже как была' : ''}</div></div>
+    </div>
+    <div class="buttons">
+      <button class="cap fill grow" data-a="game-back" data-v="${cur.id}">${icon('restart', 16)}Вернуть ${back.length === 1 ? esc(closedNames(back)) : 'программы'}</button>
+      <button class="cap" data-a="dismiss" data-v="${cur.id}">Не надо</button>
+    </div>`;
+}
+
+// Вечер: после заката, но не раньше 18:00 (или в выбранный час), яркость мониторов за 20 минут плавно уходит к выбранной;
+// утром (на рассвете, но не позже 8:00) — как было днём. Двигал яркость сам — до утра Saar её не трогает.
+// Идёт игра или он отошёл — подождать: команда монитору может дёрнуть кадр или разбудить погасший экран.
+// Мониторы без DDC/CI яркость по кабелю не меняют — тогда вечер молчит.
+const EVE_BRI = [30, 40, 50, 60, 70];
+const EVE_FROM = ['sun', 19, 20, 21, 22];
+let EVE_RAMP = 20 * 60e3;
+// Восход и закат по широте и долготе (приближение NOAA, точность пара минут) — если погоды нет.
+function sunCalc(lat, lon, d) {
+  const rad = Math.PI / 180, y = d.getFullYear(), base = Date.UTC(y, d.getMonth(), d.getDate());
+  const day = Math.round((base - Date.UTC(y, 0, 1)) / 864e5) + 1;
+  const g = (2 * Math.PI / 365) * (day - 1 + 0.5);
+  const eq = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const cosH = Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl)) - Math.tan(lat * rad) * Math.tan(decl);
+  if (cosH > 1 || cosH < -1) return null;          // полярная ночь или полярный день
+  const ha = Math.acos(cosH) / rad, noon = 720 - 4 * lon - eq;
+  return { rise: new Date(base + (noon - 4 * ha) * 60e3), set: new Date(base + (noon + 4 * ha) * 60e3) };
+}
+function sunToday(d = new Date()) {
+  const w = S.weather;
+  if (w && w.rise && w.set && new Date(w.set).toDateString() === d.toDateString()) return { rise: new Date(w.rise), set: new Date(w.set) };
+  const s = S.city && S.city.lat != null ? sunCalc(S.city.lat, S.city.lon, d) : null;
+  if (s) return s;
+  const at = (h) => { const x = new Date(d); x.setHours(h, 0, 0, 0); return x; };
+  return { rise: at(7), set: at(19) };
+}
+// Когда сегодня начинается вечер и когда утром вернуть дневную яркость. Зимой темнеет к трём часам дня — это ещё не вечер.
+function eveWindow(d = new Date()) {
+  const sun = sunToday(d), start = new Date(d), morning = new Date(d), bySun = S.eveFrom === 'sun';
+  start.setHours(bySun ? 18 : S.eveFrom, 0, 0, 0);
+  const sunset = bySun && sun.set > start;
+  if (sunset) start.setTime(sun.set.getTime());
+  morning.setHours(8, 0, 0, 0);
+  if (sun.rise < morning) morning.setTime(Math.max(sun.rise.getTime(), new Date(d).setHours(5, 0, 0, 0)));
+  return { start, morning, sunset };
+}
+const eveNight = (d = new Date()) => { const w = eveWindow(d); return d >= w.start || d < w.morning; };
+// Какой это вечер: ночью после полуночи — всё ещё вчерашний.
+const eveKey = (d = new Date()) => { const x = new Date(d); if (d < eveWindow(d).morning) x.setDate(x.getDate() - 1); return x.toDateString(); };
+const eveSave = () => store.set('eve', S.eve);
+const eveTol = (m) => Math.max(3, Math.ceil(100 / (m.levels || 100)));      // у некоторых мониторов всего десяток ступеней
+let eveAt = 0, eveBusy = false, eveTries = 0, eveNext = 0;
+function eveningTick(force) {
+  if (!force && Date.now() - eveAt < 30e3) return;
+  eveAt = Date.now();
+  if (eveBusy || (isDemo && !sceneTest)) return;
+  const e = S.eve, night = sceneTest ? eveTestNight : eveNight();
+  if (!S.sc.evening) { if (e && e.on) eveRestore('off', force); return; }
+  if (!force && (S.game || (S.day && S.day.idle > 300 && !S.day.film))) return;
+  if (night && !(e && e.on && e.key === eveKey())) eveBegin(0);
+  else if (!night && e && e.on) eveRestore(new Date().getHours() < 12 ? 'morning' : 'day', force);
+  else if (night && e && e.on && e.none) { if (e.tries < 3 && Date.now() - e.at > 10 * 60e3) eveBegin(e.tries + 1); }      // монитор мог спать — спросить ещё
+  else if (night && e && e.on && !e.manual && !e.done) eveStep();
+}
+function eveBegin(tries) {
+  eveBusy = true;
+  loadScreens(() => {
+    eveBusy = false; eveTries = 0; eveNext = 0;
+    const list = S.screens || [], prev = S.eve, day = {}, from = {};
+    list.forEach((m) => {
+      // Прошлый вечер так и не вернули (утром компьютер был выключен) — дневная яркость та, что запомнили тогда.
+      day[m.index] = prev && prev.on && prev.last && prev.last[m.index] != null && prev.day[m.index] != null ? prev.day[m.index] : m.percent;
+      from[m.index] = m.percent;
+    });
+    S.eve = { on: true, key: eveKey(), at: Date.now(), step: Date.now(), day, from, last: {}, manual: false, none: !list.length, tries, done: false, to: S.eveBri };
+    // Вчерашнее не вернули — утром вернуть всё равно, даже если сегодня убавлять нечего.
+    list.forEach((m) => { if (day[m.index] !== m.percent) S.eve.last[m.index] = m.percent; });
+    eveSave();
+    invoke('note', { text: `scene evening start screens=${list.length} from=${JSON.stringify(from)} to=${S.eveBri}` });
+    if (!list.length) { render(); return; }
+    if (!list.some((m) => m.percent > S.eveBri)) { S.eve.done = true; eveSave(); render(); return; }
+    if (!store.get('eveTold', false)) {
+      store.set('eveTold', true);
+      notify('eve-first', 'moon', 'Вечер: убавляю яркость', `плавно до ${S.eveBri} % за 20 минут, утром вернётся дневная`, 20 * 60e3, true);
+    } else toast('moon', 'Вечер', `яркость плавно до ${S.eveBri} %`, null);
+    eveStep();
+  });
+}
+function eveStep() {
+  const e = S.eve;
+  if (!e || eveBusy) return;
+  eveBusy = true;
+  // Сначала — что мониторы показывают сейчас: яркость поменяли руками (кнопки на мониторе) — до утра не трогаем.
+  loadScreens(() => {
+    eveBusy = false;
+    if (S.eve !== e || !e.on || !S.screens || !S.screens.length) return;      // монитор погас — продолжим, когда ответит
+    // Пока играл, отошёл или компьютер спал, убавлять было нельзя: продолжить с того же места, а не скачком.
+    const now = Date.now(), gap = now - (e.step || e.at);
+    if (gap > 90e3) e.at += gap - 30e3;
+    e.step = now;
+    const p = Math.min(1, (now - e.at) / EVE_RAMP);
+    for (const m of S.screens) {
+      const was = e.last[m.index];
+      if (was != null && Math.abs(m.percent - was) > eveTol(m)) {
+        e.manual = true; eveSave();
+        invoke('note', { text: `scene evening manual screen=${m.index} now=${m.percent} set=${was}` });
+        render(); return;
+      }
+      const from = e.from[m.index];
+      if (from == null) continue;
+      const want = Math.round(from + (Math.min(from, e.to) - from) * p);
+      if (want !== (was == null ? from : was)) { invoke('screen_set', { index: m.index, percent: want }); e.last[m.index] = want; m.percent = want; }
+    }
+    if (p >= 1) { e.done = true; invoke('note', { text: `scene evening done to=${e.to}` }); }
+    eveSave(); render();
+  });
+}
+// Вернуть дневную яркость и проверить, что монитор послушался: сразу после включения он может ещё не отвечать.
+// Не вышло — пробуем снова (первые 10 минут часто, потом редко): иначе вечерняя яркость осталась бы «дневной».
+function eveRestore(why, force) {
+  const e = S.eve;
+  if (!e || eveBusy || (!force && Date.now() < eveNext)) return;
+  const last = e.last || {}, back = Object.keys(last).filter((i) => e.day && e.day[i] != null), was = Object.fromEntries(back.map((i) => [i, e.day[i]]));
+  const done = (text) => {
+    S.eve = { on: false, key: e.key }; eveTries = 0; eveNext = 0;
+    eveSave();
+    invoke('note', { text: `scene evening end why=${why} back=${JSON.stringify(was)}${text}` });
+    if (back.length) toast('sun', why === 'morning' ? 'Утро' : 'Яркость', 'как днём', null);
+    render();
+  };
+  if (!back.length) return done('');
+  eveBusy = true;
+  back.forEach((i) => invoke('screen_set', { index: Number(i), percent: e.day[i] }));
+  (S.screens || []).forEach((m) => { if (back.includes(String(m.index))) m.percent = e.day[m.index]; });
+  setTimeout(() => loadScreens(() => {
+    eveBusy = false;
+    if (S.eve !== e) return;
+    eveTries++;
+    back.forEach((i) => {
+      const m = (S.screens || []).find((x) => x.index === Number(i));
+      if (m && (Math.abs(m.percent - e.day[i]) <= eveTol(m) || eveTries >= 3)) delete last[i];
+    });
+    if (!Object.keys(last).length) return done(` tries=${eveTries}`);
+    eveNext = Date.now() + (eveTries < 20 ? 25e3 : 10 * 60e3);
+    invoke('note', { text: `scene evening back wait=${Object.keys(last).join(',')} tries=${eveTries}` });
+    eveSave(); render();
+  }), T ? 2500 : 300);
+}
+// Яркость двигают руками (ползунок, «яркость N» в строке) — вечер до утра не вмешивается.
+function eveManual() { if (S.eve && S.eve.on && !S.eve.manual) { S.eve.manual = true; eveSave(); invoke('note', { text: 'scene evening manual ui' }); } }
+
+// Фокус — тихо и в самом Windows: на время таймера Saar включает «Не беспокоить» (сообщения не выскакивают в углу экрана,
+// а копятся в «Центре уведомлений»), потом возвращает как было. Включил его сам — не трогаю.
+let quietWas = null, quietBusy = false, quietTries = 0;
+function quietTick() {
+  if (!T || isDemo || quietBusy) return;
+  const want = !!(S.sc.focus && focusNow());
+  if (want === quietWas) return;
+  const ours = !!store.get('quietOn', false);      // включали ещё до перезапуска Saar
+  if (!want && !ours) { quietWas = want; return; }
+  quietBusy = true;
+  invoke(want ? 'quiet_on' : 'quiet_off', { ours }).then((mine) => {
+    store.set('quietOn', want && !!mine);
+    S.quietErr = ''; quietTries = 0; quietWas = want; quietBusy = false;
+    invoke('note', { text: `scene focus quiet=${want ? (mine ? 'on' : 'already') : 'off'}` });
+    render();
+  }).catch((e) => {
+    // Недокументированная часть Windows: не вышло включить — фокус работает и так; выключить — пробуем ещё.
+    S.quietErr = want ? String(e || 'ошибка') : '';
+    invoke('note', { text: `scene focus quiet want=${want} error=${e}` });
+    if (want || ++quietTries >= 5) { quietWas = want; quietTries = 0; quietBusy = false; } else setTimeout(() => { quietBusy = false; }, 10e3);
+    render();
+  });
+}
+// Фокус: обычный таймер, но пока он идёт, сообщения ждут; кончился — жучок зовёт размяться, пришедшее — одной строкой.
+function startFocus(min) {
+  min = Math.max(1, Math.min(240, Math.round(Number(min) || 50)));
+  addTimer(min, 'Фокус');
+  const t = S.timers[S.timers.length - 1];
+  if (t) { t.focus = true; saveTimers(); }
+  used('focus');
+  invoke('note', { text: `scene focus start min=${min} hold=${S.sc.focus}` });
+  if (S.mode === 'open') setMode('compact');
+  toast('focus', `Фокус ${min} мин`, S.sc.focus ? 'сообщения подождут' : '', null);
+  render();
+}
+function pageFocusEnd(cur) {
+  const t = cur.t, n = Math.min(t.got || 0, S.msgs.length);
+  return `
+    <div class="row">
+      <div class="art bug-art">${bugIcon(40, 'stretch')}</div>
+      <div class="grow"><div class="title">Фокус окончен · ${durText(Math.round(t.total / 60000))}</div><div class="sub">${icon('bell', 14)}${n ? `пока работал, пришло ${msgsWord(n)}` : 'сообщений не было'} · пора размяться</div></div>
+    </div>
+    <div class="buttons">
+      <button class="cap fill grow" data-a="focus-rest" data-v="${cur.id}">${icon('timer', 16)}Перерыв 5 минут</button>
+      <button class="cap" data-a="focus-more" data-v="${cur.id}">${icon('focus', 16)}Ещё 25 мин</button>
+      ${n ? `<button class="cap" data-a="focus-msgs" data-v="${cur.id}">${icon('bell', 16)}Сообщения</button>` : ''}
+      <button class="cap" data-a="remove" data-v="${cur.id}">Готово</button>
+    </div>`;
+}
+function pageCall() {
+  return `
+    <div class="row">
+      <div class="art">${icon(S.mic.muted ? 'micoff' : 'mic', 26)}</div>
+      <div class="grow"><div class="title">Созвон${S.callApp ? ' · ' + esc(S.callApp) : ''}</div><div class="sub">${icon('bell', 14)}${S.held ? `${waitMsgs(S.held)} — покажу после` : 'сообщения подождут до конца'}</div></div>
+      <div class="big" data-b="callt"></div>
+    </div>
+    <div class="buttons">
+      <button class="cap fill grow" data-a="mic-toggle">${icon(S.mic.muted ? 'mic' : 'micoff', 16)}${S.mic.muted ? 'Включить микрофон' : 'Выключить микрофон'}</button>
+      <button class="cap" data-a="call-skip" title="${esc(S.callApp)} держит микрофон постоянно — больше не считать это созвоном">Это не созвон</button>
+      <button class="cap" data-a="page" data-v="scenes">${icon('wand', 16)}Сценарии</button>
+    </div>`;
+}
+
+// Раз в 0,5 с: начался или кончился созвон, ждут ли сообщения, не закрылась ли игра (раз в 3 с), вечер (раз в 30 с).
+let holdWas = '', gameAt = 0;
+function sceneTick() {
+  callTick();
+  quietTick();
+  const why = holdWhy();
+  if (why !== holdWas) {
+    const was = holdWas;
+    holdWas = why; S.hold = why;
+    if (was) holdEnd(was);
+    if (why) invoke('note', { text: `msg hold why=${why}` });
+  }
+  if (Date.now() - gameAt >= 3000) { gameAt = Date.now(); gameWatch(); }
+  eveningTick();
+}
+
+// Страница «Сценарии» (Система → Сценарии): четыре карточки — что происходит само и как это настроить.
+function pageScenes() {
+  const sw = (id, name) => `<button class="switch ${S.sc[id] ? 'on' : ''}" data-a="scene" data-v="${id}" role="switch" aria-checked="${!!S.sc[id]}" aria-label="Сценарий «${name}»"><i></i></button>`;
+  const card = (id, ic, name, text, state, acts) => `<div class="scene ${S.sc[id] ? 'on' : ''}">
+      <div class="sc-top"><span class="sc-ic">${icon(ic, 19)}</span><b>${name}</b><span class="grow"></span>${sw(id, name)}</div>
+      <div class="sc-text">${text}</div>
+      <div class="sc-state">${esc(state)}</div>
+      ${acts ? `<div class="sc-acts">${acts}</div>` : ''}
+    </div>`;
+  const g = S.gameSess, exe = S.gameExe, picked = exe ? S.gameClose[exe] || [] : [];
+  const gameState = !S.gameOn ? 'игровой режим выключен — включается на «Игре»'
+    : g ? `идёт ${gameName(g.exe)}${g.closed.length ? ' · закрыто: ' + closedNames(g.closed) : ''}${g.left.length ? ' · осталось открытым: ' + closedNames(g.left) : ''}`
+    : S.game ? `идёт ${gameName(exe)}`
+    : exe ? (picked.length ? `${gameName(exe)}: закрыть ${picked.map(appLabel).join(', ')}` : `${gameName(exe)}: что закрывать, выбирается на «Игре»`)
+    : 'запусти игру один раз — Saar её запомнит';
+  const e = S.eve, w = eveWindow(), night = sceneTest ? eveTestNight : eveNight();
+  const eveState = S.screens && !S.screens.length ? 'монитор не отвечает по кабелю (DDC/CI) — яркость отсюда не поменять'
+    : night && e && e.on && !e.none ? (e.manual ? 'сегодня яркость выбрал ты — до утра не трогаю'
+      : `сейчас вечер · яркость ${!e.done ? (S.game ? 'убавлю после игры' : 'убавляется') : Object.keys(e.last || {}).length ? e.to + ' %' : `и так не выше ${e.to} %`} · утром в ${clock(w.morning)} как днём`)
+    : `сегодня с ${clock(w.start)}${w.sunset ? ' (закат)' : ''} · утром в ${clock(w.morning)} как днём`;
+  const f = focusNow();
+  const focusState = (f ? `идёт · осталось ${durText(Math.max(1, Math.round(leftOf(f) / 60000)))}${S.hold === 'focus' && S.held ? ' · ' + waitMsgs(S.held) : ''}`
+    : 'кнопкой ниже или словами «фокус 50» в строке Alt+Пробел') + (S.quietErr ? ' · уведомления самого Windows выключить не вышло' : '');
+  const skip = S.callSkip.length ? ` · не созвон: ${S.callSkip.join(', ')}` : '';
+  const callState = (callNow() ? `сейчас · ${S.callApp}${S.held ? ' · ' + waitMsgs(S.held) : ''}` : S.mic.app ? `микрофон занят: ${S.mic.app}` : 'начнётся сам, когда программа включит микрофон') + skip;
+  const eveFrom = S.eveFrom === 'sun' ? 'после заката' : `с ${S.eveFrom}:00`;
+  return `
+    <div class="scenes">
+      ${card('game', 'gamepad', 'Игра', 'Закрывает выбранные программы, сообщения ждут; потом вернёшь одной кнопкой', gameState,
+        `<button class="cap small" data-a="page" data-v="game">${icon('sliders', 14)}Что закрывать</button>`)}
+      ${card('evening', 'moon', 'Вечер', `Яркость мониторов ${eveFrom} плавно до ${S.eveBri}\u00a0%, утром как днём`, eveState,
+        `<button class="cap small" data-a="eve-bri" aria-label="До какой яркости">${icon('sun', 14)}${S.eveBri} %</button><button class="cap small" data-a="eve-from" aria-label="Когда начинать">${icon('sunset', 14)}${S.eveFrom === 'sun' ? 'После заката' : `С ${S.eveFrom}:00`}</button>`)}
+      ${card('focus', 'focus', 'Фокус', 'Пока идёт таймер, сообщения ждут и сам Windows молчит; потом жучок зовёт размяться', focusState,
+        f ? `<button class="cap small" data-a="tab" data-v="${f.id}">${icon('timer', 14)}Открыть таймер</button>` : [25, 50, 90].map((m) => `<button class="cap small" data-a="focus-start" data-v="${m}">${icon('focus', 14)}${m} мин</button>`).join(''))}
+      ${card('call', 'mic', 'Созвон', 'Микрофон занят — островок сжимается до значка, сообщения ждут в нём до конца', callState, S.callSkip.length ? `<button class="cap small" data-a="call-unskip">${icon('restart', 14)}Считать все программы</button>` : '')}
+    </div>
+    <div class="hint pad">${icon('info', 13)}Сценарии работают сами. Что пришло за игру, фокус или созвон, потом покажется одной строкой.</div>`;
+}
+
+// Игра: что закрывать перед этой игрой (отмечается в списке «Кто нагружает компьютер») и схема питания на время игры.
+function gameSceneHTML() {
+  if (!S.sc.game) return '';
+  const exe = S.gameExe, name = gameName(exe), picked = exe ? S.gameClose[exe] || [] : [];
+  const chips = picked.map((n) => `<button class="cap small" data-a="game-pick" data-v="${esc(n)}" aria-label="Не закрывать ${esc(appLabel(n))}">${esc(appLabel(n))}${icon('x', 13)}</button>`).join('');
+  return `
+    <div class="sect">${icon('wand', 13)}Сценарий «Игра»${exe ? ' · ' + esc(name) : ''}</div>
+    ${exe ? `<div class="set">${icon('x', 18)}<span class="grow">${picked.length ? `Закрываются, когда запускаешь ${esc(name)}` : `Что закрывать, когда запускаешь ${esc(name)}`}<small>${picked.length ? 'как крестиком: спросит про сохранение — останется открытой; после игры вернёшь одной кнопкой' : 'отметь в списке ниже кнопкой «При игре»'}</small></span></div>${chips ? `<div class="chips">${chips}</div>` : ''}`
+      : `<div class="hint pad">${icon('info', 13)}Запусти игру один раз — Saar её запомнит, и здесь можно будет выбрать, что закрывать перед ней</div>`}`;
+}
+
+/* ---------- подсказки жучка (0.31) ---------- */
+// Не чаще раза в день жучок показывает одну функцию, которой ты ещё не пользовался. Знакомое не повторяет, выключается.
+function used(key) {
+  if (!key || S.used[key]) return;
+  S.used[key] = Date.now(); store.set('used', S.used);
+}
+const HINTS = [
+  { id: 'quick', used: 'quick', ic: 'search', title: 'Alt + Пробел — быстрая строка', text: 'Таймер, расчёт, перевод, программы и «claude …» прямо с клавиатуры. Набери «?» — покажет всё, что она умеет', try: 'Открыть строку', run: () => quickOpen('?') },
+  { id: 'scenes', used: 'scenes', ic: 'wand', title: 'Сценарии: Saar подстраивается сам', text: 'Игра, вечер, фокус и созвон — что Saar делает без тебя. Смотреть и выключать — в «Системе»', try: 'Посмотреть', run: () => { go('scenes'); setMode('open'); } },
+  { id: 'focus', used: 'focus', ic: 'focus', title: 'Фокус: сообщения подождут', text: 'Напиши в строке «фокус 50» — до конца таймера островок не отвлекает, потом позову размяться', try: 'Фокус 25 минут', run: () => startFocus(25) },
+  { id: 'trscreen', used: 'trscreen', ic: 'translate', title: 'Ctrl + Alt + T — перевод прямо на экране', text: 'Выдели мышью текст на любом языке — перевод появится рядом, Enter скопирует', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'tr' }) },
+  { id: 'askscreen', used: 'askscreen', ic: 'spark', title: 'Спроси меня про кусок экрана', text: 'Напиши «claude экран» в строке: выделишь мышью — снимок вставится в чат по Ctrl+V', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'ask' }) },
+  { id: 'wheel', used: 'wheel', ic: 'up', title: 'Колесо мыши над островком', text: 'Вниз — раскрыть, вверх — свернуть и спрятать, вбок — листать задачи' },
+  { id: 'color', used: 'color', ic: 'pipette', title: 'Пипетка: цвет с экрана', text: 'На «Экране» — «Цвет»: наведи на любой пиксель, HEX сразу в буфере', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'color' }) },
+  { id: 'qr', used: 'qr', ic: 'qr', title: 'Ссылку — на телефон', text: 'Скопируй ссылку — в капле рядом с островком будет QR-код: наведи камеру телефона' },
+  { id: 'remind', used: 'remind', ic: 'bell', title: 'Напоминания словами', text: '«напомни в 18:00 позвонить» или «через 20 мин выключить плиту» — в строке Alt+Пробел', try: 'Написать', run: () => quickOpen('напомни ') },
+  { id: 'shelf', used: 'shelf', ic: 'tray', title: 'Полка: файлы под рукой', text: 'Перетащи файл на островок, потом тяни его с полки в любой чат или папку', try: 'Открыть полку', run: () => { go('shelf'); setMode('open'); } },
+  { id: 'rec', used: 'rec', ic: 'rec', title: 'Запись экрана со звуком', text: 'На «Экране» — «Запись»: MP4 в «Видео → Saar», сам островок на записи не виден', try: 'Открыть «Экран»', run: () => { go('screen'); setMode('open'); } },
+  { id: 'money', used: 'calc', ic: 'gauge', title: 'Расчёт и валюты в строке', text: '«15% от 2400», «100 usd», «2*(3+4)» — ответ сразу, Enter копирует', try: 'Попробовать', run: () => quickOpen('100 usd') },
+];
+// Чем уже пользовался раньше (до подсказок): переводы и записи из «Дня в цифрах», полка, напоминания, строка.
+function usedBefore() {
+  const done = {};
+  (S.days || []).forEach((d) => Object.entries(d.done || {}).forEach(([k, v]) => { done[k] = (done[k] || 0) + v; }));
+  if (done.tr) used('trscreen');
+  if (done.rec) used('rec');
+  if (S.shelf.length) used('shelf');
+  if (S.reminders.length) used('remind');
+  if (Object.keys(S.appUse || {}).length) used('quick');
+}
+function hintCheck() {
+  if (!S.hintsOn || ((isDemo || selftest) && !sceneTest)) return;
+  const d = S.day, h = new Date().getHours(), key = dayKey();
+  // Проверка: одна подсказка сразу после первого фокуса. Обычно — раз в день, с 10 до 22, после 15 минут за компьютером и пока он здесь.
+  if (sceneTest ? !S.used.focus || S.hintsSeen.length : store.get('hintDay', '') === key || h < 10 || h >= 22 || !d || d.pc < 15 * 60 || d.idle > 60) return;
+  // Не перебивать: игра, запись, ждущие сообщения, сработавший таймер, капля, сообщение в капсуле.
+  if (S.game || S.rec || S.mode !== 'compact' || holdWhy() || S.notices.some((n) => !n.quiet || S.current === n.id) || S.timers.some((t) => t.done) || S.drop || S.toast) return;
+  if (!sceneTest) usedBefore();
+  const hint = HINTS.find((x) => !S.used[x.used] && !S.hintsSeen.includes(x.id));
+  if (!hint) return;
+  store.set('hintDay', key);
+  S.hintsSeen = [...S.hintsSeen, hint.id]; store.set('hintsSeen', S.hintsSeen);
+  S.hint = hint;
+  notify('hint', 'spark', hint.title, hint.text, 3 * 60e3, true);
+  petMood = 'curious'; petUntil = Date.now() + 6000; showMood();
+  invoke('note', { text: `hint shown ${hint.id}` });
+}
+function pageHint(cur) {
+  const h = S.hint && S.hint.title === cur.n.title ? S.hint : HINTS.find((x) => x.title === cur.n.title) || {};
+  return `
+    <div class="row">
+      <div class="art bug-art">${bugIcon(40, 'curious')}</div>
+      <div class="grow"><div class="title">${esc(cur.n.title)}</div><div class="sub wrap">${esc(cur.n.text || '')}</div></div>
+    </div>
+    <div class="buttons">
+      ${h.try ? `<button class="cap fill grow" data-a="hint-try" data-v="${cur.id}">${icon(h.ic || 'spark', 16)}${esc(h.try)}</button>` : ''}
+      <button class="cap ${h.try ? '' : 'fill grow'}" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Понятно</button>
+      <button class="cap" data-a="hints-off" data-v="${cur.id}">Не подсказывать</button>
+    </div>`;
+}
+
+/* ---------- карточка по ситуации (0.31) ---------- */
+// Раскрыл островок — он уже на нужном: срочное и выбранное — своя страница, как раньше; только что скопировал
+// или снял экран — действия с этим; идёт игра — «Игра»; первый раз за вечер — итоги дня; иначе «Главная».
+// «Только что» — у снимка полторы минуты, у ссылки, цвета, суммы и чужого языка — 45 с, у простого текста — 20 с:
+// его копируют весь день, и островок не должен каждый раз открываться на нём.
+const FRESH_FOR = { image: 90e3, text: 20e3 };
+const freshHot = (f) => !!f && Date.now() - f.at < (FRESH_FOR[f.kind] || 45e3);
+function freshSet(kind, data) { S.fresh = { kind, at: Date.now(), ...data }; }
+function freshNow() {
+  const f = S.fresh;
+  if (!f || Date.now() - f.at > 3 * 60e3) return null;
+  const same = f.kind === 'image' ? S.clipLast === 'image' && S.clipImgs[0] && S.clipImgs[0].id === f.id : S.clipLast === 'text' && S.clips[0] === f.src;
+  return same ? f : null;      // уже скопировал другое — это не свежее
+}
+function situation() {
+  const list = stack(), cur = topOf(list), fresh = freshNow();
+  const picked = cur && (cur.kind === 'alarm' || cur.kind === 'rec' || cur.kind === 'call' || (cur.kind === 'notice' && (!cur.n.quiet || S.current === cur.id)));
+  if (picked) return [null, cur.kind];
+  if (freshHot(fresh)) return ['fresh', fresh.kind];
+  if (cur && (cur.kind === 'timer' || cur.kind === 'dl' || (cur.kind === 'media' && S.media && S.media.playing))) return [null, cur.kind];
+  if (S.game) return ['game', 'game'];
+  const h = new Date().getHours();
+  if (S.eveOn && !S.dayOff && S.day && S.day.pc >= 20 * 60 && (h >= S.eveAt || h < 3) && store.get('dayOpen', '') !== S.day.date && (!isDemo || dayTest)) return ['day', 'evening'];
+  return [null, cur ? cur.kind : 'home'];
+}
+function openCard(how) {
+  if (S.mode === 'open') return;
+  const [page, why] = situation();
+  if (page) go(page);
+  setMode('open');
+  invoke('note', { text: `open how=${how} page=${page || pageOf(topOf())} why=${why}` });
+}
+function pageFresh() {
+  const f = freshNow();
+  if (!f) return pageClip();      // свежее устарело или скопировал другое — просто буфер
+  const img = f.kind === 'image' && S.clipImgs[0];
+  const one = String(f.src || '').replace(/\s+/g, ' ').trim();
+  const ago = Math.round((Date.now() - f.at) / 60e3);
+  const art = img ? `<img class="art fresh-img" src="${img.url}" alt="">` : f.hex ? `<div class="art tipcolor" style="background:${f.hex}"></div>` : `<div class="art">${icon(f.ic || 'clip', 26)}</div>`;
+  const title = img ? 'Снимок в буфере' : f.title || (f.kind === 'link' ? 'Ссылка в буфере' : 'Скопировано');
+  const sub = img ? `${img.w}×${img.h}${f.text ? ' · на снимке есть текст' : ''}` : cut(one, 150);
+  const acts = f.acts.map((a, i) => `<button class="cap ${i ? '' : 'fill grow'}" data-a="fresh" data-v="${esc(a.id)}">${a.text ? `<b>${esc(a.text)}</b>` : icon(a.ic, 16)}${esc(a.text ? a.label.replace(/^Скопировать\s*/, '') : a.label)}</button>`).join('');
+  return `
+    <div class="row">${art}<div class="grow"><div class="title">${esc(title)}</div><div class="sub wrap">${esc(sub)}</div></div></div>
+    <div class="buttons wrap">${acts}</div>
+    <div class="hint pad">${icon('clock', 13)}${ago < 1 ? 'только что' : `${ago} мин назад`} · карточка открылась на этом, потому что ты только что ${img ? 'снял экран' : 'скопировал'} · «Главная» — вкладкой сверху</div>`;
+}
+
+// Быстрая строка с готовым текстом (из подсказки жучка, из «?»).
+function quickOpen(text) {
+  loadApps();
+  if (S.mode !== 'open') setMode('open');
+  go('home');
+  typingOn = false; typing(true);
+  setTimeout(() => {
+    const el = $('#ask'); if (!el) return;
+    el.focus();
+    if (text != null) { el.value = text; el.setSelectionRange(text.length, text.length); } else el.select();
+    askShow();
+  }, 60);
+}
+// «?» в строке: что она умеет — примеры кнопками, нажал — пример в строке.
+const QUICK_HELP = [
+  ['timer', 'таймер 25', 'таймер 25'], ['focus', 'фокус 50', 'фокус 50', 'сообщения ждут'], ['bell', 'напомни в 18:00 позвонить', 'напомни в 18:00 …'],
+  ['gauge', '15% от 2400', '15% от 2400'], ['gauge', '100 usd в eur', '100 usd в eur'], ['translate', 'перевод good morning', 'перевод good morning'],
+  ['crop', 'перевод', 'перевод', 'с экрана'], ['spark', 'claude ', 'claude …', 'вопрос Claude'], ['crop', 'claude экран', 'claude экран'],
+  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['open', 'telegram', 'telegram', 'открыть программу'],
+];
 
 /* ---------- загрузки из браузера ---------- */
 // Пока браузер качает в «Загрузки» — имя, размер и скорость в капсуле; готово — «Открыть», «Показать в папке», «На полку».
@@ -1835,7 +2424,7 @@ function notify(key, ic, title, text, ttl = 10 * 60e3, quiet = false, extra = nu
   render();
 }
 // Идёт живое: запись, таймер, играющая музыка.
-const liveOf = (list = stack()) => list.find((a) => a.kind === 'rec' || a.kind === 'alarm' || a.kind === 'timer' || (a.kind === 'media' && S.media.playing));
+const liveOf = (list = stack()) => list.find((a) => a.kind === 'rec' || a.kind === 'call' || a.kind === 'alarm' || a.kind === 'timer' || (a.kind === 'media' && S.media.playing));
 // Тихое сообщение (привет, итоги дня, обновление) показывается 12 с, потом отдаёт капсулу живому и ждёт кружком рядом.
 function quietYield() {
   const list = stack(), cur = topOf(list);
@@ -1863,7 +2452,7 @@ function watchStats(s) {
 function stack() {
   const notices = S.notices.map((n) => ({ id: n.id, kind: 'notice', n }));
   const timers = [...S.timers].sort((a, b) => (b.done - a.done) || (leftOf(a) - leftOf(b)));
-  const list = [...notices, ...(S.rec ? [{ id: 'rec', kind: 'rec' }] : []), ...timers.map((t) => ({ id: t.id, kind: t.done ? 'alarm' : 'timer', t }))];
+  const list = [...notices, ...(S.rec ? [{ id: 'rec', kind: 'rec' }] : []), ...(callNow() ? [{ id: 'call', kind: 'call' }] : []), ...timers.map((t) => ({ id: t.id, kind: t.done ? 'alarm' : 'timer', t }))];
   S.dls.forEach((d) => list.push({ id: 'dl' + d.id, kind: 'dl', d }));
   if (S.media) list.push({ id: 'media', kind: 'media' });
   return list;
@@ -1879,16 +2468,16 @@ function nextOf(list, cur) {
 function progressOf(a) {
   if (!a) return 0;
   if (a.kind === 'alarm') return 1;
-  if (a.kind === 'notice' || a.kind === 'rec') return 0;
+  if (a.kind === 'notice' || a.kind === 'rec' || a.kind === 'call') return 0;
   if (a.kind === 'timer') return 1 - leftOf(a.t) / a.t.total;
   return S.media && S.media.duration_ms ? S.media.position_ms / S.media.duration_ms : 0;
 }
-const colorOf = (kind) => (kind === 'media' ? 'var(--media)' : kind === 'alarm' || kind === 'rec' ? 'var(--alarm)' : kind === 'notice' || kind === 'dl' ? 'var(--system)' : 'var(--timer)');
+const colorOf = (kind) => (kind === 'media' ? 'var(--media)' : kind === 'alarm' || kind === 'rec' ? 'var(--alarm)' : kind === 'notice' || kind === 'dl' || kind === 'call' ? 'var(--system)' : 'var(--timer)');
 const msgLogo = (m) => (m && m.logo ? `<img class="c-art" src="${m.logo}" alt="">` : '');
-const iconOf = (a, size) => (a.kind === 'rec' ? icon('rec', size) : a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size))
+const iconOf = (a, size) => (a.kind === 'rec' ? icon('rec', size) : a.kind === 'call' ? icon(S.mic.muted ? 'micoff' : 'mic', size) : a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size))
   : a.kind === 'dl' ? icon('download', size) : a.kind === 'notice' && a.n.key === 'msg' && S.msgs[0] && S.msgs[0].logo ? `<img src="${S.msgs[0].logo}" alt="">`
-  : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : 'timer', size));
-const nameOf = (a) => (a.kind === 'rec' ? 'Запись экрана' : a.kind === 'media' ? 'Музыка' : a.kind === 'dl' ? a.d.name || 'Загрузка' : a.kind === 'notice' ? a.n.title : a.t.name);
+  : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : a.t.focus ? 'focus' : 'timer', size));
+const nameOf = (a) => (a.kind === 'rec' ? 'Запись экрана' : a.kind === 'call' ? 'Созвон' : a.kind === 'media' ? 'Музыка' : a.kind === 'dl' ? a.d.name || 'Загрузка' : a.kind === 'notice' ? a.n.title : a.t.name);
 
 /* ---------- таймеры ---------- */
 function addTimer(min, name) {
@@ -1904,7 +2493,10 @@ function tickTimers() {
     if (left <= 0) {
       // Закончился: пробивается наверх, даже если островок спрятан.
       t.done = true; t.end = null; S.current = t.id; S.page = null; changed = true;
-      beep(); render(); setMode('open'); markDone('timer');
+      // Фокус: запомнить, сколько сообщений ждали; позвать размяться — следующий зов перерыва не раньше чем через 15 минут.
+      if (t.focus) { t.got = S.hold === 'focus' ? S.held : 0; restAt = Math.max(restAt, Date.now() + 15 * 60e3); invoke('note', { text: `scene focus end got=${t.got}` }); }
+      beep(); render(); setMode('open'); markDone(t.focus ? 'focus' : 'timer', !!t.focus);
+      if (t.focus) { petMood = 'stretch'; petUntil = Date.now() + 9000; showMood(); }
     } else if (left <= 10000 && S.current !== t.id && S.mode !== 'open') {
       S.current = t.id; changed = true;
     }
@@ -1973,9 +2565,9 @@ function toast(icon, label, value, level, badge) {
 const DROP_MS = 5000;
 let dropMove = 0, dropShown = '';
 // acts: [{ id, ic, label, text?, run }]; say — что сказать в капсуле на это время: { ic | art, html }.
-function offer(key, acts, say) {
+function offer(key, acts, say, ms = DROP_MS) {
   if (!S.tips || S.game || S.rec || S.mode !== 'compact' || !acts.length) return false;
-  const until = Date.now() + DROP_MS;
+  const until = Date.now() + ms;
   S.drop = { key, acts: acts.slice(0, 3), until };
   S.dropHover = null;
   if (say) S.toast = { icon: say.ic || 'check', art: say.art || '', html: say.html, label: say.html, value: '', level: null, until, drop: key };
@@ -2069,6 +2661,7 @@ function claudeClip(text) {
 function tipOpen(tip) {
   S.tip = tip; S.tipCopied = null;
   notify('clip-tip', tip.ic, tip.title, tip.sub, 60e3, true, { fromDrop: true });
+  const n = S.notices[S.notices.length - 1]; if (n) { S.current = n.id; S.page = null; }
   setMode('open');
   actions['tip-tr']();
 }
@@ -2091,6 +2684,7 @@ function cimgTo(what, id) {
 }
 // QR-код ссылки: открыть её на телефоне, наведя камеру. Код рисует сам Saar (src/qr.js), ссылка никуда не уходит.
 function qrShow(url, host) {
+  used('qr');
   const q = QR.encode(url);
   S.qr = { url, host, ok: !!q }; S.qrCopied = false;
   invoke('note', { text: `drop qr len=${url.length} ver=${q ? q.ver : 0} size=${q ? q.size : 0}` });
@@ -2114,56 +2708,59 @@ function pageQr() {
       </div>
     </div>`;
 }
-// Скопировал текст: что предложить — по самому тексту.
-function clipDrop(t, tip) {
+// Скопировал текст: что предложить — по самому тексту. Те же кнопки — в капле и на карточке «только что скопировал».
+function clipActs(t, tip) {
   const one = t.replace(/\s+/g, ' ');
   const said = (ic, what) => ({ ic, html: `${what} <span>· ${esc(cut(one, 60))}</span>` });
   const claude = { id: 'claude', ic: 'spark', label: 'Спросить Claude', run: () => (t.length <= 3000 ? tellClaude(t, 'drop') : claudeClip(true)) };
   const note = { id: 'note', ic: 'edit', label: 'В заметку', run: () => noteAdd(t) };
   if (tip && (tip.kind === 'money' || tip.kind === 'math')) {
     const [big, from] = tip.kind === 'money' ? tip.title.split(' · ') : [tip.title, cut(one, 40)];
-    return offer('clip', [{ id: 'copy', ic: 'copy', label: 'Скопировать ' + tip.valueText, run: () => copyOwn(tip.value, tip.valueText) }], { ic: 'gauge', html: `<b>${esc(big)}</b> <span>· ${esc(from)}</span>` });
+    return { kind: tip.kind, ic: 'gauge', title: tip.title, acts: [{ id: 'copy', ic: 'copy', label: 'Скопировать ' + tip.valueText, run: () => copyOwn(tip.value, tip.valueText) }], say: { ic: 'gauge', html: `<b>${esc(big)}</b> <span>· ${esc(from)}</span>` } };
   }
   if (tip && tip.kind === 'color') {
     const sw = `<i class="c-swatch" style="background:${tip.hex}"></i>`;
-    return offer('clip', ['hex', 'rgb', 'hsl'].map((k) => ({ id: k, text: k.toUpperCase(), label: 'Скопировать ' + tip[k], run: () => copyOwn(tip[k]) })), { art: sw, html: `${esc(tip.hex)} <span>· ${esc(tip.rgb)}</span>` });
+    return { kind: 'color', ic: 'pipette', title: `${tip.hex} · ${tip.rgb}`, hex: tip.hex, acts: ['hex', 'rgb', 'hsl'].map((k) => ({ id: k, text: k.toUpperCase(), label: 'Скопировать ' + tip[k], run: () => copyOwn(tip[k]) })), say: { art: sw, html: `${esc(tip.hex)} <span>· ${esc(tip.rgb)}</span>` } };
   }
   if (tip && tip.kind === 'tr') {
-    return offer('clip', [{ id: 'tr', ic: 'translate', label: 'Перевести на русский', run: () => tipOpen(tip) }, claude, note], said('check', 'Скопировано'));
+    return { kind: 'tr', ic: 'translate', title: 'Текст на другом языке', acts: [{ id: 'tr', ic: 'translate', label: 'Перевести на русский', run: () => tipOpen(tip) }, claude, note], say: said('check', 'Скопировано') };
   }
   if (/^https?:\/\/\S+$/i.test(t)) {
     const host = hostOf(t);
-    return offer('clip', [
+    return { kind: 'link', ic: 'globe', title: 'Ссылка · ' + host, acts: [
       { id: 'open', ic: 'globe', label: 'Открыть в браузере', run: () => invoke('launch_app', { path: t }) },
       { id: 'qr', ic: 'qr', label: 'QR-код: открыть на телефоне', run: () => qrShow(t, host) },
       { id: 'mini', ic: 'expand', label: 'Открыть в мини-окне', run: () => { if (!T) S.mini = { id: 'link', title: host, full: false }; invoke('mini_open', { id: 'link', url: t, title: host }); } },
-    ], { ic: 'globe', html: `Ссылка <span>· ${esc(host)}</span>` });
+    ], say: { ic: 'globe', html: `Ссылка <span>· ${esc(host)}</span>` } };
   }
   const acts = [claude];
   if (one.length <= 120 && !/\n/.test(t)) acts.push({ id: 'google', ic: 'search', label: 'Найти в Google', run: () => googleFind(one) });
   acts.push(note);
-  return offer('clip', acts, said('check', 'Скопировано'));
+  return { kind: 'text', ic: 'clip', title: 'Скопировано', acts, say: said('check', 'Скопировано') };
 }
 // Картинка в буфере (скриншот Win+Shift+S, «Копировать картинку» в браузере): «Снимок в буфере» и капля —
 // Claude, полка, сохранить. Нашёлся текст (распознаёт Windows на этом ПК) — первой встаёт «Текст» или «Перевести».
 function imageOffer(img) {
+  if (S.game || S.mode === 'hidden' || shotSeen.has(img.id)) return;
+  shotSeen.add(img.id);
   const key = 'img' + img.id;
   const claude = { id: 'claude', ic: 'spark', label: 'Спросить Claude про снимок', run: () => claudeClip(false) };
   const shelf = { id: 'shelf', ic: 'tray', label: 'На полку', run: () => cimgTo('shelf', img.id) };
   const save = { id: 'save', ic: 'down', label: 'Сохранить в «Изображения»', run: () => cimgTo('save', img.id) };
   const art = img.url ? `<img class="c-art" src="${img.url}" alt="">` : '';
-  if (!offer(key, [claude, shelf, save], { ic: 'image', art, html: `Снимок в буфере <span>· ${img.w}×${img.h}</span>` })) return false;
-  shotSeen.add(img.id);
+  freshSet('image', { id: img.id, ic: 'image', acts: [claude, shelf, save] });
+  const dropped = S.tips && S.mode === 'compact' && offer(key, [claude, shelf, save], { ic: 'image', art, html: `Снимок в буфере <span>· ${img.w}×${img.h}</span>` });
   const read = T ? invoke('clip_image_text', { id: img.id }) : Promise.resolve(img.demoText || '');
   read.then((text) => {
     const { t, letters, tr } = shotText(text);
     if (!shotFresh(img)) return;
     invoke('note', { text: `drop ${key} text letters=${letters} foreign=${!!tr}` });
     const copyText = { id: 'text', ic: 'text', label: 'Скопировать текст со снимка', run: () => copyOwn(t, 'текст со снимка') };
-    if (tr) dropUpdate(key, [{ id: 'tr', ic: 'translate', label: 'Перевести текст со снимка', run: () => tipOpen(tr) }, copyText, claude]);
-    else if (letters >= 12) dropUpdate(key, [copyText, claude, shelf]);
+    const acts = tr ? [{ id: 'tr', ic: 'translate', label: 'Перевести текст со снимка', run: () => tipOpen(tr) }, copyText, claude] : letters >= 12 ? [copyText, claude, shelf] : null;
+    if (acts && S.fresh && S.fresh.id === img.id) { S.fresh.acts = acts; S.fresh.text = true; render(); }
+    if (acts && dropped) dropUpdate(key, acts);
+    else if (!dropped && tr) shotTipFrom(img, text);      // раскрытая карточка: тихая подсказка «Перевести скриншот?», как раньше
   }).catch(() => {});
-  return true;
 }
 
 /* ---------- жидкое движение ---------- */
@@ -2300,6 +2897,9 @@ function signature(list, cur) {
     Motion.on(), Motion.chosen(), Motion.windowsOff(),
     S.dls.map((d) => d.id + ':' + d.name), S.screens && S.screens.map((m) => m.index), S.msgOn, S.msgAccess, S.msgMute.length,
     S.msgs.map((m) => m.id), S.breakOn, S.breakEvery, S.notices.map((n) => n.file && S.thumbs[n.file.path] ? 1 : 0),
+    JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
+    S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
+    S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
   ]);
 }
 
@@ -2408,6 +3008,12 @@ function compactHTML(cur) {
     ic = icon('download'); label = esc(cur.d.name || 'Загружается файл'); val = `<span data-b="dl${cur.d.id}"></span>`;
   } else if (cur.kind === 'notice' && cur.n.file) {
     ic = icon('download'); label = 'Загружено <span>· ' + esc(cur.n.file.name) + '</span>'; val = icon('check', 16);
+  } else if (cur.kind === 'call') {
+    ic = icon(S.mic.muted ? 'micoff' : 'mic'); label = ''; val = '<span data-b="callt"></span>';
+  } else if (cur.kind === 'notice' && cur.n.key === 'hint') {
+    ic = bugIcon(18, 'curious'); label = esc(cur.n.title); val = icon('info', 16);
+  } else if (cur.kind === 'notice' && cur.n.key === 'msg' && cur.n.held && S.msgs[0]) {
+    ic = msgLogo(S.msgs[0]) || icon('bell'); label = `${esc(cur.n.title)} <span>· ${esc(S.msgs[0].app)}</span>`; val = icon('info', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'msg' && S.msgs[0]) {
     const m = S.msgs[0], more = S.msgs.length - 1;
     ic = msgLogo(m) || icon('bell'); label = `${esc(m.title || m.app)}${m.body ? ` <span>· ${esc(m.body.split('\n')[0])}</span>` : ''}`;
@@ -2425,7 +3031,7 @@ function compactHTML(cur) {
   } else if (cur.kind === 'alarm') {
     ic = icon('bell'); label = 'Время вышло <span>· ' + esc(cur.t.name) + '</span>'; val = icon('check', 16);
   } else if (cur.kind === 'timer') {
-    ic = icon(cur.t.end ? 'timer' : 'pause'); label = esc(cur.t.name); val = '<span data-b="left"></span>';
+    ic = icon(cur.t.end ? (cur.t.focus ? 'focus' : 'timer') : 'pause'); label = esc(cur.t.name); val = '<span data-b="left"></span>';
   } else {
     const m = S.media;
     ic = S.art ? `<img class="c-art" src="${S.art}" alt="">` : icon('note');
@@ -2436,7 +3042,7 @@ function compactHTML(cur) {
   const hover = S.drop && S.dropHover != null && S.drop.acts[S.dropHover];
   if (hover) label = `<span class="c-hint">${esc(hover.label)}</span>`;
   // Оранжевая точка — микрофоном сейчас кто-то пользуется (как на iPhone).
-  const dot = S.mic.app && !S.toast ? `<i class="micdot ${S.mic.muted ? 'off' : ''}" title="Микрофон: ${esc(S.mic.app)}"></i>` : '';
+  const dot = S.mic.app && !S.toast && !(cur && cur.kind === 'call') ? `<i class="micdot ${S.mic.muted ? 'off' : ''}" title="Микрофон: ${esc(S.mic.app)}"></i>` : '';
   return `<button class="c-main" data-a="open" aria-label="Раскрыть островок"><span class="c-ic">${ic}</span><span class="c-label">${label}</span><span class="c-val">${val}</span>${dot}</button>`;
 }
 
@@ -2481,7 +3087,15 @@ function pageAct(cur) {
         <button class="cap" data-a="dl-shelf" data-v="${cur.id}">${icon('tray', 16)}На полку</button>
       </div>`;
   }
+  if (cur.kind === 'call') return pageCall();
   if (cur.kind === 'notice' && cur.n.key === 'msg') return pageMsgs(cur);
+  if (cur.kind === 'notice' && cur.n.key === 'game-over') return pageGameOver(cur);
+  if (cur.kind === 'notice' && cur.n.key === 'hint') return pageHint(cur);
+  if (cur.kind === 'notice' && cur.n.key === 'eve-first') {
+    return `
+      <div class="row"><div class="art">${icon('moon', 26)}</div><div class="grow"><div class="title">${esc(cur.n.title)}</div><div class="sub wrap">${esc(cur.n.text)} · ползунок «Яркость» — в «Управлении»</div></div></div>
+      <div class="buttons"><button class="cap fill grow" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошо</button><button class="cap" data-a="eve-off" data-v="${cur.id}">Не надо</button><button class="cap" data-a="page" data-v="scenes">${icon('wand', 16)}Сценарии</button></div>`;
+  }
   if (cur.kind === 'notice' && cur.n.key === 'rest') return pageRest(cur);
   if (cur.kind === 'notice' && cur.n.key === 'update') {
     const going = S.upd.state === 'download' || S.upd.state === 'install' || S.upd.state === 'error';
@@ -2496,6 +3110,7 @@ function pageAct(cur) {
   if (cur.kind === 'notice' && cur.n.key === 'clip-tip' && S.tip) return pageTip(cur);
   if (cur.kind === 'notice' && cur.n.key === 'hello') return pageHello(cur);
   if (cur.kind === 'notice' && cur.n.key === 'day') {
+    if (S.mode === 'open' && S.day && store.get('dayOpen', '') !== S.day.date) store.set('dayOpen', S.day.date);
     return pageDay(true) + `<div class="buttons"><button class="cap claude grow" data-a="claude-day" data-v="${cur.id}" title="${TELL_TITLE}">${bugIcon(22, 'happy')}Рассказать Claude</button>
       <button class="cap" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего вечера</button><button class="cap" data-a="page" data-v="settings">${icon('gear', 16)}Настроить</button></div>`;
   }
@@ -2507,6 +3122,7 @@ function pageAct(cur) {
       </div>
       <div class="buttons"><button class="cap fill grow" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Понятно</button></div>`;
   }
+  if (cur.kind === 'alarm' && cur.t.focus) return pageFocusEnd(cur);
   if (cur.kind === 'alarm') {
     return `
       <div class="row">
@@ -2559,6 +3175,7 @@ function pageNew() {
     <div class="presets">${PRESETS.map((n) => `<button class="cap ${n === S.newMin ? 'on' : ''}" data-a="preset" data-v="${n}" aria-label="${n} минут">${n}</button>`).join('')}</div>
     <div class="buttons">
       <input class="field grow" id="tname" type="text" maxlength="24" placeholder="Название (необязательно)" autocomplete="off" spellcheck="false" aria-label="Название таймера">
+      <button class="cap" data-a="focus-start" data-v="new" title="Таймер, пока он идёт — сообщения ждут">${icon('focus', 16)}Фокус</button>
       <button class="cap fill" data-a="start">${solid('play', 16)}Запустить</button>
     </div>`;
 }
@@ -2595,7 +3212,7 @@ function pageHome() {
     : `<div class="t-top">${icon('clip', 26)}</div><div class="t-name">Буфер обмена</div><div class="t-sub">${icon('info', 13)}пока пусто</div>`;
   const ai = aiNow();
   return `
-    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти, «claude вопрос», «15% от 2400», «таймер 25», программа" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
+    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти, «claude вопрос», «таймер 25», «фокус 50» · «?» — что ещё умею" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
       <button class="cap" data-a="ask-google" title="Enter">${icon('globe', 15)}Google</button>
       <button class="cap" data-a="ask-ai" title="Ctrl+Enter">${icon('spark', 15)}${ai[1]}</button>
       <button class="tab" data-a="ask-next" aria-label="Сменить ИИ" title="Сменить ИИ: ChatGPT, Gemini, Claude, Duck.ai, Perplexity, Copilot">${icon('restart')}</button></div>
@@ -2672,12 +3289,14 @@ function loadScreens(then) {
 let briTimer = 0;
 function setBrightness(i, v) {
   const m = S.screens && S.screens[i]; if (!m) return;
+  eveManual();
   m.percent = v;
   const b = $(`[data-b="bri${i}"]`); if (b) b.textContent = String(v);
   clearTimeout(briTimer);
   briTimer = setTimeout(() => invoke('screen_set', { index: m.index, percent: v }), 90);
 }
 function brightnessAll(v) {
+  eveManual();
   const go = () => {
     if (!S.screens || !S.screens.length) { toast('sun', 'Яркость', 'монитор не отвечает', null); return; }
     S.screens.forEach((m) => { m.percent = v; invoke('screen_set', { index: m.index, percent: v }); });
@@ -2735,6 +3354,8 @@ function pageSettings() {
     <div class="set">${icon('chart', 18)}<span class="grow">Вечер: «День в цифрах»<small>${S.dayOff ? 'подсчёт выключен — включается на странице «Сегодня»' : 'время за ПК, в играх и с музыкой · считается только на этом ПК'}</small></span><button class="cap small" data-a="eve-at" aria-label="Во сколько показывать итоги">${icon('clock', 14)}${S.eveAt}:00</button><button class="switch ${S.eveOn ? 'on' : ''}" data-a="eve-on" role="switch" aria-checked="${S.eveOn}" aria-label="Вечерние итоги"><i></i></button></div>
     <div class="set">${icon('clock', 18)}<span class="grow">Перерывы: жучок напомнит размяться<small>${S.breakOn ? `после ${hm(S.breakEvery * 60)} за компьютером без перерыва · молчит в играх, звонках и кино` : 'выключено'}</small></span><button class="cap small" data-a="break-every" aria-label="Через сколько напоминать">${icon('timer', 14)}${hmShort(S.breakEvery * 60)}</button><button class="switch ${S.breakOn ? 'on' : ''}" data-a="break-on" role="switch" aria-checked="${S.breakOn}" aria-label="Напоминать о перерывах"><i></i></button></div>
     <div class="set">${icon('bell', 18)}<span class="grow">Сообщения из мессенджеров в островке<small>${esc(msgSub())}${S.msgMute.length ? ` · скрыто программ: ${S.msgMute.length}` : ''}</small></span>${S.msgMute.length ? '<button class="cap small" data-a="msg-unmute">Показывать все</button>' : ''}${S.msgOn && S.msgAccess === 'denied' ? `<button class="cap small" data-a="msg-settings">${icon('gear', 14)}Параметры</button>` : ''}<button class="switch ${S.msgOn ? 'on' : ''}" data-a="msg-on" role="switch" aria-checked="${S.msgOn}" aria-label="Сообщения из мессенджеров"><i></i></button></div>
+    <div class="set">${icon('wand', 18)}<span class="grow">Сценарии: игра, вечер, фокус, созвон<small>что Saar делает сам — включить и выключить по одному</small></span><button class="cap small" data-a="page" data-v="scenes">${icon('chev', 14)}Открыть</button></div>
+    <div class="set">${bugIcon(20, 'curious')}<span class="grow">Подсказки жучка<small>не чаще раза в день — функция, которой ты ещё не пользовался; знакомое не повторяет</small></span><button class="switch ${S.hintsOn ? 'on' : ''}" data-a="hints" role="switch" aria-checked="${S.hintsOn}" aria-label="Подсказки жучка"><i></i></button></div>
     <div class="set">${icon('drop', 18)}<span class="grow">Движение: жидкие формы, пружина, танец под музыку<small>${motionSub()}</small></span><button class="switch ${Motion.on() ? 'on' : ''}" data-a="motion" role="switch" aria-checked="${Motion.on()}" aria-label="Движение островка"><i></i></button></div>
     <div class="buttons"><span class="grow"></span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
 }
@@ -2837,7 +3458,7 @@ function cardHTML(list, cur, page) {
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl()
-    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : pageHome();
+    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : pageHome();
   // Вкладки сверху: пять дел с подписями и шестерёнка «Настроек»; под ними — подвкладки этого дела.
   const as = PAGE_AS[page] || page, grp = groupOf(page);
   const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
@@ -2858,6 +3479,7 @@ function update(list = stack(), cur = topOf(list)) {
   const width = (key, p) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { el.style.width = `${clamp(p) * 100}%`; el.classList.toggle('hot', p >= 0.9); });
   set('now', clock(new Date()));
   if (S.rec) set('recft', fmt(Date.now() - S.rec.at));
+  if (callNow()) set('callt', fmt(Date.now() - (S.callAt || Date.now())));
   gameBar();
   if (!S.textDone) set('textstats', textStats());
   if (S.audio) set('vol', String(S.audio.volume));
@@ -2923,7 +3545,7 @@ let rectTimer, lastArea = 0;
 function layout(list = stack()) {
   let w, h, rect;
   const hasDrop = S.mode === 'compact' && !!S.drop;
-  const hasBubble = S.mode === 'compact' && !!S.side && !S.toast && !hasDrop;
+  const hasBubble = S.mode === 'compact' && !!S.side && !S.toast && !hasDrop && S.kind !== 'call';
   const hasBuddy = S.mode === 'compact';
   if (S.mode === 'open') {
     fitCard();
@@ -2982,7 +3604,8 @@ function go(page) {
   if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); loadPm(); }
   if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); loadRadios(); loadScreens(); }
   if (page === 'pc') loadClean();
-  if (page === 'day') loadDays();
+  if (page === 'day') { loadDays(); if (S.day) store.set('dayOpen', S.day.date); }
+  if (page === 'scenes') { used('scenes'); loadScreens(); }
   if (page !== 'note') S.noteRename = null;
   if (page === 'shelf') { S.shelfMsg = S.dropping ? null : S.shelfMsg; setTimeout(() => shelfRefresh(), 0); }
   if (page !== 'shelf') S.shelfSel = [];
@@ -3184,12 +3807,13 @@ const actions = {
     S.confirm = null; S.shelf = []; S.shelfSel = []; saveShelf();
     shelfSay('полка пуста — сами файлы на своих местах', 'check');
   },
-  open: () => setMode('open'),
+  open: () => openCard('click'),
   // Кнопка капли: капля уходит, действие выполняется.
   drop: (v) => {
     const a = S.drop && S.drop.acts.find((x) => x.id === v);
     if (!a) return;
     invoke('note', { text: `drop tap ${S.drop.key} ${a.id}` });
+    S.fresh = null;      // уже сделал — карточка «только что» больше не нужна
     dropOff(); render();
     a.run();
   },
@@ -3257,6 +3881,7 @@ const actions = {
   'rem-add': () => {
     const el = $('#remind'), r = el && parseReminder(el.value);
     if (!r) { S.remError = !!(el && el.value.trim()); render(); return; }
+    used('remind');
     S.reminders.push(r); store.set('reminders', S.reminders); S.remError = false; el.value = ''; render();
   },
   'rem-del': (v) => { S.reminders = S.reminders.filter((r) => r.id !== v); store.set('reminders', S.reminders); render(); },
@@ -3318,6 +3943,88 @@ const actions = {
   'msg-unmute': () => { S.msgMute = []; store.set('msgMute', []); render(); },
   'msg-on': () => msgEnable(!S.msgOn),
   'msg-settings': () => invoke('launch_app', { path: 'ms-settings:privacy-notifications' }),
+  // Сценарии (Система → Сценарии).
+  scene: (v) => {
+    if (!(v in S.sc)) return;
+    S.sc[v] = !S.sc[v]; saveScenes();
+    invoke('note', { text: `scene ${v} on=${S.sc[v]}` });
+    if (v === 'evening') { if (sceneTest) eveTestNight = S.sc.evening; eveningTick(true); }
+    if (v === 'game' && !S.sc.game && S.gameSess) gameEnd('off');
+    render();
+  },
+  'eve-bri': () => {
+    S.eveBri = EVE_BRI[(EVE_BRI.indexOf(S.eveBri) + 1) % EVE_BRI.length]; store.set('eveBri', S.eveBri);
+    if (S.eve && S.eve.on && !S.eve.manual && !S.eve.none) { S.eve.to = S.eveBri; S.eve.done = false; eveSave(); eveningTick(true); }
+    render();
+  },
+  'eve-from': () => { S.eveFrom = EVE_FROM[(EVE_FROM.indexOf(S.eveFrom) + 1) % EVE_FROM.length]; store.set('eveFrom', S.eveFrom); eveningTick(true); render(); },
+  'eve-off': (v) => { S.sc.evening = false; saveScenes(); invoke('note', { text: 'scene evening on=false from=notice' }); eveningTick(true); if (v) actions.dismiss(v); else render(); },
+  'focus-start': (v) => startFocus(v === 'new' ? S.newMin : Number(v)),
+  'focus-rest': (v) => { actions.remove(v); startBreak(5); },
+  'focus-more': (v) => { actions.remove(v); startFocus(25); },
+  'focus-msgs': (v) => {
+    actions.remove(v);
+    const n = S.notices.find((x) => x.key === 'msg');
+    if (!n) return;
+    S.current = n.id; S.page = null;
+    if (S.mode !== 'open') setMode('open'); else render();
+  },
+  'call-skip': () => {
+    if (!S.callApp) return;
+    invoke('note', { text: `scene call skip app=${S.callApp}` });
+    S.callSkip = [...new Set([...S.callSkip, S.callApp])].slice(-12); store.set('callSkip', S.callSkip);
+    setMode('compact'); render();
+  },
+  'call-unskip': () => { S.callSkip = []; store.set('callSkip', []); render(); },
+  'game-pick': (v) => {
+    const exe = S.gameExe;
+    if (!exe || !v || v.toLowerCase() === exe.toLowerCase()) return;
+    const list = S.gameClose[exe] || [];
+    if (!list.includes(v) && (S.procs || []).some((p) => p.name === v && p.keep)) return;      // на ней держится сама игра
+    const next = list.includes(v) ? list.filter((x) => x !== v) : [...list, v].slice(0, 12);
+    if (next.length) S.gameClose[exe] = next; else delete S.gameClose[exe];
+    store.set('gameClose', S.gameClose);
+    invoke('note', { text: `scene game pick exe=${exe} close=${next.join(',') || '-'}` });
+    render();
+  },
+  'game-power': () => { S.gamePower = !S.gamePower; store.set('gamePower', S.gamePower); render(); },
+  'game-back': (v) => {
+    const back = S.gameBack || [];
+    if (T && back.length) invoke('apps_back', { paths: back.map((c) => c.path) }).then((done) => {
+      const bad = back.filter((c, i) => done && done[i] === false);
+      if (bad.length) toast('info', 'Не открылось', closedNames(bad), null);
+    }).catch(() => {});
+    invoke('note', { text: `scene game back ${back.map((c) => c.name).join(',')}` });
+    S.gameBack = null;
+    actions.dismiss(v);
+    if (back.length) toast('restart', 'Возвращаю', closedNames(back), null);
+  },
+  // Подсказки жучка.
+  'hint-try': (v) => {
+    const h = S.hint && S.hint.run ? S.hint : null;
+    actions.dismiss(v);
+    if (!h) return;
+    used(h.used);
+    invoke('note', { text: `hint try ${h.id}` });
+    setTimeout(h.run, 80);
+  },
+  'hints-off': (v) => { S.hintsOn = false; store.set('hintsOn', false); invoke('note', { text: 'hints off' }); actions.dismiss(v); },
+  hints: () => { S.hintsOn = !S.hintsOn; store.set('hintsOn', S.hintsOn); render(); },
+  // Карточка «только что скопировал или снял экран»: свернуться и сделать.
+  fresh: (v) => {
+    const f = freshNow(), a = f && f.acts.find((x) => x.id === v);
+    if (!a) return;
+    invoke('note', { text: `fresh tap ${f.kind} ${a.id}` });
+    S.fresh = null;
+    setMode('compact');
+    a.run();
+  },
+  // «?» в строке: пример встаёт в строку.
+  'quick-ex': (v) => {
+    const el = $('#ask'); if (!el || v == null) return;
+    el.value = v; typing(true); el.focus(); el.setSelectionRange(v.length, v.length);
+    askShow();
+  },
   // Перерывы.
   'rest-go': () => startBreak(5),
   'rest-later': (v) => { restAt = Date.now() + 15 * 60e3; actions.dismiss(v); },
@@ -3417,7 +4124,8 @@ document.addEventListener('wheel', (e) => {
   if (Math.abs(dy) < 4) return;
   wheelAt = Date.now();
   if (dy < 0) setMode(S.mode === 'open' ? 'compact' : 'hidden');
-  else setMode(S.mode === 'hidden' ? 'compact' : 'open');
+  else if (S.mode === 'hidden') setMode('compact');
+  else if (S.mode !== 'open') { used('wheel'); openCard('wheel'); }
 }, { passive: false });
 
 // Ушёл с карточки — она сама сворачивается (кроме сработавшего таймера и набора текста).
@@ -3474,6 +4182,7 @@ listen('clip', (e) => {
 let quickSession = false;
 listen('quick', () => {
   quickSession = true;
+  used('quick');
   loadApps();
   if (S.mode !== 'open') setMode('open');
   go('home');
@@ -3487,9 +4196,11 @@ window.addEventListener('blur', () => {
   if (S.mode === 'open') setMode('compact');
 });
 listen('mic', (e) => {
-  const was = S.mic.app;
-  S.mic = { app: e.payload.app || null, muted: e.payload.muted };
-  if (!e.payload.initial && S.mic.app && S.mic.app !== was) toast('mic', 'Микрофон включён', S.mic.app, null);
+  const was = S.mic.apps || [], apps = e.payload.apps || [];
+  S.mic = { app: apps.includes(S.callApp) ? S.callApp : apps[0] || null, apps, muted: e.payload.muted };
+  callTick();
+  const fresh = apps.find((a) => !was.includes(a));
+  if (!e.payload.initial && fresh) toast('mic', 'Микрофон включён', fresh, null);
   render();
 });
 listen('stats', (e) => { S.stats = e.payload; watchStats(S.stats); render(); });
@@ -3526,7 +4237,7 @@ function demo() {
   if (!T) {
     S.dock = [{ type: 'web', ...WEB_PRESETS[0] }, { type: 'web', ...WEB_PRESETS[1] }, { type: 'app', path: 'figma.exe', name: 'Figma' }];
     S.clips = ['https://github.com/LGF5411/saar', 'Привет! Это вторая строка из истории буфера обмена — длинный текст обрезается, чтобы список оставался аккуратным.', '#ffb340'];
-    S.mic = { app: 'Lobby', muted: false };
+    S.mic = { app: 'Lobby', apps: ['Lobby'], muted: false }; S.callApp = 'Lobby';
     S.shelf = [
       { path: 'C:\\Users\\Andrii\\Pictures\\saar-island-v3.png', name: 'saar-island-v3.png', size: 1843200 },
       { path: 'C:\\Users\\Andrii\\Videos\\Lobby-Battle-v5.mp4', name: 'Lobby-Battle-v5.mp4', size: 48234496 },
@@ -3562,6 +4273,7 @@ setInterval(() => {
   tickReminders();
   showMood();
   dropTick();
+  sceneTick();
   if (S.toast && Date.now() > S.toast.until) S.toast = null;
   if (S.mode === 'open' && S.page === 'control' && Date.now() - S.radiosAt > 6000) loadRadios();
   if (S.updLater && !S.game) updNotice();
@@ -3578,7 +4290,12 @@ setInterval(loadWeather, 15 * 60e3);
   const qs = new URLSearchParams(location.search);
   dayTest = !!(boot && boot.dayTest) || (!T && (qs.has('hello') || qs.has('evening')));
   breakTest = !!(boot && boot.breakTest) || (!T && qs.has('rest'));
+  sceneTest = !!(boot && boot.sceneTest) || (!T && qs.has('scene'));
   if (!T || (boot && boot.demo)) demo();
+  if (sceneTest) { S.gameClose = { ...S.gameClose, 'powershell.exe': ['SaarAsk.exe', 'SaarTray.exe', 'msedge.exe'] }; S.gamePower = true; S.used = {}; S.hintsSeen = []; EVE_RAMP = 60e3; }
+  if (S.gameSess) S.gameSess = { left: [], ...S.gameSess, pid: 0 };      // Saar перезапустился посреди игры: дальше узнаём её по имени файла
+  if (!T && qs.has('call')) S.micAt = Date.now() - 5000;
+  if (!sceneTest) usedBefore();
   gooMode(S.mode);
   render();
   layout();

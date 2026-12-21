@@ -19,12 +19,13 @@ pub struct Audio {
     pub device: String,
 }
 
-/// Монитор с яркостью по кабелю (DDC/CI): номер, название, яркость в процентах.
+/// Монитор с яркостью по кабелю (DDC/CI): номер, название, яркость в процентах и сколько у неё ступеней.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Screen {
     pub index: u32,
     pub name: String,
     pub percent: u32,
+    pub levels: u32,
 }
 
 /// Уведомление другой программы (мессенджер, почта, браузер). Хранится только в памяти.
@@ -178,6 +179,20 @@ pub struct Proc {
     pub cpu: u8,
     pub ram_mb: u32,
     pub count: u32,
+    /// На ней держится сама игра (магазин, вход, античит) — перед игрой не закрывать.
+    pub keep: bool,
+}
+
+/// Магазины игр, их службы и античиты: закрыть их перед игрой — значит закрыть и игру.
+fn game_needs(name: &str) -> bool {
+    const KEEP: [&str; 25] = [
+        "steam", "steamwebhelper", "steamservice", "gameoverlayui", "gameoverlayui64", "epicgameslauncher", "epicwebhelper", "battle.net",
+        "upc", "ubisoftconnect", "uplaywebcore", "eadesktop", "eabackgroundservice", "ealauncher", "origin", "originwebhelperservice",
+        "galaxyclient", "galaxyclient helper", "rockstarservice", "socialclubhelper", "xboxpcapp", "gamingservices", "vgc", "vgtray", "beservice",
+    ];
+    let name = name.to_lowercase();
+    let name = name.trim_end_matches(".exe");
+    KEEP.contains(&name) || ["riotclient", "riot client", "leagueclient", "easyanticheat", "faceit"].iter().any(|k| name.starts_with(k))
 }
 
 /// Системные процессы: в списке не показываются и не закрываются.
@@ -215,7 +230,7 @@ pub fn top_apps(limit: usize) -> Vec<Proc> {
     }
     let mut list: Vec<Proc> = map
         .into_iter()
-        .map(|(name, (cpu, ram, count))| Proc { name, cpu: cpu.round().clamp(0.0, 100.0) as u8, ram_mb: (ram / 1024 / 1024) as u32, count })
+        .map(|(name, (cpu, ram, count))| Proc { keep: game_needs(&name), name, cpu: cpu.round().clamp(0.0, 100.0) as u8, ram_mb: (ram / 1024 / 1024) as u32, count })
         .filter(|p| p.cpu >= 1 || p.ram_mb >= 120)
         .collect();
     // Сначала те, кто грузит процессор, потом — кто занял больше памяти.
@@ -240,6 +255,64 @@ pub fn close_app(name: &str) -> u32 {
         }
     }
     closed
+}
+
+/// Программа, которую закрывали перед игрой: имя файла, название («Google Chrome»), путь (после игры её можно вернуть
+/// одной кнопкой) и закрылась ли она — спросила «Сохранить?», значит осталась открытой.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Closed {
+    pub name: String,
+    pub title: String,
+    pub path: String,
+    pub closed: bool,
+}
+
+/// Закрыть программы по именам файлов по-хорошему (как крестиком) и запомнить, где они лежат.
+/// Не запущенные, системные, нужные самой игре и браузер без окон пропускает. dry — только найти.
+pub fn close_apps(names: &[String], dry: bool) -> Vec<Closed> {
+    use sysinfo::{ProcessesToUpdate, System};
+    let mut sys = System::new();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let me = std::process::id();
+    let mut jobs: Vec<(Closed, Vec<u32>)> = Vec::new();
+    for name in names {
+        if protected(name) || game_needs(name) || jobs.iter().any(|(c, _)| c.name.eq_ignore_ascii_case(name)) {
+            continue;
+        }
+        let found: Vec<_> = sys.processes().iter().filter(|(pid, p)| pid.as_u32() != me && p.name().to_string_lossy().eq_ignore_ascii_case(name)).collect();
+        if found.is_empty() {
+            continue;
+        }
+        let pids: Vec<u32> = found.iter().map(|(pid, _)| pid.as_u32()).collect();
+        if windowless_browser(name, &pids) {
+            continue;
+        }
+        let path = found.iter().find_map(|(_, p)| p.exe()).map(|exe| exe.to_string_lossy().to_string()).unwrap_or_default();
+        let title = if path.is_empty() { name.trim_end_matches(".exe").to_string() } else { app_name(&path) };
+        jobs.push((Closed { name: name.clone(), title, path, closed: true }, pids));
+    }
+    if !dry {
+        // Каждую — в своём потоке: одна спрашивает про сохранение, остальные её не ждут.
+        std::thread::scope(|scope| {
+            for (closed, pids) in jobs.iter_mut() {
+                scope.spawn(move || closed.closed = close_politely(&closed.name, pids));
+            }
+        });
+    }
+    jobs.into_iter().map(|(closed, _)| closed).collect()
+}
+
+/// Процессы с таким именем файла.
+pub fn pids_of(name: &str) -> Vec<u32> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    sys.processes().iter().filter(|(_, p)| p.name().to_string_lossy().eq_ignore_ascii_case(name)).map(|(pid, _)| pid.as_u32()).collect()
+}
+
+/// Идёт ли ещё программа с таким именем файла: игра закрылась или только ушла с переднего плана (Alt+Tab).
+pub fn exe_running(name: &str) -> bool {
+    !pids_of(name).is_empty()
 }
 
 /* ---------- диски и очистка ---------- */
@@ -578,7 +651,12 @@ pub use rec::{hide_from_capture, rec_start, Recorder};
 #[cfg(windows)]
 mod game;
 #[cfg(windows)]
-pub use game::{foreground_game, perf_access, perf_access_grant, ping_ms, run_elevated, user_sid};
+pub use game::{foreground_game, perf_access, perf_access_grant, pid_alive, ping_ms, run_elevated, user_sid};
+
+#[cfg(windows)]
+mod scene;
+#[cfg(windows)]
+pub use scene::{bring_back, close_politely, quiet_off, quiet_on, quiet_profile, windowless_browser};
 
 #[cfg(windows)]
 mod logi;
@@ -672,7 +750,7 @@ mod stub {
     pub fn foreground_window() -> isize { 0 }
     pub fn activate_window(_hwnd: isize) {}
     pub fn set_clipboard_text(_text: &str) -> bool { false }
-    pub fn mic_in_use() -> Option<String> { None }
+    pub fn mics_in_use() -> Vec<String> { Vec::new() }
     pub fn mic_muted() -> Option<bool> { None }
     pub fn mic_toggle() -> Option<bool> { None }
     pub fn round_corners(_hwnd: isize, _width: i32, _height: i32, _radius: i32) {}
@@ -703,6 +781,8 @@ mod stub {
         [y, m, d, (rest / 3600) as u32, (rest % 3600 / 60) as u32]
     }
     pub fn power_plan(_high: bool) -> bool { false }
+    pub fn power_scheme() -> Option<String> { None }
+    pub fn power_set(_guid: &str) -> bool { false }
     pub fn pixel_at(_x: i32, _y: i32) -> Option<[u8; 3]> { None }
     pub fn set_clipboard_image(_shot: &Shot) -> bool { false }
     pub fn ocr(_shot: &Shot) -> Option<String> { None }
@@ -731,6 +811,13 @@ mod stub {
     pub fn user_sid() -> Option<String> { None }
     pub fn ping_ms(_ip: [u8; 4], _timeout_ms: u32) -> Option<u32> { None }
     pub fn foreground_game() -> Option<(u32, [i32; 4])> { None }
+    pub fn pid_alive(_pid: u32) -> Option<bool> { None }
+    pub fn close_politely(_name: &str, _pids: &[u32]) -> bool { false }
+    pub fn bring_back(_path: &str) -> bool { false }
+    pub fn windowless_browser(_name: &str, _pids: &[u32]) -> bool { false }
+    pub fn quiet_profile(_want: Option<&str>) -> Result<String, String> { Err("только Windows".into()) }
+    pub fn quiet_on() -> Result<bool, String> { Err("только Windows".into()) }
+    pub fn quiet_off() -> Result<(), String> { Err("только Windows".into()) }
     pub fn keyboard() -> (u16, bool) { (0, false) }
     pub fn lang_name(lang: u16) -> (String, String) { (format!("{lang:04X}"), String::new()) }
     pub fn screens() -> Vec<Screen> { Vec::new() }

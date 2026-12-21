@@ -217,6 +217,29 @@ pub fn ping_ms(ip: [u8; 4], timeout_ms: u32) -> Option<u32> {
     }
 }
 
+/// Жива ли ещё игра по номеру её процесса: Some — Windows ответила; None — не дала спросить
+/// (защищённая игра) или номера нет, тогда судят по имени файла. Alt+Tab — не конец игры, закрыл — конец.
+pub fn pid_alive(pid: u32) -> Option<bool> {
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    const STILL_ACTIVE: u32 = 259;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+    if pid == 0 {
+        return None;
+    }
+    unsafe {
+        match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            Ok(handle) => {
+                let mut code = 0u32;
+                let ok = GetExitCodeProcess(handle, &mut code).is_ok();
+                let _ = CloseHandle(handle);
+                ok.then_some(code == STILL_ACTIVE)
+            }
+            // Такого процесса уже нет — Windows отвечает «неверный параметр»; «нет доступа» — не знаем.
+            Err(e) => (e.code() == windows::core::HRESULT::from_win32(ERROR_INVALID_PARAMETER)).then_some(false),
+        }
+    }
+}
+
 /// Игра на переднем плане: id её процесса и монитор, на котором она (x, y, ширина, высота в пикселях экрана).
 pub fn foreground_game() -> Option<(u32, [i32; 4])> {
     unsafe {

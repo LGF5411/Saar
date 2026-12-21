@@ -90,6 +90,9 @@ const P = {
   minus: '<path d="M5.5 12h13"/>',
   calendar: '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   chart: '<path d="M4 20h16"/><rect x="5.5" y="11" width="3.4" height="6.5" rx="1"/><rect x="10.3" y="5.5" width="3.4" height="12" rx="1"/><rect x="15.1" y="8.5" width="3.4" height="9" rx="1"/>',
+  // Сценарии (0.31): волшебная палочка — «само»; фокус — мишень.
+  wand: '<path d="M4.5 19.5l10-10"/><path d="M13.2 8.2l2.6 2.6"/><path d="M18 3.5v4M16 5.5h4"/><path d="M9.5 4v2.4M8.3 5.2h2.4"/><path d="M19.5 11.6v2.4M18.3 12.8h2.4"/>',
+  focus: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/>',
 };
 const SOLID = {
   play: '<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/>',

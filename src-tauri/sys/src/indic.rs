@@ -92,7 +92,7 @@ pub fn screens() -> Vec<Screen> {
         let desc = m.szPhysicalMonitorDescription;      // структура упакована — сначала копия, потом ссылка
         let name = String::from_utf16_lossy(&desc).trim_end_matches('\0').trim().to_string();
         let percent = ((cur.clamp(min, max) - min) as f64 * 100.0 / (max - min) as f64).round() as u32;
-        out.push(Screen { index: i as u32, name, percent });
+        out.push(Screen { index: i as u32, name, percent, levels: max - min });
     }
     unsafe {
         let _ = DestroyPhysicalMonitors(&list);

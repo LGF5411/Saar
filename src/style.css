@@ -525,6 +525,7 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .p-name small { margin-left: 7px; color: var(--muted); font-size: 11px; }
 .p-val { display: flex; align-items: center; gap: 5px; min-width: 74px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .p-val svg { color: var(--system); }
+.p-keep { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .cap.ask { background: color-mix(in srgb, var(--alarm) 26%, transparent); color: var(--alarm); }
 .row.gap { gap: 8px; margin-top: 2px; }
 .hint.bad { color: var(--alarm); }
@@ -869,3 +870,31 @@ html.reduce-motion #ring rect.spin, html.reduce-motion .dl-go i { animation: non
 .st.on svg { color: var(--system); }
 .st small { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: var(--fill); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .st.on small { background: rgba(158, 192, 255, 0.18); color: var(--system); }
+
+/* ---------- сценарии, созвон, карточка «только что», «?» в строке (0.31) ---------- */
+#island[data-kind="call"] { --accent: var(--system); }
+/* Созвон: только значок микрофона и время — островок совсем маленький. */
+#island[data-kind="call"] .c-main { gap: 6px; padding: 0 14px 0 10px; }
+#island[data-kind="call"] .c-label { flex: 0 0 0; }
+#island[data-kind="call"] .c-val { margin-left: auto; color: var(--text); font-weight: 500; }
+.scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.scene { padding: 14px 14px 12px; border-radius: 22px; background: var(--fill); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sc-top { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.sc-top b { font-size: 14px; font-weight: 600; }
+.sc-ic { width: 34px; height: 34px; border-radius: 12px; flex: none; display: flex; align-items: center; justify-content: center; background: var(--fill-hover); color: var(--muted); transition: color 0.2s ease, background 0.2s ease; }
+.scene.on .sc-ic { color: var(--system); background: color-mix(in srgb, var(--system) 18%, transparent); }
+.sc-text { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.sc-state { font-size: 12px; line-height: 1.4; color: var(--text); }
+.scene:not(.on) .sc-state { color: var(--muted); }
+.sc-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.sc-acts .cap.small { height: 32px; padding: 0 12px; color: var(--text); background: var(--fill-hover); }
+.buttons.wrap { flex-wrap: wrap; }
+.buttons.wrap .cap b { font-weight: 700; font-size: 11px; letter-spacing: 0.04em; color: var(--system); }
+.buttons.wrap .cap.fill b { color: inherit; }
+img.art.fresh-img { width: 96px; height: 58px; object-fit: cover; }
+/* «При игре» отмечено — закроется вместе с запуском игры. */
+.proc .cap.on { background: color-mix(in srgb, var(--system) 20%, transparent); color: var(--system); }
+/* «?» в строке Alt+Пробел: всё, что она умеет, — примерами. */
+.qapps .cap.small.qx { gap: 7px; }
+.qapps .cap.small.qx svg { color: var(--system); }
+.qapps .cap.small.qx small { color: var(--muted); font-size: 11px; }

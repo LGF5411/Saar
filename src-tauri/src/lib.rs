@@ -104,6 +104,8 @@ fn boot() -> serde_json::Value {
         "dayTest": std::env::var("SAAR_DAY_TEST").is_ok(),
         // Проверка перерывов на GitHub: позвать размяться уже через 2,5 минуты за компьютером.
         "breakTest": std::env::var("SAAR_BREAK_TEST").is_ok(),
+        // Проверка сценариев, подсказок жучка и карточки по ситуации на GitHub (0.31): всё сразу, без ожидания.
+        "sceneTest": std::env::var("SAAR_SCENE_TEST").is_ok(),
     })
 }
 
@@ -835,6 +837,14 @@ fn finish_and_exit(app: &AppHandle) {
         let _ = rec.stop();
     }
     days_save(app);
+    if QUIET_OURS.swap(false, Ordering::Relaxed) {
+        // Своим потоком: у главного другой режим COM.
+        let _ = std::thread::spawn(|| {
+            saar_sys::init_thread();
+            let _ = saar_sys::quiet_off();
+        })
+        .join();
+    }
     app.exit(0);
 }
 
@@ -1676,13 +1686,88 @@ fn power_plan(high: bool) -> bool {
     saar_sys::power_plan(high)
 }
 
-/// Браузеры и плееры на весь экран — это фильм, а не игра: там островок прячется целиком.
+/// Сценарий «Игра»: закрыть выбранные для этой игры программы по-хорошему; в ответ — что было открыто, где лежит
+/// и закрылось ли, чтобы после игры вернуть одной кнопкой. В проверочном запуске только находит (кроме проверки сценариев).
+#[tauri::command(async)]
+fn close_apps(names: Vec<String>) -> Vec<saar_sys::Closed> {
+    let dry = std::env::var("SAAR_SELFTEST").is_ok() && std::env::var("SAAR_SCENE_TEST").is_err();
+    let list = saar_sys::close_apps(&names, dry);
+    selftest(format!("close_apps {names:?} dry={dry} found={:?}", list.iter().map(|c| (&c.name, !c.path.is_empty(), c.closed)).collect::<Vec<_>>()));
+    list
+}
+
+/// Игра закрылась — вернуть программы, закрытые перед ней (браузер — с теми же вкладками).
+#[tauri::command(async)]
+fn apps_back(paths: Vec<String>) -> Vec<bool> {
+    saar_sys::init_thread();
+    let done: Vec<bool> = paths.iter().map(|path| saar_sys::bring_back(path)).collect();
+    selftest(format!("apps_back {paths:?} -> {done:?}"));
+    done
+}
+
+/// Фокус начался — включить в Windows «Не беспокоить». ours — его уже включал Saar (до перезапуска).
+/// Ответ: true — тишина наша, потом её выключить; false — «Не беспокоить» включён и без нас, не трогать.
+#[tauri::command(async)]
+fn quiet_on(ours: bool) -> Result<bool, String> {
+    saar_sys::init_thread();
+    let done = saar_sys::quiet_on();
+    selftest(format!("quiet on ours={ours} -> {done:?}"));
+    let mine = done? || ours;
+    QUIET_OURS.store(mine, Ordering::Relaxed);
+    Ok(mine)
+}
+
+/// Фокус кончился — вернуть обычные уведомления (зовётся, только если тишину включал Saar).
+#[tauri::command(async)]
+fn quiet_off() -> Result<(), String> {
+    saar_sys::init_thread();
+    let done = saar_sys::quiet_off();
+    selftest(format!("quiet off -> {done:?}"));
+    if done.is_ok() {
+        QUIET_OURS.store(false, Ordering::Relaxed);
+    }
+    done
+}
+/// «Не беспокоить» сейчас включено нами: выходя, Saar его выключит.
+static QUIET_OURS: AtomicBool = AtomicBool::new(false);
+
+/// Идёт ли ещё игра: по номеру процесса, а если Windows не ответила — по имени файла.
+/// Alt+Tab — не конец игры (процесс жив); закрыл игру — конец, сценарий возвращает всё как было.
+#[tauri::command(async)]
+fn game_alive(pid: u32, exe: String) -> bool {
+    match saar_sys::pid_alive(pid) {
+        Some(alive) => alive,
+        None => exe.is_empty() || saar_sys::exe_running(&exe),
+    }
+}
+
+/// Какая схема питания включена сейчас — после игры вернётся именно она.
+#[tauri::command(async)]
+fn power_get() -> Option<String> {
+    let guid = saar_sys::power_scheme();
+    selftest(format!("power_get {guid:?}"));
+    guid
+}
+
+/// Вернуть схему питания, что была до игры; в проверочном запуске только записывается в журнал.
+#[tauri::command(async)]
+fn power_set(guid: String) -> bool {
+    selftest(format!("power_set {guid}"));
+    if std::env::var("SAAR_SELFTEST").is_ok() {
+        return true;
+    }
+    saar_sys::power_set(&guid)
+}
+
+/// Браузеры, плееры, звонки и программы на весь экран — не игра: там островок прячется целиком.
 fn is_video_app(exe: &str) -> bool {
     matches!(
         exe,
         "msedge.exe" | "chrome.exe" | "firefox.exe" | "opera.exe" | "opera_gx.exe" | "brave.exe" | "vivaldi.exe" | "browser.exe" | "vlc.exe"
             | "mpc-hc64.exe" | "mpc-hc.exe" | "mpc-be64.exe" | "potplayermini64.exe" | "wmplayer.exe" | "video.ui.exe" | "applicationframehost.exe"
-            | "powerpnt.exe" | "explorer.exe"
+            | "powerpnt.exe" | "explorer.exe" | "discord.exe" | "telegram.exe" | "zoom.exe" | "ms-teams.exe" | "teams.exe" | "slack.exe"
+            | "skype.exe" | "whatsapp.exe" | "webex.exe" | "code.exe" | "figma.exe" | "acrobat.exe" | "photos.exe" | "microsoft.photos.exe"
+            | "steam.exe" | "steamwebhelper.exe"
     )
 }
 
@@ -1935,20 +2020,26 @@ fn screens_get() -> Vec<saar_sys::Screen> {
     list
 }
 
-/// Яркость монитора. Ползунок шлёт часто — монитору уходит только последнее значение.
+/// Яркость монитора. Ползунок шлёт часто — монитору уходит только последнее значение,
+/// у каждого монитора своё: два монитора подряд не затирают друг друга (вечер убавляет оба).
 #[tauri::command]
 fn screen_set(index: u32, percent: u32) {
-    *SCREEN_WANT.lock().unwrap() = Some((index, percent.min(100)));
+    {
+        let mut want = SCREEN_WANT.lock().unwrap();
+        want.retain(|w| w.0 != index);
+        want.push((index, percent.min(100)));
+    }
     std::thread::spawn(|| {
         let _one = SCREEN_LOCK.lock().unwrap();
-        if let Some((index, percent)) = SCREEN_WANT.lock().unwrap().take() {
+        let todo = std::mem::take(&mut *SCREEN_WANT.lock().unwrap());
+        for (index, percent) in todo {
             let ok = saar_sys::set_screen(index, percent);
             selftest(format!("screen_set {index} {percent} ok={ok}"));
         }
     });
 }
 static SCREEN_LOCK: Mutex<()> = Mutex::new(());
-static SCREEN_WANT: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+static SCREEN_WANT: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
 
 /* ---------- загрузки из браузера ---------- */
 
@@ -2284,8 +2375,8 @@ fn poll_loop(app: AppHandle) {
     let mut last_playing = false;
     let mut last_fg = String::new();
     let mut last_clip = saar_sys::clipboard_seq();
-    let mut last_mic: Option<(Option<String>, Option<bool>)> = None;
-    selftest(format!("probe mic={:?} muted={:?} clip_seq={}", saar_sys::mic_in_use(), saar_sys::mic_muted(), last_clip));
+    let mut last_mic: Option<(Vec<String>, Option<bool>)> = None;
+    selftest(format!("probe mic={:?} muted={:?} clip_seq={}", saar_sys::mics_in_use(), saar_sys::mic_muted(), last_clip));
     let mut was_fullscreen = false;
     let mut tick: u64 = 0;
     // «День в цифрах»: что играет сейчас и память замеров.
@@ -2343,9 +2434,9 @@ fn poll_loop(app: AppHandle) {
         }
 
         if tick % 4 == 1 {
-            let mic = (saar_sys::mic_in_use(), saar_sys::mic_muted());
+            let mic = (saar_sys::mics_in_use(), saar_sys::mic_muted());
             if last_mic.as_ref() != Some(&mic) {
-                let _ = app.emit("mic", serde_json::json!({ "app": mic.0, "muted": mic.1, "initial": last_mic.is_none() }));
+                let _ = app.emit("mic", serde_json::json!({ "apps": mic.0, "muted": mic.1, "initial": last_mic.is_none() }));
                 last_mic = Some(mic);
             }
         }
@@ -2385,7 +2476,7 @@ fn poll_loop(app: AppHandle) {
                         *app.state::<Shared>().game.lock().unwrap() = Some(GameNow { pid: found.map_or(0, |g| g.0), monitor: found.map(|g| g.1) });
                         bar_keys(&app, true);
                         let _ = window.set_always_on_top(true);
-                        let _ = app.emit("game", serde_json::json!({ "on": true, "exe": exe }));
+                        let _ = app.emit("game", serde_json::json!({ "on": true, "exe": exe, "pid": found.map_or(0, |g| g.0) }));
                     } else {
                         let _ = window.hide();
                     }
@@ -2501,7 +2592,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
-            snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
+            snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
