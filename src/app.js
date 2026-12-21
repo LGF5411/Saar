@@ -4,7 +4,10 @@
 
 const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : async () => null;
-const listen = T ? T.event.listen : async () => {};
+// В браузере (просмотр без Tauri) события можно прислать руками: emitDemo('kbd', {...}).
+const demoHandlers = {};
+const listen = T ? T.event.listen : async (name, fn) => { (demoHandlers[name] = demoHandlers[name] || []).push(fn); };
+const emitDemo = (name, payload) => (demoHandlers[name] || []).forEach((fn) => fn({ payload }));
 const $ = (s, r = document) => r.querySelector(s);
 const island = $('#island'), compact = $('#compact'), card = $('#card');
 const ring = $('#ring rect'), bubble = $('#bubble'), buddy = $('#buddy');
@@ -18,7 +21,7 @@ const CARD_W = 680;
 // а длинная страница прокручивается внутри — вкладки и низ с «Свернуть» всегда видны (fitCard).
 const CARD_MAX = WIN_H - TOP - 32;
 const NAV = [['home', 'grid', 'Главная'], ['screen', 'crop', 'Экран'], ['clip', 'clip', 'Буфер'], ['shelf', 'tray', 'Полка'], ['note', 'edit', 'Заметка'], ['text', 'text', 'Текст'], ['ai', 'spark', 'ИИ'], ['weather', 'cloud', 'Погода'], ['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['settings', 'gear', 'Настройки']];
-const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252 };
+const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
 // Сервисы, которые удобно держать в мини-окне (предлагаются при добавлении в док).
@@ -81,6 +84,12 @@ const S = {
   // Утро, вечер и «День в цифрах»: сегодня (от Saar раз в 30 с), последние дни, включено ли и во сколько итоги.
   day: null, days: null, dayOff: false, helloShown: '', eveShown: '',
   helloOn: store.get('helloOn', true), eveOn: store.get('eveOn', true), eveAt: store.get('eveAt', 21),
+  // Индикаторы: язык ввода, идущие загрузки браузера, мониторы с яркостью по кабелю (DDC/CI).
+  kbd: null, dls: [], screens: null,
+  // Сообщения мессенджеров (уведомления Windows): включено ли, что ответил Windows, последние — только в памяти.
+  msgOn: store.get('msgOn', false), msgAccess: '', msgs: [], msgMute: store.get('msgMute', []),
+  // Перерывы: жучок мягко зовёт размяться после стольких минут за компьютером без перерыва.
+  breakOn: store.get('breakOn', true), breakEvery: store.get('breakEvery', 60),
 };
 
 /* ---------- заметки и списки дел ---------- */
@@ -647,6 +656,19 @@ function quickTry(raw) {
       return { kind: 'timer', ic: 'timer', text: `Таймер на ${durText(min)}${name ? ' · ' + name : ''}`, hint: 'Enter — запустить', min, name };
     }
   }
+  // «яркость 40», «громкость 30», «перерыв» / «перерыв 10».
+  if ((m = t.match(/^(?:яркость|яскравість|brightness)\s*(\d{1,3})\s*%?$/i))) {
+    const v = Math.min(100, Number(m[1]));
+    return { kind: 'bri', ic: 'sun', text: `Яркость монитора: ${v}%`, hint: S.screens && !S.screens.length ? 'монитор не отвечает по кабелю (DDC/CI)' : 'Enter — поставить', v };
+  }
+  if ((m = t.match(/^(?:громкость|гучність|звук|volume)\s*(\d{1,3})\s*%?$/i))) {
+    const v = Math.min(100, Number(m[1]));
+    return { kind: 'vol', ic: 'volume', text: `Громкость: ${v}%`, hint: 'Enter — поставить', v };
+  }
+  if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(\d{1,2})\s*(?:мин\S*|хв\S*|m|min)?)?$/i))) {
+    const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
+    return { kind: 'rest', ic: 'clock', text: `Перерыв ${min} мин — жучок подождёт`, hint: 'Enter — начать', min };
+  }
   if (/^(?:перевод|переведи|переклад|переклади|translate)(?:\s+(?:с\s+|з\s+|from\s+)?(?:экрана|екрана|екрану|скрина|скрин|screen))?$/i.test(t)) {
     return { kind: 'trscreen', ic: 'translate', text: 'Перевести с экрана: выдели текст мышью', hint: S.trKey && S.trHot ? 'Enter — начать · или Ctrl+Alt+T' : 'Enter — начать' };
   }
@@ -693,6 +715,9 @@ function quickRun() {
     done('reminder'); toast('bell', 'Напомню', remWhen(q.r.at), null); return true;
   }
   if (q.kind === 'tr') { quickTranslate(q.src); return true; }
+  if (q.kind === 'bri') { done('bri ' + q.v); brightnessAll(q.v); return true; }
+  if (q.kind === 'vol') { done('vol ' + q.v); volSetAt = 0; invoke('set_volume', { percent: q.v }); if (!T) toast('volume', 'Громкость', q.v + '%', q.v / 100); return true; }
+  if (q.kind === 'rest') { done('rest ' + q.min); startBreak(q.min); return true; }
   if (q.kind === 'trscreen') { done('trscreen'); setTimeout(() => invoke('snip_start', { mode: 'tr' }), 150); return true; }
   if (q.kind === 'askscreen') { done('askscreen'); setTimeout(() => invoke('snip_start', { mode: 'ask' }), 150); return true; }
   if (q.kind === 'claude') { if (el) el.value = ''; S.quick = null; tellClaude(q.q, 'quick'); return true; }
@@ -1377,6 +1402,7 @@ listen('day', (e) => {
   S.day = p; S.dayOff = !!p.off;
   if (before && before !== p.date) helloCheck('day');     // новый день начался, пока Saar работал
   eveningCheck();
+  breakCheck();
   const cur = topOf(), k = cur && cur.kind === 'notice' && cur.n.key;
   if (S.mode === 'open' && (S.page === 'day' || (!S.page && (k === 'day' || k === 'hello')))) loadDays();
   render();
@@ -1402,7 +1428,7 @@ function weekChart(key) {
   }).join('')}</div><div class="dw-key"><i></i>за ПК<i class="g"></i>из них игры</div></div>`;
 }
 const doneText = (done) => {
-  const parts = [['timer', ['таймер', 'таймера', 'таймеров']], ['todo', ['дело', 'дела', 'дел']], ['shot', ['снимок', 'снимка', 'снимков']], ['tr', ['перевод', 'перевода', 'переводов']], ['rec', ['запись', 'записи', 'записей']]]
+  const parts = [['timer', ['таймер', 'таймера', 'таймеров']], ['todo', ['дело', 'дела', 'дел']], ['shot', ['снимок', 'снимка', 'снимков']], ['tr', ['перевод', 'перевода', 'переводов']], ['rec', ['запись', 'записи', 'записей']], ['rest', ['перерыв', 'перерыва', 'перерывов']]]
     .filter(([k]) => done && done[k]).map(([k, w]) => `${done[k]}\u00a0${plural(done[k], w)}`);      // число и слово не разрываются
   return parts;
 };
@@ -1530,6 +1556,141 @@ function dayRow() {
   return `<button class="devrow dayrow" data-a="page" data-v="day">${icon('chart', 16)}<span class="grow">Сегодня за ПК <b>${hmShort(d.pc)}</b>${bits.length ? ' · ' + bits.join(' · ') : ''}</span>${icon('chev', 14)}</button>`;
 }
 
+/* ---------- перерывы ---------- */
+// Долго за компьютером без перерыва (перерыв — 5 минут без мыши и клавиатуры) — жучок потягивается и мягко зовёт размяться.
+// В игре, на записи экрана, в звонке и в кино на весь экран молчит. Никогда не упрекает: только предложение и совет.
+const REST_TIPS = [
+  'Встань и потянись: руки вверх, потом в стороны',
+  'Посмотри в окно секунд двадцать — глазам это лучший отдых',
+  'Выпей воды — стакан рядом не помешает',
+  'Разомни шею и плечи: медленные круги в обе стороны',
+  'Пройдись по комнате пару минут',
+  'Закрой глаза на полминуты и просто подыши',
+];
+const BREAK_EVERY = [30, 45, 60, 90];
+let restAt = 0, restTip = 0, breakTest = false;      // раньше этого времени снова не звать; проверка на GitHub — через 2,5 минуты
+function breakCheck() {
+  const d = S.day;
+  if (!S.breakOn || !d || d.streak == null || (isDemo && !breakTest)) return;
+  if (S.game || S.rec || S.mic.app || d.film) return;                        // игра, запись, звонок, кино — не время
+  if (S.timers.some((t) => t.rest && !t.done) || S.notices.some((n) => n.key === 'rest')) return;
+  if (store.get('restSkip', '') === dayKey()) return;                         // «Не сегодня»
+  const every = breakTest ? 150 : S.breakEvery * 60;
+  if (d.streak < every || Date.now() < restAt) return;
+  restAt = Date.now() + every * 1000;                                         // не ответил — следующий раз через столько же
+  restTip = (restTip + 1 + Math.floor(Math.random() * 3)) % REST_TIPS.length;
+  notify('rest', 'clock', 'Пора размяться', '', 20 * 60e3, true);
+  petMood = 'stretch'; petUntil = Date.now() + 9000; showMood();
+  invoke('note', { text: `rest shown streak=${d.streak} every=${every}` });
+}
+function pageRest(cur) {
+  const d = S.day || {};
+  return `
+    <div class="row">
+      <div class="art bug-art">${bugIcon(40, 'stretch')}</div>
+      <div class="grow"><div class="title">Уже ${hm(d.streak)} за компьютером</div><div class="sub wrap">${icon('info', 14)}${esc(REST_TIPS[restTip])}</div></div>
+    </div>
+    <div class="buttons">
+      <button class="cap fill grow" data-a="rest-go" data-v="${cur.id}">${icon('timer', 16)}Перерыв 5 минут</button>
+      <button class="cap" data-a="rest-later" data-v="${cur.id}">${icon('clock', 16)}Через 15 минут</button>
+      <button class="cap" data-a="rest-skip" data-v="${cur.id}">Не сегодня</button>
+      <button class="tab" data-a="page" data-v="settings" aria-label="Настроить перерывы" title="Настроить перерывы">${icon('gear')}</button>
+    </div>`;
+}
+function startBreak(min) {
+  addTimer(min, 'Перерыв');
+  const t = S.timers[S.timers.length - 1]; if (t) { t.rest = true; saveTimers(); }
+  S.notices = S.notices.filter((n) => n.key !== 'rest');
+  markDone('rest', true);
+  petMood = 'stretch'; petUntil = Date.now() + 6000;
+  setMode('compact'); render();
+}
+
+/* ---------- сообщения из мессенджеров ---------- */
+// То, что Windows показал уведомлением (Telegram, WhatsApp, Discord, почта, браузер), — коротко в капсуле:
+// 12 секунд впереди, потом ждёт кружком рядом. Текст живёт только в памяти Saar и никуда не уходит.
+// В игре и на записи экрана — молча в список.
+function msgAgo(at) { const m = Math.round((Date.now() - at) / 60e3); return m < 1 ? 'сейчас' : m < 60 ? `${m} мин` : clock(new Date(at)); }
+function pageMsgs(cur) {
+  const list = S.msgs.slice(0, 5);
+  if (!list.length) return `<div class="row"><div class="art">${icon('bell', 26)}</div><div class="grow"><div class="title">Сообщений нет</div><div class="sub">Прочитанные в «Центре уведомлений» исчезают и здесь</div></div></div>
+    <div class="buttons"><button class="cap fill grow" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Понятно</button></div>`;
+  const rows = list.map((m) => `<button class="msg" data-a="msg-open" data-v="${m.id}">
+      ${m.logo ? `<img src="${m.logo}" alt="">` : `<span class="mono">${esc((m.app || '?').slice(0, 1))}</span>`}
+      <span class="grow"><b>${esc(m.title || m.app)}</b><small>${esc(m.app)} · ${msgAgo(m.at)}</small>${m.body ? `<span class="msg-text">${esc(m.body)}</span>` : ''}</span>
+      ${icon('chev', 14)}</button>`).join('');
+  const top = list[0];
+  return `<div class="msgs">${rows}</div>
+    ${S.msgs.length > list.length ? `<div class="hint pad">${icon('info', 13)}и ещё ${S.msgs.length - list.length} — все в «Центре уведомлений» Windows</div>` : ''}
+    <div class="buttons">
+      <button class="cap fill grow" data-a="msg-read" data-v="${cur.id}">${icon('check', 16)}Прочитано</button>
+      <button class="cap" data-a="msg-mute" data-v="${esc(top.aumid)}" title="Сообщения этой программы больше не показывать в островке">${icon('eyeoff', 16)}Не показывать ${esc(top.app.length > 18 ? top.app.slice(0, 18) + '…' : top.app)}</button>
+      <button class="tab" data-a="page" data-v="settings" aria-label="Настроить сообщения" title="Настроить сообщения">${icon('gear')}</button>
+    </div>`;
+}
+function msgSub() {
+  if (!S.msgOn) return 'Telegram, WhatsApp, Discord, почта — всё, что Windows показывает уведомлением · текст только в памяти';
+  const a = S.msgAccess || '';
+  if (a === 'allowed') return 'включено · в играх и на записи экрана молчит · текст только в памяти, никуда не уходит';
+  if (a === 'denied') return 'Windows не даёт доступ · нажми «Параметры» и включи «Доступ к уведомлениям» для приложений';
+  if (a === 'unspecified') return 'Windows спрашивает разрешение — ответь в его окне';
+  if (a.startsWith('error')) return 'эта Windows не даёт Saar читать уведомления (' + a.replace('error ', '') + ')';
+  return 'включаю…';
+}
+function msgEnable(on) {
+  S.msgOn = on; store.set('msgOn', on);
+  if (!on) { S.msgs = []; S.notices = S.notices.filter((n) => n.key !== 'msg'); }
+  invoke('toasts_enable', { on }).then((a) => { S.msgAccess = a || ''; invoke('note', { text: `msg enable on=${on} access=${S.msgAccess}` }); render(); }).catch(() => {});
+  render();
+}
+listen('toast', (e) => {
+  const m = e.payload; if (!m || S.msgMute.includes(m.aumid)) return;
+  S.msgs = [m, ...S.msgs.filter((x) => x.id !== m.id)].slice(0, 30);
+  if (S.game || S.rec) { render(); return; }
+  notify('msg', 'bell', m.title || m.app, m.body || '', 30 * 60e3, true);
+  invoke('note', { text: `msg shown app=${m.app} count=${S.msgs.length}` });
+});
+listen('toast-gone', (e) => {
+  const gone = e.payload || [];
+  S.msgs = S.msgs.filter((m) => !gone.includes(m.id));
+  if (!S.msgs.length) S.notices = S.notices.filter((n) => n.key !== 'msg');
+  render();
+});
+listen('toasts-access', (e) => { S.msgAccess = e.payload || ''; invoke('note', { text: 'msg access ' + S.msgAccess }); render(); });
+
+/* ---------- загрузки из браузера ---------- */
+// Пока браузер качает в «Загрузки» — имя, размер и скорость в капсуле; готово — «Открыть», «Показать в папке», «На полку».
+listen('downloads', (e) => {
+  const list = e.payload || [];
+  const fresh = list.filter((d) => !S.dls.some((x) => x.id === d.id));
+  S.dls = list;
+  if (fresh.length && !S.game) {
+    const cur = topOf();
+    if (!cur || cur.kind === 'media' || cur.kind === 'dl') S.current = 'dl' + fresh[0].id;      // музыку можно подвинуть, таймер и запись — нет
+    invoke('note', { text: `dl shown ${fresh.map((d) => d.name || '?').join(', ')}` });
+  }
+  render();
+});
+listen('download-done', (e) => {
+  const f = e.payload || {};
+  S.dls = S.dls.filter((d) => d.id !== f.id);
+  if (S.current === 'dl' + f.id) S.current = null;
+  notify('dl' + f.id, 'download', 'Загружено', f.name, 15 * 60e3, true, { file: f });
+  shelfThumb(f.path);
+  invoke('note', { text: `dl done ui name=${f.name}` });
+  render();
+});
+listen('download-gone', (e) => { S.dls = S.dls.filter((d) => d.id !== e.payload); if (S.current === 'dl' + e.payload) S.current = null; render(); });
+
+/* ---------- язык ввода и Caps Lock ---------- */
+listen('kbd', (e) => {
+  const k = e.payload || {};
+  S.kbd = k;
+  if (!k.show || S.game) return;
+  if (k.show === 'caps') toast('keyboard', k.caps ? 'Caps Lock включён' : 'Caps Lock выключен', k.caps ? 'ABC' : 'abc', null, true);
+  else toast('keyboard', k.name || 'Язык ввода', k.short, null, true);
+});
+
 /* ---------- настроение жучка ---------- */
 // Жучок не меняет лицо случайно: настроение — это то, что сейчас происходит.
 let lastMood = '', lastLook = 0, petUntil = 0, petMood = 'love', lastTouch = Date.now(), lookX = 0, lookAt = 0;
@@ -1625,9 +1786,9 @@ const updBar = () => (S.upd.state === 'download' || S.upd.state === 'install' ? 
 
 /* ---------- важные сообщения ---------- */
 const told = {};
-function notify(key, ic, title, text, ttl = 10 * 60e3, quiet = false) {
+function notify(key, ic, title, text, ttl = 10 * 60e3, quiet = false, extra = null) {
   S.notices = S.notices.filter((n) => n.key !== key);
-  const n = { id: 'n' + Date.now(), key, ic, title, text, at: Date.now(), until: Date.now() + ttl, quiet, prev: S.current };
+  const n = { id: 'n' + Date.now(), key, ic, title, text, at: Date.now(), until: Date.now() + ttl, quiet, prev: S.current, ...(extra || {}) };
   S.notices.push(n);
   if (!(quiet && S.mode === 'open')) { S.current = n.id; S.page = null; }   // тихое сообщение не перебивает открытую карточку
   if (!quiet && S.mode === 'hidden' && !(S.game && key !== 'gpu')) setMode('compact');      // в игре пробивается только перегрев
@@ -1664,6 +1825,7 @@ function stack() {
   const notices = S.notices.map((n) => ({ id: n.id, kind: 'notice', n }));
   const timers = [...S.timers].sort((a, b) => (b.done - a.done) || (leftOf(a) - leftOf(b)));
   const list = [...notices, ...(S.rec ? [{ id: 'rec', kind: 'rec' }] : []), ...timers.map((t) => ({ id: t.id, kind: t.done ? 'alarm' : 'timer', t }))];
+  S.dls.forEach((d) => list.push({ id: 'dl' + d.id, kind: 'dl', d }));
   if (S.media) list.push({ id: 'media', kind: 'media' });
   return list;
 }
@@ -1682,9 +1844,12 @@ function progressOf(a) {
   if (a.kind === 'timer') return 1 - leftOf(a.t) / a.t.total;
   return S.media && S.media.duration_ms ? S.media.position_ms / S.media.duration_ms : 0;
 }
-const colorOf = (kind) => (kind === 'media' ? 'var(--media)' : kind === 'alarm' || kind === 'rec' ? 'var(--alarm)' : kind === 'notice' ? 'var(--system)' : 'var(--timer)');
-const iconOf = (a, size) => (a.kind === 'rec' ? icon('rec', size) : a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size)) : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : 'timer', size));
-const nameOf = (a) => (a.kind === 'rec' ? 'Запись экрана' : a.kind === 'media' ? 'Музыка' : a.kind === 'notice' ? a.n.title : a.t.name);
+const colorOf = (kind) => (kind === 'media' ? 'var(--media)' : kind === 'alarm' || kind === 'rec' ? 'var(--alarm)' : kind === 'notice' || kind === 'dl' ? 'var(--system)' : 'var(--timer)');
+const msgLogo = (m) => (m && m.logo ? `<img class="c-art" src="${m.logo}" alt="">` : '');
+const iconOf = (a, size) => (a.kind === 'rec' ? icon('rec', size) : a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size))
+  : a.kind === 'dl' ? icon('download', size) : a.kind === 'notice' && a.n.key === 'msg' && S.msgs[0] && S.msgs[0].logo ? `<img src="${S.msgs[0].logo}" alt="">`
+  : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : 'timer', size));
+const nameOf = (a) => (a.kind === 'rec' ? 'Запись экрана' : a.kind === 'media' ? 'Музыка' : a.kind === 'dl' ? a.d.name || 'Загрузка' : a.kind === 'notice' ? a.n.title : a.t.name);
 
 /* ---------- таймеры ---------- */
 function addTimer(min, name) {
@@ -1756,9 +1921,9 @@ function tintFromArt(src) {
 }
 
 /* ---------- системные события ---------- */
-function toast(icon, label, value, level) {
+function toast(icon, label, value, level, badge) {
   if (S.mode !== 'compact') return;
-  S.toast = { icon, label, value, level, until: Date.now() + 2400 };
+  S.toast = { icon, label, value, level, badge, until: Date.now() + 2400 };
   render();
 }
 
@@ -1892,6 +2057,8 @@ function signature(list, cur) {
     S.day && [S.day.date, Math.round(S.day.pc / 60), Math.round(S.day.game / 60), Math.round(S.day.music / 60), S.day.first, S.day.last],
     S.days && S.days.map((d) => [d.date, Math.round(d.pc / 60), Math.round(d.game / 60), Object.keys(d.apps || {}).length, JSON.stringify(d.done || {})]), S.dayOff, S.helloOn, S.eveOn, S.eveAt,
     Motion.on(), Motion.chosen(), Motion.windowsOff(),
+    S.dls.map((d) => d.id + ':' + d.name), S.screens && S.screens.map((m) => m.index), S.msgOn, S.msgAccess, S.msgMute.length,
+    S.msgs.map((m) => m.id), S.breakOn, S.breakEvery, S.notices.map((n) => n.file && S.thumbs[n.file.path] ? 1 : 0),
   ]);
 }
 
@@ -1979,7 +2146,7 @@ function compactHTML(cur) {
   }
   if (S.toast) {
     ic = icon(S.toast.icon); label = esc(S.toast.label);
-    val = (S.toast.level == null ? '' : `<span class="lvl"><i style="width:${clamp(S.toast.level) * 100}%"></i></span>`) + esc(S.toast.value);
+    val = (S.toast.level == null ? '' : `<span class="lvl"><i style="width:${clamp(S.toast.level) * 100}%"></i></span>`) + (S.toast.badge ? `<kbd class="c-kbd">${esc(S.toast.value)}</kbd>` : esc(S.toast.value));
   } else if (!cur) {
     const w = S.weather;
     ic = w ? icon(sky(w.code, w.day)[0]) : icon('calendar');
@@ -1987,6 +2154,16 @@ function compactHTML(cur) {
     val = '<span data-b="now"></span>';
   } else if (cur.kind === 'rec') {
     ic = '<i class="recdot"></i>'; label = 'Запись'; val = '<span data-b="recft"></span>';
+  } else if (cur.kind === 'dl') {
+    ic = icon('download'); label = esc(cur.d.name || 'Загружается файл'); val = `<span data-b="dl${cur.d.id}"></span>`;
+  } else if (cur.kind === 'notice' && cur.n.file) {
+    ic = icon('download'); label = 'Загружено <span>· ' + esc(cur.n.file.name) + '</span>'; val = icon('check', 16);
+  } else if (cur.kind === 'notice' && cur.n.key === 'msg' && S.msgs[0]) {
+    const m = S.msgs[0], more = S.msgs.length - 1;
+    ic = msgLogo(m) || icon('bell'); label = `${esc(m.title || m.app)}${m.body ? ` <span>· ${esc(m.body.split('\n')[0])}</span>` : ''}`;
+    val = more > 0 ? `<b class="c-more">+${more}</b>` : icon('info', 16);
+  } else if (cur.kind === 'notice' && cur.n.key === 'rest') {
+    ic = icon('clock'); label = 'Пора размяться' + (S.day ? ` <span>· ${hmShort(S.day.streak)} за ПК</span>` : ''); val = icon('info', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'hello') {
     const w = S.weather;
     ic = icon(w ? sky(w.code, w.day)[0] : 'sun'); label = esc(cur.n.title) + (w ? ` <span>· ${sky(w.code, w.day)[1]}</span>` : '');
@@ -2028,6 +2205,31 @@ function pageAct(cur) {
       </div>
       <div class="buttons"><button class="cap fill grow rec-stop" data-a="rec-stop" ${S.recBusy ? 'disabled' : ''}>${icon('stop', 16)}${S.recBusy ? 'Сохраняю…' : 'Остановить и сохранить'}</button></div>`;
   }
+  if (cur.kind === 'dl') {
+    const d = cur.d;
+    return `
+      <div class="row">
+        <div class="art">${icon('download', 26)}</div>
+        <div class="grow"><div class="title">${esc(d.name || 'Загружается файл')}</div><div class="sub">${icon('down', 14)}<span data-b="dl${d.id}"></span><span class="dot"></span>браузер качает в «Загрузки»</div></div>
+      </div>
+      <div class="track thin dl-go"><i></i></div>
+      <div class="buttons"><span class="hint grow">${icon('info', 13)}сколько осталось, браузер не сообщает — видно размер и скорость</span><button class="cap" data-a="dl-folder" data-v="${esc(d.path)}">${icon('folder', 16)}Папка</button></div>`;
+  }
+  if (cur.kind === 'notice' && cur.n.file) {
+    const f = cur.n.file, th = S.thumbs[f.path];
+    return `
+      <div class="row">
+        ${th ? `<img class="art" src="${th}" alt="">` : `<div class="art">${icon(kindOfFile({ name: f.name })[0], 26)}</div>`}
+        <div class="grow"><div class="title">${esc(f.name)}</div><div class="sub">${icon('check', 14)}Загружено<span class="dot"></span>${bytes(f.size)}</div></div>
+      </div>
+      <div class="buttons">
+        <button class="cap fill grow" data-a="dl-open" data-v="${cur.id}">${icon('open', 16)}Открыть</button>
+        <button class="cap" data-a="dl-folder" data-v="${esc(f.path)}">${icon('folder', 16)}Показать в папке</button>
+        <button class="cap" data-a="dl-shelf" data-v="${cur.id}">${icon('tray', 16)}На полку</button>
+      </div>`;
+  }
+  if (cur.kind === 'notice' && cur.n.key === 'msg') return pageMsgs(cur);
+  if (cur.kind === 'notice' && cur.n.key === 'rest') return pageRest(cur);
   if (cur.kind === 'notice' && cur.n.key === 'update') {
     const going = S.upd.state === 'download' || S.upd.state === 'install' || S.upd.state === 'error';
     return `
@@ -2200,6 +2402,37 @@ function pageText() {
       <button class="cap small" data-a="translate">${icon('translate', 14)}Перевести</button><button class="cap small" data-a="text-paste">${icon('clip', 14)}Из буфера</button><button class="cap small" data-a="text-copy">${icon('check', 14)}Копировать</button></div>`;
 }
 
+// Яркость мониторов по кабелю (DDC/CI). Встроенный экран ноутбука и мониторы без DDC/CI сюда не попадают.
+const GENERIC_SCREEN = /generic|pnp|универсальн|стандартн/i;
+const screenName = (m, i) => (m.name && !GENERIC_SCREEN.test(m.name) ? m.name : `Монитор ${i + 1}`);
+function screensHTML() {
+  if (S.screens == null) return `<div class="hint pad">${icon('sun', 13)}спрашиваю мониторы…</div>`;
+  if (!S.screens.length) return `<div class="hint pad wrap">${icon('info', 13)}Монитор не отвечает по кабелю (DDC/CI): яркость — кнопками на нём. DDC/CI иногда включается в меню самого монитора</div>`;
+  const many = S.screens.length > 1;
+  return S.screens.map((m, i) => `<div class="vol bri-row">${icon('sun', 18)}${many ? `<small>${esc(screenName(m, i))}</small>` : ''}<input type="range" class="bri" data-i="${i}" min="0" max="100" value="${m.percent}" aria-label="Яркость: ${esc(screenName(m, i))}"><b data-b="bri${i}">${m.percent}</b></div>`).join('');
+}
+function loadScreens(then) {
+  if (!T || isDemo) { S.screens = isDemo ? (S.screens || [{ index: 0, name: 'Generic PnP Monitor', percent: 70 }]) : []; render(); if (then) then(); return; }
+  invoke('screens_get').then((l) => { S.screens = l || []; }).catch(() => { S.screens = []; }).finally(() => { render(); if (then) then(); });
+}
+// Ползунок шлёт часто — монитору уходит последнее значение (Saar сам отбрасывает промежуточные).
+let briTimer = 0;
+function setBrightness(i, v) {
+  const m = S.screens && S.screens[i]; if (!m) return;
+  m.percent = v;
+  const b = $(`[data-b="bri${i}"]`); if (b) b.textContent = String(v);
+  clearTimeout(briTimer);
+  briTimer = setTimeout(() => invoke('screen_set', { index: m.index, percent: v }), 90);
+}
+function brightnessAll(v) {
+  const go = () => {
+    if (!S.screens || !S.screens.length) { toast('sun', 'Яркость', 'монитор не отвечает', null); return; }
+    S.screens.forEach((m) => { m.percent = v; invoke('screen_set', { index: m.index, percent: v }); });
+    toast('sun', 'Яркость', v + '%', v / 100);
+  };
+  if (S.screens == null) loadScreens(go); else go();
+}
+
 function pageControl() {
   const a = S.audio, ask = S.confirm;
   const power = [['lock', 'lock', 'Блокировка'], ['sleep', 'moon', 'Сон'], ['restart', 'restart', 'Перезагрузка'], ['shutdown', 'power', 'Выключение']]
@@ -2216,6 +2449,8 @@ function pageControl() {
         <div class="sect first">${icon('volume', 13)}Звук</div>
         <div class="vol">${icon(a && a.muted ? 'mute' : 'volume', 18)}<input type="range" id="vol" min="0" max="100" value="${a ? a.volume : 50}" aria-label="Громкость" ${a ? '' : 'disabled'}><b data-b="vol">${a ? a.volume : '—'}</b></div>
         <div class="outs">${outs}</div>
+        <div class="sect">${icon('sun', 13)}Яркость</div>
+        ${screensHTML()}
       </div>
       <div>
         <div class="sect first">${icon('mouse', 13)}Устройства<span class="grow"></span><button class="tab" data-a="periph-refresh" aria-label="Обновить заряд" title="Обновить заряд">${icon('restart')}</button></div>
@@ -2245,6 +2480,8 @@ function pageSettings() {
     <div class="set">${icon('clip', 18)}<span class="grow">Подсказки при копировании<small>сумма в моей валюте (кнопка рядом), цвет, ответ примера, перевод по кнопке</small></span><button class="cap small" data-a="home-cur" aria-label="Моя валюта: сменить" title="Моя валюта: в неё переводятся суммы из буфера">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Подсказки при копировании"><i></i></button></div>
     <div class="set">${icon('sunrise', 18)}<span class="grow">Утро: погода, напоминания и заряд мыши<small>при первом включении за день, тихо в капсуле</small></span><button class="switch ${S.helloOn ? 'on' : ''}" data-a="hello-on" role="switch" aria-checked="${S.helloOn}" aria-label="Утренняя сводка"><i></i></button></div>
     <div class="set">${icon('chart', 18)}<span class="grow">Вечер: «День в цифрах»<small>${S.dayOff ? 'подсчёт выключен — включается на странице «Сегодня»' : 'время за ПК, в играх и с музыкой · считается только на этом ПК'}</small></span><button class="cap small" data-a="eve-at" aria-label="Во сколько показывать итоги">${icon('clock', 14)}${S.eveAt}:00</button><button class="switch ${S.eveOn ? 'on' : ''}" data-a="eve-on" role="switch" aria-checked="${S.eveOn}" aria-label="Вечерние итоги"><i></i></button></div>
+    <div class="set">${icon('clock', 18)}<span class="grow">Перерывы: жучок напомнит размяться<small>${S.breakOn ? `после ${hm(S.breakEvery * 60)} за компьютером без перерыва · молчит в играх, звонках и кино` : 'выключено'}</small></span><button class="cap small" data-a="break-every" aria-label="Через сколько напоминать">${icon('timer', 14)}${hmShort(S.breakEvery * 60)}</button><button class="switch ${S.breakOn ? 'on' : ''}" data-a="break-on" role="switch" aria-checked="${S.breakOn}" aria-label="Напоминать о перерывах"><i></i></button></div>
+    <div class="set">${icon('bell', 18)}<span class="grow">Сообщения из мессенджеров в островке<small>${esc(msgSub())}${S.msgMute.length ? ` · скрыто программ: ${S.msgMute.length}` : ''}</small></span>${S.msgMute.length ? '<button class="cap small" data-a="msg-unmute">Показывать все</button>' : ''}${S.msgOn && S.msgAccess === 'denied' ? `<button class="cap small" data-a="msg-settings">${icon('gear', 14)}Параметры</button>` : ''}<button class="switch ${S.msgOn ? 'on' : ''}" data-a="msg-on" role="switch" aria-checked="${S.msgOn}" aria-label="Сообщения из мессенджеров"><i></i></button></div>
     <div class="set">${icon('drop', 18)}<span class="grow">Движение: жидкие формы, пружина, танец под музыку<small>${motionSub()}</small></span><button class="switch ${Motion.on() ? 'on' : ''}" data-a="motion" role="switch" aria-checked="${Motion.on()}" aria-label="Движение островка"><i></i></button></div>
     <div class="buttons"><span class="grow"></span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
 }
@@ -2391,9 +2628,13 @@ function update(list = stack(), cur = topOf(list)) {
     const chart = $('[data-b="chart"]');
     if (chart) chart.innerHTML = spark(S.cpuHist, 'var(--system)') + (s.gpu ? spark(S.gpuHist, 'var(--media-base)') : '');
   }
+  S.dls.forEach((d) => set('dl' + d.id, `${bytes(d.size)} · ${speed(d.speed)}`));
+  // Загрузка: сколько осталось, неизвестно — по контуру бежит огонёк.
+  const spin = !!(cur && cur.kind === 'dl' && !S.toast && S.kind !== 'mini');
+  ring.classList.toggle('spin', spin);
   const p = S.toast || S.kind === 'mini' ? 0 : clamp(progressOf(cur));
-  ring.style.strokeDasharray = `${p * 100} 100`;
-  ring.style.opacity = p > 0.012 ? 1 : 0;
+  ring.style.strokeDasharray = spin ? '' : `${p * 100} 100`;
+  ring.style.opacity = spin || p > 0.012 ? 1 : 0;
   const b = $('[data-b="bring"]');
   if (b) b.style.strokeDasharray = `${clamp(progressOf(S.side)) * 100} 100`;
 }
@@ -2474,7 +2715,7 @@ function go(page) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
   if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); loadPm(); }
-  if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); loadRadios(); }
+  if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); loadRadios(); loadScreens(); }
   if (page === 'pc') loadClean();
   if (page === 'day') loadDays();
   if (page !== 'note') S.noteRename = null;
@@ -2510,6 +2751,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'clipq') { S.clipQuery = e.target.value; render(); }
   if (e.target.id === 'text') { S.text = e.target.value; store.set('text', S.text); S.textDone = ''; update(); }
   if (e.target.id === 'vol') { const v = Number(e.target.value); if (S.audio) S.audio.volume = v; volSetAt = Date.now(); invoke('set_volume', { percent: v }); update(); }
+  if (e.target.classList && e.target.classList.contains('bri')) setBrightness(Number(e.target.dataset.i), Number(e.target.value));
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'tname') actions.start();
@@ -2784,6 +3026,29 @@ const actions = {
     if (S.current === v) S.current = null;
     setMode('compact'); render();
   },
+  // Загрузки: открыть файл, показать в папке, положить на полку.
+  'dl-open': (v) => { const n = S.notices.find((x) => x.id === v); if (!n || !n.file) return; invoke('launch_app', { path: n.file.path }); actions.dismiss(v); },
+  'dl-folder': (v) => { if (v) invoke('shelf_reveal', { path: v }); setMode('compact'); },
+  'dl-shelf': (v) => { const n = S.notices.find((x) => x.id === v); if (!n || !n.file) return; actions.dismiss(v); shelfAdd([n.file.path], 'download'); },
+  // Сообщения: открыть программу, прочитано, не показывать эту программу, включить в «Настройках».
+  'msg-open': (v) => { const m = S.msgs.find((x) => String(x.id) === String(v)); if (m) invoke('toast_open', { aumid: m.aumid }); setMode('compact'); },
+  'msg-read': (v) => { S.msgs = []; actions.dismiss(v); },
+  'msg-mute': (v) => {
+    if (!v) return;
+    S.msgMute = [...new Set([...S.msgMute, v])]; store.set('msgMute', S.msgMute);
+    S.msgs = S.msgs.filter((m) => m.aumid !== v);
+    if (!S.msgs.length) S.notices = S.notices.filter((n) => n.key !== 'msg');
+    setMode('compact'); render();
+  },
+  'msg-unmute': () => { S.msgMute = []; store.set('msgMute', []); render(); },
+  'msg-on': () => msgEnable(!S.msgOn),
+  'msg-settings': () => invoke('launch_app', { path: 'ms-settings:privacy-notifications' }),
+  // Перерывы.
+  'rest-go': () => startBreak(5),
+  'rest-later': (v) => { restAt = Date.now() + 15 * 60e3; actions.dismiss(v); },
+  'rest-skip': (v) => { store.set('restSkip', dayKey()); actions.dismiss(v); },
+  'break-on': () => { S.breakOn = !S.breakOn; store.set('breakOn', S.breakOn); render(); },
+  'break-every': () => { S.breakEvery = BREAK_EVERY[(BREAK_EVERY.indexOf(S.breakEvery) + 1) % BREAK_EVERY.length]; store.set('breakEvery', S.breakEvery); restAt = 0; render(); },
   'm-prev': () => invoke('media_control', { action: 'prev' }),
   'm-next': () => invoke('media_control', { action: 'next' }),
   'm-toggle': () => { if (S.media) { S.media.playing = !S.media.playing; render(); } invoke('media_control', { action: 'toggle' }); },
@@ -3033,6 +3298,7 @@ setInterval(loadWeather, 15 * 60e3);
   // Просмотр в браузере: ?hello — утро, ?evening — вечер (как проверка на GitHub с SAAR_DAY_TEST).
   const qs = new URLSearchParams(location.search);
   dayTest = !!(boot && boot.dayTest) || (!T && (qs.has('hello') || qs.has('evening')));
+  breakTest = !!(boot && boot.breakTest) || (!T && qs.has('rest'));
   if (!T || (boot && boot.demo)) demo();
   gooMode(S.mode);
   render();
@@ -3054,6 +3320,7 @@ setInterval(loadWeather, 15 * 60e3);
   if (selftest && T) findLyrics('Yesterday', 'The Beatles', 0).then((l) => invoke('note', { text: `lyrics probe ok lines=${l ? l.length : 0}` })).catch((e) => invoke('note', { text: 'lyrics probe error ' + e }));
   loadWeather();
   loadDays();
+  if (S.msgOn && T) msgEnable(true);
   // Первое включение за день: Saar запустился вместе с Windows — поздороваться (если сегодня ещё не здоровался).
   if (T || qs.has('hello')) setTimeout(() => helloCheck('start'), T ? 2500 : 300);
   if (dayTest && (T || qs.has('evening'))) setTimeout(() => eveningCheck(true), T ? 30000 : 600);

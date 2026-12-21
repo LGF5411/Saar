@@ -19,6 +19,43 @@ pub struct Audio {
     pub device: String,
 }
 
+/// Монитор с яркостью по кабелю (DDC/CI): номер, название, яркость в процентах.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Screen {
+    pub index: u32,
+    pub name: String,
+    pub percent: u32,
+}
+
+/// Уведомление другой программы (мессенджер, почта, браузер). Хранится только в памяти.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Toast {
+    pub id: u32,
+    /// Название программы, как его показывает Windows («Telegram Desktop», «WhatsApp»).
+    pub app: String,
+    /// Её AppUserModelID — по нему программу можно открыть.
+    pub aumid: String,
+    /// Первая строка (обычно собеседник или чат) и остальное — само сообщение.
+    pub title: String,
+    pub body: String,
+    /// Когда пришло: миллисекунды Unix.
+    pub at: i64,
+}
+
+/// Временный файл идущей загрузки браузера → имя будущего файла.
+/// Chrome, Edge и другие на Chromium пишут «имя.crdownload» (а до выбора имени — «Unconfirmed 123.crdownload»),
+/// Firefox — «имя.part», Opera — «имя.opdownload». None — это не загрузка.
+/// Второе значение — имя ещё не известно (Chrome не решил, как назвать файл).
+pub fn download_target(file: &str) -> Option<(String, bool)> {
+    let lower = file.to_lowercase();
+    let stem = [".crdownload", ".part", ".opdownload", ".partial"]
+        .iter()
+        .find(|ext| lower.ends_with(*ext) && lower.len() > ext.len())
+        .map(|ext| &file[..file.len() - ext.len()])?;
+    let unconfirmed = stem.starts_with("Unconfirmed ") && stem[12..].chars().all(|c| c.is_ascii_digit());
+    Some((stem.to_string(), unconfirmed))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Power {
     pub has_battery: bool,
@@ -555,6 +592,14 @@ mod shelf;
 pub use shelf::{accept_files, clipboard_files, clipboard_image, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder, start_apps, FileDragHandler};
 #[cfg(windows)]
 pub use logi::peripherals;
+#[cfg(windows)]
+mod indic;
+#[cfg(windows)]
+pub use indic::{keyboard, lang_name, screens, set_screen};
+#[cfg(windows)]
+mod toasts;
+#[cfg(windows)]
+pub use toasts::{toast_access, toast_logo, toast_request, toasts, ToastWatch};
 /// Решение «не запоминать» по форматам истории буфера Windows (их ставят менеджеры паролей
 /// и инкогнито): есть ExcludeClipboardContentFromMonitorProcessing или «Clipboard Viewer Ignore»,
 /// либо CanIncludeInClipboardHistory / CanUploadToCloudClipboard равны 0.
@@ -686,6 +731,19 @@ mod stub {
     pub fn user_sid() -> Option<String> { None }
     pub fn ping_ms(_ip: [u8; 4], _timeout_ms: u32) -> Option<u32> { None }
     pub fn foreground_game() -> Option<(u32, [i32; 4])> { None }
+    pub fn keyboard() -> (u16, bool) { (0, false) }
+    pub fn lang_name(lang: u16) -> (String, String) { (format!("{lang:04X}"), String::new()) }
+    pub fn screens() -> Vec<Screen> { Vec::new() }
+    pub fn set_screen(_index: u32, _percent: u32) -> bool { false }
+    pub fn toast_access() -> String { "none".into() }
+    pub fn toast_request(done: Box<dyn FnOnce(String) + Send>) { done("none".into()) }
+    pub fn toasts() -> Result<Vec<Toast>, String> { Err("только Windows".into()) }
+    pub fn toast_logo(_id: u32) -> Option<Vec<u8>> { None }
+    pub struct ToastWatch;
+    impl ToastWatch {
+        pub fn new() -> Option<Self> { None }
+        pub fn wait(&self, _ms: u32) -> bool { false }
+    }
     pub struct Meter;
     impl Meter {
         pub fn open() -> Option<Self> { None }
@@ -808,5 +866,19 @@ mod tests {
         assert!(t.rgba.chunks_exact(4).all(|p| p[0] == 128 && p[3] == 255));
         assert_eq!(s.fit(100, 100).w, 4);
         assert_ne!(s.hash(), t.hash());
+    }
+
+    #[test]
+    fn download_names() {
+        use super::download_target as t;
+        assert_eq!(t("photo.jpg.crdownload"), Some(("photo.jpg".into(), false)));
+        assert_eq!(t("Unconfirmed 381245.crdownload"), Some(("Unconfirmed 381245".into(), true)));
+        assert_eq!(t("Unconfirmed story.pdf.crdownload"), Some(("Unconfirmed story.pdf".into(), false)));
+        assert_eq!(t("setup.exe.part"), Some(("setup.exe".into(), false)));
+        assert_eq!(t("Видео.MP4.CRDOWNLOAD"), Some(("Видео.MP4".into(), false)));
+        assert_eq!(t("x.opdownload"), Some(("x".into(), false)));
+        assert_eq!(t(".part"), None);
+        assert_eq!(t("photo.jpg"), None);
+        assert_eq!(t("report.partial.pdf"), None);
     }
 }

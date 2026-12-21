@@ -71,6 +71,9 @@ struct Shared {
     days: Mutex<saar_sys::day::Days>,
     days_path: Mutex<Option<std::path::PathBuf>>,
     days_dirty: AtomicBool,
+    /// Сообщения других программ в островке: включено ли и что Windows ответил про доступ.
+    toasts_on: AtomicBool,
+    toast_access: Mutex<String>,
 }
 
 #[tauri::command]
@@ -97,6 +100,8 @@ fn boot() -> serde_json::Value {
         "version": env!("CARGO_PKG_VERSION"),
         // Проверка утра и вечера на GitHub: поздороваться сразу и показать итоги через полминуты.
         "dayTest": std::env::var("SAAR_DAY_TEST").is_ok(),
+        // Проверка перерывов на GitHub: позвать размяться уже через 2,5 минуты за компьютером.
+        "breakTest": std::env::var("SAAR_BREAK_TEST").is_ok(),
     })
 }
 
@@ -821,6 +826,8 @@ fn finish_and_exit(app: &AppHandle) {
 const AWAY_AFTER: Duration = Duration::from_secs(3 * 60);
 /// Вернулся после такого перерыва (или ПК спал) — островок здоровается, если сегодня ещё не здоровался.
 const HELLO_AFTER: Duration = Duration::from_secs(45 * 60);
+/// Перерыв — столько без мыши и клавиатуры (не в игре и не в кино на весь экран) или сон ПК.
+const BREAK_AFTER: Duration = Duration::from_secs(5 * 60);
 /// Служебные окна Windows — не «программы» (мини-окна Saar с Claude считаются как «Saar»).
 const NOT_APPS: [&str; 8] = [
     "lockapp.exe", "searchhost.exe", "searchapp.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe",
@@ -843,6 +850,8 @@ struct DayClock {
     /// Названия программ по exe — чтобы не читать свойства файла каждые 5 секунд.
     names: std::collections::HashMap<String, String>,
     count: u32,
+    /// С какого момента он за компьютером без перерыва (для мягкого «пора размяться»).
+    streak: Option<SystemTime>,
 }
 
 fn days_load(app: &AppHandle) {
@@ -894,6 +903,13 @@ fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: 
     if clock.seen.map_or(true, |s| input_at > s) {
         clock.seen = Some(input_at);
     }
+    // Без перерыва: короткие паузы (до 5 минут) не в счёт, игра и кино на весь экран — тоже за компьютером.
+    if gap > BREAK_AFTER || !(present || idle < BREAK_AFTER) {
+        clock.streak = None;
+    }
+    if (present || idle < BREAK_AFTER) && clock.streak.is_none() {
+        clock.streak = Some(input_at);
+    }
 
     // После сна в счёт идёт только один обычный промежуток: время сна — не время за компьютером.
     let secs = gap.min(Duration::from_secs(10)).as_secs() as u32;
@@ -925,14 +941,15 @@ fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: 
     clock.count += 1;
     // Сводка сегодняшнего дня для «Главной» и вечерних итогов — раз в 30 секунд; на диск — раз в минуту.
     if clock.count % 6 == 1 {
-        day_emit(app, idle, clock.count % 24 == 1);
+        let streak = clock.streak.and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
+        day_emit(app, idle, streak, fullscreen && !game, clock.count % 24 == 1);
     }
     if clock.count % 12 == 0 {
         days_save(app);
     }
 }
 
-fn day_emit(app: &AppHandle, idle: Duration, log: bool) {
+fn day_emit(app: &AppHandle, idle: Duration, streak: Duration, film: bool, log: bool) {
     let (date, _) = day_now();
     let state = app.state::<Shared>();
     let days = state.days.lock().unwrap();
@@ -946,6 +963,9 @@ fn day_emit(app: &AppHandle, idle: Duration, log: bool) {
         "last": day.map_or("", |d| d.last.as_str()),
         "idle": idle.as_secs(),
         "off": days.off,
+        // Сколько он за компьютером без перерыва и не смотрит ли сейчас видео на весь экран.
+        "streak": streak.as_secs(),
+        "film": film,
     });
     drop(days);
     if log {
@@ -1850,6 +1870,366 @@ fn level_loop(app: AppHandle) {
 }
 
 /// Следить за музыкой, звуком, питанием и полноэкранным режимом.
+/* ---------- индикаторы в капсуле: язык ввода, Caps Lock, яркость ---------- */
+
+/// Язык ввода и Caps Lock: опрос 8 раз в секунду (пара дешёвых вызовов Windows).
+/// Сменился язык в том же окне или нажат Caps Lock — капсула коротко покажет это.
+/// Смена окна с другой раскладкой — не событие: язык поменял не он, а Windows вместе с окном.
+fn kbd_loop(app: AppHandle) {
+    let mut last: Option<(u16, bool)> = None;
+    let mut last_fg = 0isize;
+    let mut names: std::collections::HashMap<u16, (String, String)> = std::collections::HashMap::new();
+    loop {
+        std::thread::sleep(Duration::from_millis(125));
+        let fg = saar_sys::foreground_window();
+        let same = fg == last_fg;
+        last_fg = fg;
+        if fg == 0 {
+            continue;
+        }
+        let (lang, caps) = saar_sys::keyboard();
+        if lang == 0 || last == Some((lang, caps)) {
+            continue;
+        }
+        let show = match last {
+            None => "",
+            Some((_, was_caps)) if was_caps != caps => "caps",
+            Some(_) if same => "lang",
+            Some(_) => "",
+        };
+        last = Some((lang, caps));
+        let (short, name) = names.entry(lang).or_insert_with(|| saar_sys::lang_name(lang)).clone();
+        selftest(format!("kbd lang={lang:04X} {short} caps={caps} show={show}"));
+        let _ = app.emit("kbd", serde_json::json!({ "short": short, "name": name, "caps": caps, "show": show }));
+    }
+}
+
+/// Мониторы с яркостью по кабелю (DDC/CI). Медленно — отдельно от остального.
+#[tauri::command(async)]
+fn screens_get() -> Vec<saar_sys::Screen> {
+    let _one = SCREEN_LOCK.lock().unwrap();
+    let list = saar_sys::screens();
+    selftest(format!("screens {:?}", list));
+    list
+}
+
+/// Яркость монитора. Ползунок шлёт часто — монитору уходит только последнее значение.
+#[tauri::command]
+fn screen_set(index: u32, percent: u32) {
+    *SCREEN_WANT.lock().unwrap() = Some((index, percent.min(100)));
+    std::thread::spawn(|| {
+        let _one = SCREEN_LOCK.lock().unwrap();
+        if let Some((index, percent)) = SCREEN_WANT.lock().unwrap().take() {
+            let ok = saar_sys::set_screen(index, percent);
+            selftest(format!("screen_set {index} {percent} ok={ok}"));
+        }
+    });
+}
+static SCREEN_LOCK: Mutex<()> = Mutex::new(());
+static SCREEN_WANT: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+
+/* ---------- загрузки из браузера ---------- */
+
+/// Идущая загрузка: временный файл браузера в «Загрузках».
+struct Download {
+    id: u32,
+    /// Имя будущего файла; у Chrome до выбора имени — «Unconfirmed 123».
+    name: String,
+    unconfirmed: bool,
+    size: u64,
+    /// Скорость, байт в секунду (сглаженная).
+    speed: f64,
+    at: Instant,
+    since: Instant,
+}
+
+/// Загрузки браузеров (Chrome, Edge, Firefox, Opera) в папку «Загрузки»: размер и скорость, пока идёт,
+/// и «Загружено» с кнопками, когда готово. Сколько всего осталось, браузер в файле не пишет — поэтому без процентов.
+fn dl_loop(app: AppHandle) {
+    let Ok(dir) = app.path().download_dir() else {
+        selftest("dl: no downloads folder");
+        return;
+    };
+    selftest(format!("dl dir={}", dir.display()));
+    let mut active: std::collections::HashMap<String, Download> = std::collections::HashMap::new();
+    let mut next_id = 1u32;
+    let mut shown = false;
+    // Обычные файлы при прошлом взгляде: быстрая загрузка (меньше секунды) проскакивает мимо временного файла,
+    // её видно как новый файл с «меткой интернета».
+    let mut known: Option<std::collections::HashSet<String>> = None;
+    loop {
+        std::thread::sleep(Duration::from_millis(if active.is_empty() { 1500 } else { 1000 }));
+        let now = Instant::now();
+        // Временные файлы сейчас: имя файла → (имя будущего файла, имя ещё не выбрано, размер).
+        let mut temps: Vec<(String, String, bool, u64)> = Vec::new();
+        let mut files: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut appeared: Vec<(String, u64, bool)> = Vec::new();
+        if let Ok(read) = std::fs::read_dir(&dir) {
+            for entry in read.flatten() {
+                let file = entry.file_name().to_string_lossy().to_string();
+                if let Some((name, unconfirmed)) = saar_sys::download_target(&file) {
+                    temps.push((file, name, unconfirmed, entry.metadata().map(|m| m.len()).unwrap_or(0)));
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else { continue };
+                if !meta.is_file() {
+                    continue;
+                }
+                if known.as_ref().is_some_and(|k| !k.contains(&file)) {
+                    let recent = meta.created().ok().and_then(|t| t.elapsed().ok()).map_or(false, |e| e < Duration::from_secs(60));
+                    appeared.push((file.clone(), meta.len(), recent));
+                }
+                files.insert(file);
+            }
+        }
+        let mut gone: Vec<String> = active.keys().filter(|f| !temps.iter().any(|t| &t.0 == *f)).cloned().collect();
+        for (file, name, unconfirmed, size) in &temps {
+            if let Some(d) = active.get_mut(file) {
+                let secs = now.duration_since(d.at).as_secs_f64().max(0.2);
+                let rate = size.saturating_sub(d.size) as f64 / secs;
+                d.speed = if d.speed == 0.0 { rate } else { d.speed * 0.6 + rate * 0.4 };
+                d.size = *size;
+                d.at = now;
+                continue;
+            }
+            // Chrome дал файлу настоящее имя («Unconfirmed 123» → «фото.jpg») — это та же загрузка.
+            let renamed = gone.iter().position(|g| active.get(g).is_some_and(|d| d.unconfirmed));
+            let mut d = match renamed {
+                Some(i) => active.remove(&gone.remove(i)).unwrap(),
+                None => {
+                    next_id += 1;
+                    selftest(format!("dl start name={name} size={size}"));
+                    Download { id: next_id, name: String::new(), unconfirmed: true, size: *size, speed: 0.0, at: now, since: now }
+                }
+            };
+            d.name = name.clone();
+            d.unconfirmed = *unconfirmed;
+            d.size = *size;
+            d.at = now;
+            active.insert(file.clone(), d);
+        }
+        // Временный файл исчез: есть готовый файл — загрузка закончилась, нет — её отменили.
+        let mut finished: Vec<String> = Vec::new();
+        for file in gone {
+            let Some(d) = active.remove(&file) else { continue };
+            let target = if d.unconfirmed { newest_file(&dir) } else { Some(dir.join(&d.name)) };
+            let fresh = target.as_ref().and_then(|p| std::fs::metadata(p).ok()).filter(|m| {
+                m.is_file() && m.len() > 0 && m.modified().ok().and_then(|t| t.elapsed().ok()).map_or(true, |e| e < Duration::from_secs(120))
+            });
+            match (target, fresh) {
+                (Some(path), Some(meta)) => {
+                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    selftest(format!("dl done name={name} size={} secs={:.1}", meta.len(), now.duration_since(d.since).as_secs_f64()));
+                    let _ = app.emit("download-done", serde_json::json!({ "id": d.id, "name": name, "path": path.to_string_lossy(), "size": meta.len() }));
+                    finished.push(name);
+                }
+                _ => {
+                    selftest(format!("dl gone name={}", d.name));
+                    let _ = app.emit("download-gone", d.id);
+                }
+            }
+        }
+        // Новый готовый файл без временного: загрузка уложилась между двумя взглядами. Браузеры ставят на скачанное
+        // «метку интернета» (Zone.Identifier) — по ней скачанное не путается с файлами, сохранёнными на этом ПК.
+        // Сразу много новых файлов — это распаковка или копирование, не загрузка.
+        if appeared.len() <= 3 {
+            for (file, size, recent) in appeared {
+                if finished.contains(&file) || active.values().any(|d| d.name == file) {
+                    continue;
+                }
+                let path = dir.join(&file);
+                let marked = from_internet(&path);
+                if !(recent && size > 0 && marked) {
+                    selftest(format!("dl new name={file} size={size} recent={recent} internet={marked}"));
+                    continue;
+                }
+                next_id += 1;
+                selftest(format!("dl done name={file} size={size} quick"));
+                let _ = app.emit("download-done", serde_json::json!({ "id": next_id, "name": file, "path": path.to_string_lossy(), "size": size }));
+            }
+        }
+        known = Some(files);
+        // Идущие — интерфейсу; совсем короткие (меньше секунды) не мигают в капсуле.
+        let list: Vec<serde_json::Value> = active
+            .iter()
+            .filter(|(_, d)| now.duration_since(d.since) >= Duration::from_millis(900))
+            .map(|(file, d)| {
+                let name = if d.unconfirmed { "" } else { d.name.as_str() };
+                serde_json::json!({ "id": d.id, "name": name, "path": dir.join(file).to_string_lossy(), "size": d.size, "speed": d.speed.round() as u64 })
+            })
+            .collect();
+        if !list.is_empty() || shown {
+            let _ = app.emit("downloads", &list);
+        }
+        shown = !list.is_empty();
+    }
+}
+
+/// Скачан из интернета: браузеры пишут рядом с файлом поток Zone.Identifier («метка интернета»).
+fn from_internet(path: &std::path::Path) -> bool {
+    let mut mark = path.as_os_str().to_owned();
+    mark.push(":Zone.Identifier");
+    std::fs::metadata(std::path::PathBuf::from(mark)).is_ok()
+}
+
+/// Самый свежий обычный файл в папке (за последние 2 минуты) — куда Chrome переложил загрузку без имени.
+fn newest_file(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            let file = e.file_name().to_string_lossy().to_string();
+            if !meta.is_file() || saar_sys::download_target(&file).is_some() {
+                return None;
+            }
+            Some((meta.modified().ok()?, e.path()))
+        })
+        .filter(|(t, _)| t.elapsed().map_or(false, |e| e < Duration::from_secs(120)))
+        .max_by_key(|(t, _)| *t)
+        .map(|(_, p)| p)
+}
+
+/* ---------- сообщения других программ ---------- */
+
+/// Сообщения из мессенджеров, почты и браузера — то, что Windows показала уведомлением.
+/// Saar читает список «Центра уведомлений», когда Windows записывает новое уведомление (и раз в 5 с на всякий случай);
+/// текст держит только в памяти и никуда не отправляет.
+fn toast_loop(app: AppHandle) {
+    saar_sys::init_thread();
+    let test = std::env::var("SAAR_SELFTEST").is_ok();
+    let access = saar_sys::toast_access();
+    selftest(format!("toasts access={access}"));
+    *app.state::<Shared>().toast_access.lock().unwrap() = access.clone();
+    if test && access == "unspecified" {
+        toast_ask(&app);
+    }
+    let watch = saar_sys::ToastWatch::new();
+    selftest(format!("toasts watch={}", watch.is_some()));
+    let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let mut first = true;
+    let mut logos: std::collections::HashMap<String, Option<String>> = std::collections::HashMap::new();
+    let mut last_err = String::new();
+    let mut checked = Instant::now();
+    let mut read_at = Instant::now();
+    loop {
+        let state = app.state::<Shared>();
+        if !(test || state.toasts_on.load(Ordering::Relaxed)) {
+            first = true;
+            seen.clear();
+            std::thread::sleep(Duration::from_millis(1000));
+            continue;
+        }
+        match &watch {
+            Some(w) => {
+                if w.wait(5000) {
+                    // Windows пишет базу в несколько приёмов: дать ему закончить.
+                    std::thread::sleep(Duration::from_millis(250));
+                    for _ in 0..4 {
+                        if !w.wait(0) {
+                            break;
+                        }
+                    }
+                }
+            }
+            None => std::thread::sleep(Duration::from_millis(1500)),
+        }
+        // Не чаще раза в 0,7 с, даже если Windows пишет базу без остановки.
+        let since = read_at.elapsed();
+        if since < Duration::from_millis(700) {
+            std::thread::sleep(Duration::from_millis(700) - since);
+        }
+        read_at = Instant::now();
+        // Доступ включили или выключили в параметрах Windows — заметить без перезапуска.
+        let access = state.toast_access.lock().unwrap().clone();
+        if access != "allowed" && checked.elapsed() >= Duration::from_secs(5) {
+            checked = Instant::now();
+            let now = saar_sys::toast_access();
+            if now != access {
+                selftest(format!("toasts access={now} (changed)"));
+                *state.toast_access.lock().unwrap() = now.clone();
+                let _ = app.emit("toasts-access", &now);
+            }
+        }
+        let list = match saar_sys::toasts() {
+            Ok(list) => list,
+            Err(e) => {
+                if e != last_err {
+                    selftest(format!("toasts error {e}"));
+                    last_err = e;
+                }
+                continue;
+            }
+        };
+        if !last_err.is_empty() {
+            last_err.clear();
+            let now = saar_sys::toast_access();
+            *state.toast_access.lock().unwrap() = now.clone();
+            let _ = app.emit("toasts-access", &now);
+        }
+        if first {
+            selftest(format!("toasts first count={}", list.len()));
+        }
+        let now = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        for t in &list {
+            if !seen.insert(t.id) || first || now - t.at > 5 * 60_000 {
+                continue;     // уже видели или старое — не новость
+            }
+            let logo = logos
+                .entry(t.aumid.clone())
+                .or_insert_with(|| saar_sys::toast_logo(t.id).map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))))
+                .clone();
+            selftest(format!("toast new app={} title={:?} body_len={} logo={}", t.app, t.title, t.body.chars().count(), logo.is_some()));
+            let _ = app.emit("toast", serde_json::json!({ "id": t.id, "app": t.app, "aumid": t.aumid, "title": t.title, "body": t.body, "at": t.at, "logo": logo }));
+        }
+        // Убрал уведомление в «Центре уведомлений» — убрать и в островке.
+        let gone: Vec<u32> = seen.iter().filter(|id| !list.iter().any(|t| t.id == **id)).copied().collect();
+        if !gone.is_empty() {
+            gone.iter().for_each(|id| {
+                seen.remove(id);
+            });
+            let _ = app.emit("toast-gone", &gone);
+        }
+        first = false;
+    }
+}
+
+/// Спросить у Windows доступ к уведомлениям (окно согласия показывает сам Windows).
+fn toast_ask(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let h = handle.clone();
+        saar_sys::toast_request(Box::new(move |result| {
+            selftest(format!("toasts request={result}"));
+            *h.state::<Shared>().toast_access.lock().unwrap() = result.clone();
+            let _ = h.emit("toasts-access", &result);
+        }));
+    });
+}
+
+/// Включить или выключить сообщения в островке. Ответ — доступ по мнению Windows.
+#[tauri::command]
+fn toasts_enable(app: AppHandle, state: State<Shared>, on: bool) -> String {
+    state.toasts_on.store(on, Ordering::Relaxed);
+    let access = saar_sys::toast_access();
+    *state.toast_access.lock().unwrap() = access.clone();
+    selftest(format!("toasts enable on={on} access={access}"));
+    if on && access == "unspecified" {
+        toast_ask(&app);
+    }
+    access
+}
+
+/// Открыть программу, приславшую сообщение.
+#[tauri::command]
+fn toast_open(aumid: String) {
+    selftest(format!("toast open {aumid}"));
+    std::thread::spawn(move || {
+        saar_sys::init_thread();
+        saar_sys::focus_app(&aumid);
+    });
+}
+
 fn poll_loop(app: AppHandle) {
     saar_sys::init_thread();
     let mut last_audio = None;
@@ -1870,6 +2250,7 @@ fn poll_loop(app: AppHandle) {
     selftest(format!("probe apps={:?}", saar_sys::running_apps().iter().map(|a| (&a.name, saar_sys::app_icon(&a.path).map(|i| i.len()))).collect::<Vec<_>>()));
     selftest(format!("probe audio={:?}", saar_sys::audio()));
     selftest(format!("probe outputs={:?}", saar_sys::audio_outputs()));
+    selftest(format!("probe screens={:?}", saar_sys::screens()));
     selftest(format!("probe radios={:?}", saar_sys::radios()));
     selftest(format!("probe power={:?}", saar_sys::power()));
     selftest(format!("probe media={:?}", saar_sys::media()));
@@ -2078,7 +2459,8 @@ pub fn run() {
             snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
-            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint
+            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint,
+            screens_get, screen_set, toasts_enable, toast_open
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -2166,6 +2548,12 @@ pub fn run() {
             std::thread::spawn(move || fps_loop(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || ping_loop(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || kbd_loop(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || dl_loop(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || toast_loop(handle));
             // Новая версия на GitHub: первый раз — когда островок уже нарисован, дальше раз в 6 часов.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
