@@ -172,10 +172,10 @@ async function findCity(name) {
   const hit = ((await r.json()).results || [])[0];
   return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude } : null;
 }
-let weatherBusy = false, rainTold = 0;
+let weatherBusy = false, weatherMiss = 0, weatherNext = 0, rainTold = 0;
 async function loadWeather() {
   if (weatherBusy) return;
-  weatherBusy = true;
+  weatherBusy = true; clearTimeout(weatherNext);
   try {
     if (!T) {            // просмотр в браузере: пример
       S.city = S.city || { name: 'Рига' };
@@ -214,12 +214,16 @@ async function loadWeather() {
       rainTold = Date.now();
       notify('rain', S.weather.t <= 0 ? 'snow' : 'rain', `${S.weather.t <= 0 ? 'Снег' : 'Дождь'} через ~${rainIn} мин`, S.city.name, 20 * 60e3);
     }
+    weatherMiss = 0;
   } catch (e) {
     invoke('note', { text: 'weather error ' + e });
+    // Saar запускается вместе с Windows и бывает раньше Wi-Fi: спросить снова через 4 секунды, потом всё реже.
+    weatherNext = setTimeout(loadWeather, Math.min(15 * 60e3, 4000 * 2 ** weatherMiss++));
   } finally {
     weatherBusy = false; render();
   }
 }
+window.addEventListener('online', () => loadWeather());
 
 /* ---------- устройства: куда идёт звук, заряд мыши Logitech ---------- */
 const outIcon = (name) => (/науш|headphone|headset|airpods|buds|гарнитур/i.test(name) ? 'headphones'
@@ -3822,6 +3826,7 @@ function go(page, keep) {
   if (page === 'pc') loadClean();
   if (page === 'free') { used('free'); if (T && Date.now() - Math.max(S.free.at, freeAskAt) > 20 * 60e3) loadFree('page'); }
   if (page === 'phone') telEnter();
+  if (page === 'weather' && !(S.weather && Date.now() - S.weather.stamp < 20 * 60e3)) loadWeather();
   if (page === 'day') { loadDays(); if (S.day) store.set('dayOpen', S.day.date); }
   if (page === 'scenes') { duckLoad(); used('scenes'); loadScreens(); }
   if (page !== 'note') S.noteRename = null;
