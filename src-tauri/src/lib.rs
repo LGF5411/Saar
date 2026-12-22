@@ -1284,6 +1284,9 @@ fn pins_close(app: AppHandle) {
 /// Номер слежения: начали новое или убрали — прежний поток видит чужой номер и заканчивает.
 static LIVE_JOB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static LIVE_PAUSED: AtomicBool = AtomicBool::new(false);
+/// Последний текст и с какой стороны от места стоит перевод: окно открывается дольше, чем читается первая строка.
+static LIVE_LAST: Mutex<Option<LiveText>> = Mutex::new(None);
+static LIVE_OVER: AtomicBool = AtomicBool::new(false);
 
 /// Новый текст на месте, за которым следит живой перевод.
 #[derive(Clone, serde::Serialize)]
@@ -1299,6 +1302,7 @@ struct LiveText {
 fn live_start(app: &AppHandle, r: [f64; 4]) {
     let job = LIVE_JOB.fetch_add(1, Ordering::Relaxed) + 1;
     LIVE_PAUSED.store(false, Ordering::Relaxed);
+    *LIVE_LAST.lock().unwrap() = None;
     let app = app.clone();
     std::thread::spawn(move || live_run(app, job, r));
 }
@@ -1374,10 +1378,13 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
                         tall.sort_by(f32::total_cmp);
                         let size = tall.get(tall.len() / 2).map_or(20.0, |h| *h as f64) / scale;
                         selftest(format!("live text n={n} lang={lang} size={size:.0} ms={} reads={reads}: {}", started.elapsed().as_millis(), text.replace('\n', " / ")));
-                        let _ = app.emit("live-text", LiveText { n, text, lang, size });
+                        let said = LiveText { n, text, lang, size };
+                        *LIVE_LAST.lock().unwrap() = Some(said.clone());
+                        let _ = app.emit("live-text", said);
                     }
                     Some(saar_sys::live::Say::Clear) => {
                         selftest(format!("live clear ms={}", started.elapsed().as_millis()));
+                        *LIVE_LAST.lock().unwrap() = None;
                         let _ = app.emit("live-clear", ());
                     }
                     None => {}
@@ -1402,6 +1409,7 @@ fn live_place(window: &WebviewWindow, r: [f64; 4]) {
     let tall = if over { above } else { below }.clamp(60.0 * k, 360.0 * k);
     let top = if over { y - gap - tall } else { y + h + gap };
     pin_place(window, [left, top, wide, tall]);
+    LIVE_OVER.store(over, Ordering::Relaxed);
     let _ = window.emit_to("live", "live-side", if over { "over" } else { "under" });
     selftest(format!("live place {} {left:.0},{top:.0} {wide:.0}x{tall:.0}", if over { "over" } else { "under" }));
 }
@@ -1414,6 +1422,12 @@ fn live_here(app: AppHandle, x: f64, y: f64, w: f64, h: f64) {
     }
     snip_back();
     live_start(&app, [x, y, w, h]);
+}
+
+/// Что показать, пока страница перевода открывалась: первый текст уже мог прийти.
+#[tauri::command]
+fn live_info() -> serde_json::Value {
+    serde_json::json!({ "last": *LIVE_LAST.lock().unwrap(), "over": LIVE_OVER.load(Ordering::Relaxed) })
 }
 
 /// Страница перевода готова показать первый текст.
@@ -3416,7 +3430,7 @@ pub fn run() {
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
-            live_here, live_show, live_pause, live_stop
+            live_here, live_info, live_show, live_pause, live_stop
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

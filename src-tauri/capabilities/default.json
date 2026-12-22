@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Что разрешено окну островка",
-  "windows": ["main", "shell", "snip", "salute", "mark", "pin-*"],
+  "windows": ["main", "shell", "snip", "salute", "mark", "pin-*", "live"],
   "permissions": ["core:default"]
 }
