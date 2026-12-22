@@ -2138,9 +2138,10 @@ fn current_version() -> &'static str {
     }
 }
 
-fn update_check_now(app: &AppHandle) {
+/// Спросить GitHub про новую версию. Ответ — удалось ли спросить.
+fn update_check_now(app: &AppHandle) -> bool {
     if UPDATING.load(Ordering::Relaxed) {
-        return;
+        return true;
     }
     let _ = app.emit("update", serde_json::json!({ "state": "checking" }));
     let payload = match saar_sys::update::latest() {
@@ -2160,7 +2161,9 @@ fn update_check_now(app: &AppHandle) {
             serde_json::json!({ "state": "error", "error": error })
         }
     };
+    let ok = payload["state"] != "error";
     let _ = app.emit("update", payload);
+    ok
 }
 
 /// Раздачи: что сейчас бесплатно в Epic и Steam. Спрашивает сами магазины (до минуты), поэтому не в главном потоке.
@@ -4092,14 +4095,14 @@ pub fn run() {
             std::thread::spawn(move || dl_loop(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || toast_loop(handle));
-            // Новая версия на GitHub: первый раз — когда островок уже нарисован, дальше раз в 6 часов.
+            // Новая версия на GitHub: первый раз — когда островок уже нарисован, дальше раз в 6 часов (не было интернета — через 15 минут).
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let first = if std::env::var("SAAR_SELFTEST").is_ok() { 8 } else { 40 };
                 std::thread::sleep(Duration::from_secs(first));
                 loop {
-                    update_check_now(&handle);
-                    std::thread::sleep(UPDATE_EVERY);
+                    let ok = update_check_now(&handle);
+                    std::thread::sleep(if ok { UPDATE_EVERY } else { Duration::from_secs(15 * 60) });
                 }
             });
             // Свой приёмник файлов — когда окна WebView2 уже созданы.
