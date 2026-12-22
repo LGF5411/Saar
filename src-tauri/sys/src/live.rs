@@ -514,13 +514,14 @@ mod tests {
         assert_eq!(w.read(600, "We're out of time I", 1.0), None);
         // Посреди текста — перед словом с заглавной.
         assert_eq!(tidy("Hold the line I Reinforcements are on the way."), "Hold the line! Reinforcements are on the way.");
-        assert_eq!(tidy("What I did. Then I Would go, and I left"), "What I did. Then I Would go, and I left".replace("Then I Would", "Then! Would"));
+        // Заголовок, где каждое слово с заглавной, — не тот случай.
+        assert_eq!(tidy("What I Did Last Summer"), "What I Did Last Summer");
     }
 
     #[test]
     fn scraps_at_the_edges() {
         assert_eq!(tidy(") It's not what you think it is."), "It's not what you think it is.");
-        assert_eq!(tidy("/ Bring me ten wolf pelts ° ("), "Bring me ten wolf pelts ° (".replace(" ° (", " ° ("));
+        assert_eq!(tidy("/ Bring me ten wolf pelts ° ("), "Bring me ten wolf pelts");
         assert_eq!(tidy("- Where is she?"), "- Where is she?");
         assert_eq!(tidy("."), ".");
     }

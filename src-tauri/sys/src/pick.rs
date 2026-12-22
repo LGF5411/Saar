@@ -270,9 +270,24 @@ mod tests {
             assert_eq!(texts(&lines), [text.as_str()]);
             counts.push(asked);
         }
-        assert_eq!(&counts[..3], &[4, 4, 1], "два полных взгляда, потом одним способом");
-        assert_eq!(eyes.now(), [1]);
+        assert_eq!(&counts[..3], &[4, 4, 2], "два полных взгляда, потом двумя способами: они проверяют друг друга");
+        assert!(eyes.now().contains(&1) && eyes.now().len() == 2);
         assert_eq!(counts.iter().filter(|c| **c == 4).count(), 3, "и изредка снова всеми: {counts:?}");
+    }
+
+    #[test]
+    fn lost_word_is_noticed() {
+        // Второй способ потерял слово, но остальное прочитал чисто; первый его видит, хоть и со слипшимся соседом.
+        let full = "The bridge is gone. We have to find";
+        let mut eyes = Eyes::new(3);
+        let mut asked = 0;
+        let mut see = |text: &'static str| {
+            let lines = eyes.look(|way| { asked += 1; vec![line([text.replace("We have", "W3have"), text.replace("We ", ""), text.into()][way].as_str(), 0.0, 0.0, 300.0)] }, &worth);
+            texts(&lines).join("|")
+        };
+        assert_eq!(see(full), full);
+        assert_eq!(see(full), full);
+        assert_eq!(see(full), full, "и коротким набором слово на месте");
     }
 
     #[test]
@@ -302,7 +317,7 @@ mod tests {
         let mut eyes = Eyes::new(3);
         let see = |light: bool| move |way: usize| if way == usize::from(!light) { vec![line("Good morning", 0.0, 0.0, 200.0)] } else { vec![line("G00d", 0.0, 0.0, 60.0)] };
         (0..3).for_each(|_| assert_eq!(eyes.look(see(true), &worth).len(), 1));
-        assert_eq!(eyes.now(), [0]);
+        assert!(eyes.now().contains(&0) && eyes.now().len() == 2);
         // Буквы стали тёмными: прежний способ видит кашу, вместо него находится другой.
         let mut seen = 0;
         for _ in 0..12 {
