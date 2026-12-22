@@ -83,7 +83,7 @@ struct Shared {
     /// Интерфейс попросил перечитать заряд мыши прямо сейчас.
     logi_refresh: AtomicBool,
     /// Картинки из истории буфера: (отпечаток, картинка). Только в памяти, не больше шести.
-    clip_images: Mutex<Vec<(u64, saar_sys::Shot)>>,
+    clip_images: Mutex<Vec<(u64, Vec<u8>)>>,
     /// Идущая запись экрана.
     recorder: Mutex<Option<saar_sys::Recorder>>,
     /// «День в цифрах»: дни и куда их сохранять (days.json в папке данных Saar), есть ли несохранённое.
@@ -1120,25 +1120,30 @@ fn windows_ducking(set: Option<u32>) -> u32 {
 
 /* ---------- картинки в истории буфера ---------- */
 
-/// Новая картинка в буфере: в историю — уменьшенная копия для показа, сама картинка остаётся в памяти программы.
+/// Новая картинка в буфере: в историю — уменьшенная копия для показа, сама картинка остаётся в памяти программы,
+/// упакованной: точками один снимок экрана — 8 МБ, а помним шесть.
 fn clip_image(app: &AppHandle, shot: saar_sys::Shot, own: bool) {
     let id = shot.hash();
     let (w, h) = (shot.w, shot.h);
-    let Some(png) = shot.fit(360, 220).png() else { return };
+    let (Some(png), Some(whole)) = (shot.fit(360, 220).png(), shot.png()) else { return };
+    let kept = whole.len();
     {
         let state = app.state::<Shared>();
         let mut list = state.clip_images.lock().unwrap();
         list.retain(|(old, _)| *old != id);
-        list.insert(0, (id, shot));
+        list.insert(0, (id, whole));
         list.truncate(6);
     }
-    selftest(format!("clip image {w}x{h} thumb={} own={own}", png.len()));
+    selftest(format!("clip image {w}x{h} thumb={} kept={kept} own={own}", png.len()));
     let url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
     let _ = app.emit("clip-image", serde_json::json!({ "id": id.to_string(), "url": url, "w": w, "h": h, "own": own }));
 }
 
+fn clip_png(state: &State<Shared>, id: &str) -> Option<Vec<u8>> {
+    state.clip_images.lock().unwrap().iter().find(|(k, _)| k.to_string() == id).map(|(_, png)| png.clone())
+}
 fn clip_find(state: &State<Shared>, id: &str) -> Option<saar_sys::Shot> {
-    state.clip_images.lock().unwrap().iter().find(|(k, _)| k.to_string() == id).map(|(_, shot)| shot.clone())
+    saar_sys::Shot::from_png(&clip_png(state, id)?)
 }
 
 /// Вернуть картинку из истории в буфер обмена.
@@ -1152,7 +1157,7 @@ fn clip_image_copy(state: State<Shared>, id: String) -> bool {
 /// Сохранить картинку из истории в «Изображения\Saar» — путь к файлу или ничего.
 #[tauri::command(async)]
 fn clip_image_save(app: AppHandle, state: State<Shared>, id: String) -> Option<String> {
-    let png = clip_find(&state, &id)?.png()?;
+    let png = clip_png(&state, &id)?;
     let dir = app.path().picture_dir().ok()?.join("Saar");
     let _ = std::fs::create_dir_all(&dir);
     let file = dir.join(format!("Saar {}.png", stamp()));
@@ -3803,11 +3808,11 @@ fn poll_loop(app: AppHandle) {
             day_sample(&app, &mut day_clock, now_track.as_deref(), game, fullscreen);
         }
 
+        let busy = state.watching.load(Ordering::Relaxed) || LIVE_ON.load(Ordering::Relaxed) || mini_current(&app).is_some() || state.recorder.try_lock().map_or(true, |rec| rec.is_some());
         if rest_at.due(secs(15)) {
-            rest::tick(&app, gaming);
+            rest::tick(&app, gaming, busy);
             seek::forget();
         }
-        let busy = state.watching.load(Ordering::Relaxed) || LIVE_ON.load(Ordering::Relaxed) || mini_current(&app).is_some() || state.recorder.try_lock().map_or(true, |rec| rec.is_some());
         doze.tick(busy, gaming);
 
         if over_at.due(secs(2)) {

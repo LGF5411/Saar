@@ -184,6 +184,12 @@ footer { display: grid; gap: 14px; } footer .name { font-size: clamp(54px, 8vw, 
 @media (min-width: 1100px) and (max-height: 719px) {
   .words p, .words blockquote { margin-top: 10px; line-height: 1.46; } .words blockquote { font-size: 18px; line-height: 1.26; } .words .act { margin-top: 14px; }
 }
+@media (min-width: 721px) and (max-width: 1099px) and (min-height: 560px) and (max-height: 719px) {
+  :root { --sea: 128px; }
+  h1 { font-size: 54px; } main h2 { font-size: 34px; } main .big { font-size: 48px; }
+  .words { top: calc(100svh - var(--sea) - var(--h, 420px) - 8.5svh - 10px); }
+  .words p, .words blockquote { margin-top: 10px; line-height: 1.42; } .words .act { margin-top: 14px; }
+}
 @media (max-width: 720px) and (max-height: 719px) {
   :root { --u: 0.4px; --sea: 104px; }
   h1 { font-size: 34px; } .lead, .words p { font-size: 16px; line-height: 1.42; }

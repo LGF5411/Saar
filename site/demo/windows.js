@@ -2,6 +2,18 @@
    выдуманными данными. Ничего не сохраняет и никуда не ходит: сеть и хранилище тоже подставные. */
 const DEMO_EN = document.documentElement.lang === 'en';
 
+// Сам Saar всегда в WebView2, а страницу откроют и в Safari, и в Firefox — им островок дорисован здесь.
+// «Жидкий» слой — SVG-фильтр, область которого идёт за формами: Safari её не пересчитывает, и от островка остаются куски.
+// Без фильтра те же формы и тени, только не сливаются. Дорожку и ручку ползунков Firefox знает под своими именами.
+if (!/Chrome\//.test(navigator.userAgent)) {
+  document.head.append(Object.assign(document.createElement('style'), { textContent: `
+    #goo, #goo[data-mode] { filter: none !important; transition: none !important; }
+    #goo i { box-shadow: 0 5px 24px rgba(0, 0, 0, 0.2); }
+    #goo[data-mode="open"] i { box-shadow: 0 5px 16px rgba(0, 0, 0, 0.32); }
+    input[type="range"]::-moz-range-track { height: 5px; border-radius: 3px; background: var(--fill-hover); }
+    input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }` }));
+}
+
 // Часы истории: на странице идёт свой день, и островок живёт по нему.
 const Clock = (() => {
   const Real = Date; let shift = 0;
@@ -98,7 +110,7 @@ const Windows = (() => {
   const sounds = { list: [sound('C:\\Music\\music.exe', say('Музыка', 'Music'), 70, true), sound('C:\\Chats\\chats.exe', say('Чаты', 'Chats'), 85, false), sound('C:\\Browser\\browser.exe', say('Браузер', 'Browser'), 100, false)], player: 'C:\\Music\\music.exe' };
   const audio = { device: say('Наушники (USB)', 'Headphones (USB)'), volume: 62, muted: false };
   const answers = {
-    boot: () => ({ version: '0.40.0', region: { country: '', inches: false, hours12: false }, firstRun: false }),
+    boot: () => ({ version: '0.41.0', region: { country: '', inches: false, hours12: false }, firstRun: false }),
     note: () => {}, copy_text: () => true,
     day_get: week, app_sounds: () => JSON.parse(JSON.stringify(sounds)),
     set_app_sound: (a) => { const s = sounds.list.find((x) => x.key === a.key); if (s) Object.assign(s, a.percent != null ? { volume: a.percent } : {}, a.muted != null ? { muted: a.muted } : {}); return true; },
