@@ -798,12 +798,12 @@ pub fn ocr_best(shot: &Shot) -> Option<(String, String)> {
     for (engine, tag) in crate::eye::engines() {
         let lines = crate::eye::lines_of(&engine, &bitmap, 1.0);
         let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
-        let score = crate::ocr_score(&text);
+        let score = crate::pick::score(&tag, &text);
         if best.as_ref().map_or(true, |(top, _, _)| score > *top) {
             best = Some((score, text, tag));
         }
     }
-    best.map(|(_, text, tag)| (text, tag))
+    best.map(|(_, text, tag)| (crate::pick::native(&text), tag))
 }
 
 /* ---------- игровой режим ---------- */

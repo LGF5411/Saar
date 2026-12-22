@@ -1,7 +1,7 @@
 //! Одно место, прочитанное несколькими способами: какие строки верные и какими способами смотреть на него дальше.
 //! Способов много, а читать всеми каждый раз — долго. Поэтому сначала место читается всеми, а потом — самым коротким
 //! набором, который видит не меньше; время от времени и при сомнении — снова всеми.
-use crate::lexicon::Lexicon;
+use crate::lexicon::{shared, Lexicon};
 use crate::live::{tidy, Line};
 use std::collections::{HashMap, VecDeque};
 
@@ -152,6 +152,50 @@ impl Eyes {
     }
 }
 
+/// Своя ли латиница распознавателю этого языка: у русского она чужая.
+fn latin(lang: &str) -> bool {
+    !["ru", "uk", "be", "bg", "mk", "el", "ja", "zh", "ko", "ar"].iter().any(|l| lang.starts_with(l)) && !lang.contains("Cyrl")
+}
+
+/// Насколько прочитанное распознавателем этого языка похоже на правду. Русский читает английские слова похожими русскими
+/// буквами («more» — «тоге»), и по самим словам этого не видно. Поэтому чужая латиница весит меньше, а сплошь английские
+/// слова у английского — больше.
+pub fn score(lang: &str, text: &str) -> i64 {
+    let all = 4 * crate::ocr_score(text);
+    if !latin(lang) {
+        let alien = text.split_whitespace().filter(|w| w.contains(|c: char| c.is_ascii_alphabetic())).map(crate::ocr_score);
+        return all - alien.filter(|s| *s > 0).sum::<i64>();
+    }
+    let [known, alike, other] = if lang.starts_with("en") { shared().english(text) } else { [0; 3] };
+    all + if known * 3 > (alike + other) * 7 { known } else { 0 }
+}
+
+/// Английский текст, где русский распознаватель написал часть слов русскими буквами, — снова английскими.
+/// Сомнительное («на YouTube») не трогаем.
+pub fn native(text: &str) -> String {
+    let [known, alike, other] = shared().english(text);
+    if alike > 0 && known > 9 && known > 2 * (alike + other) { shared().native(text) } else { text.to_string() }
+}
+
+/// Сколько букв в чистых строках: в английских словах, в их русских двойниках и в остальных.
+fn english(lines: &[Line]) -> [i64; 3] {
+    let clean = |l: &&Line| crate::ocr_score(&l.text) * 10 >= 8 * letters(std::slice::from_ref(*l)).max(4);
+    let mut sum = [0; 3];
+    lines.iter().filter(clean).for_each(|l| (0..3).zip(shared().english(&l.text)).for_each(|(i, n)| sum[i] += n));
+    sum
+}
+
+/// Словарь — для английского текста, каким бы языком его ни читали: на русской Windows английского распознавателя
+/// может и не быть, а английский умеет прочитать и немецкие субтитры.
+fn words(lang: &str, [known, _, other]: [i64; 3]) -> Option<&'static Lexicon> {
+    let yes = if lang.starts_with("en") { known + other < 40 || known * 3 >= other } else { known > other };
+    yes.then(shared)
+}
+
+fn fix(lines: &mut [Line], words: Option<&Lexicon>) {
+    lines.iter_mut().for_each(|l| l.text = words.map_or_else(|| tidy(&l.text), |w| w.mend(&w.native(&tidy(&l.text)))));
+}
+
 /// Что прочитано на месте.
 #[derive(Clone, Debug, Default)]
 pub struct Seen {
@@ -171,14 +215,14 @@ pub struct Judge {
     chosen: u32,
     bad: u32,
     eyes: Eyes,
-    lexicon: Option<Lexicon>,
+    /// Для каждого языка: сколько в прочитанном английского (см. `english`).
+    known: Vec<[i64; 3]>,
 }
 
 impl Judge {
     /// `ways` — сколько есть способов посмотреть; первые два — самые полезные, по ним выбирается язык.
     pub fn new(langs: Vec<String>, ways: usize) -> Judge {
-        let lexicon = langs.iter().any(|l| l.starts_with("en")).then(Lexicon::new);
-        Judge { score: vec![0; langs.len()], langs, chosen: 0, bad: 0, eyes: Eyes::new(ways), lexicon }
+        Judge { score: vec![0; langs.len()], known: vec![[0; 3]; langs.len()], langs, chosen: 0, bad: 0, eyes: Eyes::new(ways) }
     }
 
     /// `see(язык, способ)` — прочитать одним способом.
@@ -187,11 +231,9 @@ impl Judge {
             return Seen::default();
         }
         let mut done: HashMap<(usize, usize), Vec<Line>> = HashMap::new();
-        if self.langs.len() > 1 && self.chosen < 3 {
+        if self.chosen < 3 {
             let scores: Vec<i64> = (0..self.langs.len())
-                .map(|l| {
-                    (0..2).map(|way| done.entry((l, way)).or_insert_with(|| see(l, way)).iter().map(|x| crate::ocr_score(&x.text)).sum::<i64>()).max().unwrap_or(0)
-                })
+                .map(|l| (0..2).map(|way| done.entry((l, way)).or_insert_with(|| see(l, way)).iter().map(|x| score(&self.langs[l], &x.text)).sum::<i64>()).max().unwrap_or(0))
                 .collect();
             if scores.iter().any(|s| *s > 0) {
                 self.score.iter_mut().zip(&scores).for_each(|(all, s)| *all += s);
@@ -199,12 +241,18 @@ impl Judge {
             }
         }
         let lang = self.lang();
-        let words = self.lexicon.as_ref().filter(|_| self.langs[lang].starts_with("en"));
+        done.iter().filter(|((l, _), _)| *l == lang).for_each(|(_, lines)| hear(&mut self.known[lang], lines));
+        let words = words(&self.langs[lang], self.known[lang]);
         let worth = |text: &str| words.map_or_else(|| crate::ocr_score(text), |w| w.worth(text));
+        let known = &mut self.known[lang];
         let lines = self.eyes.look(
             |way| {
-                let mut lines = done.remove(&(lang, way)).unwrap_or_else(|| see(lang, way));
-                lines.iter_mut().for_each(|l| l.text = words.map_or_else(|| tidy(&l.text), |w| w.mend(&tidy(&l.text))));
+                let mut lines = done.remove(&(lang, way)).unwrap_or_else(|| {
+                    let lines = see(lang, way);
+                    hear(known, &lines);
+                    lines
+                });
+                fix(&mut lines, words);
                 lines
             },
             &worth,
@@ -214,6 +262,7 @@ impl Judge {
         self.bad = if !lines.is_empty() && clear < 0.25 { self.bad + 1 } else { 0 };
         if self.bad > 3 && self.langs.len() > 1 {
             self.score.iter_mut().for_each(|s| *s = 0);
+            self.known.iter_mut().for_each(|k| *k = [0; 3]);
             (self.chosen, self.bad, self.eyes) = (0, 0, Eyes::new(self.eyes.ways));
         }
         Seen { lines, lang: self.langs[lang].clone(), clear }
@@ -227,15 +276,14 @@ impl Judge {
         // Язык — тот, на котором больше похожего на слова; пусто на всех — смотрим следующим способом.
         while all.iter().all(Vec::is_empty) && from < ways && !self.langs.is_empty() {
             let mut tried: Vec<Vec<Line>> = (0..self.langs.len()).map(|l| see(l, from)).collect();
-            let score = |lines: &Vec<Line>| lines.iter().map(|x| crate::ocr_score(&x.text)).sum::<i64>();
-            lang = (0..tried.len()).rev().max_by_key(|l| score(&tried[*l])).unwrap_or(0);
+            let sum = |l: usize| tried[l].iter().map(|x| score(&self.langs[l], &x.text)).sum::<i64>();
+            lang = (0..tried.len()).rev().max_by_key(|l| sum(*l)).unwrap_or(0);
             all = vec![tried.swap_remove(lang)];
             from += 1;
         }
-        let words = self.lexicon.as_ref().filter(|_| self.langs.get(lang).is_some_and(|l| l.starts_with("en")));
+        let words = self.langs.get(lang).and_then(|l| words(l, all.first().map_or([0; 3], |lines| english(lines))));
         let worth = |text: &str| words.map_or_else(|| crate::ocr_score(text), |w| w.worth(text));
-        let fix = |lines: &mut Vec<Line>| lines.iter_mut().for_each(|l| l.text = words.map_or_else(|| tidy(&l.text), |w| w.mend(&tidy(&l.text))));
-        all.iter_mut().for_each(fix);
+        all.iter_mut().for_each(|lines| fix(lines, words));
         let mut lines = best(&all, &worth);
         for way in from..ways {
             // Одному прочтению верить нельзя: пропавшую строку сам распознаватель не замечает.
@@ -246,7 +294,7 @@ impl Judge {
                 break;
             }
             let mut next = see(lang, way);
-            fix(&mut next);
+            fix(&mut next, words);
             all.push(next);
             lines = best(&all, &worth);
         }
@@ -261,6 +309,20 @@ impl Judge {
     /// Каким языком читаем. При равных очках — первый: языки пользователя стоят впереди.
     pub fn lang(&self) -> usize {
         (0..self.langs.len()).rev().max_by_key(|l| self.score[*l]).unwrap_or(0)
+    }
+
+    /// Привести строки, прочитанные этим языком в другом месте, к тому же виду, что и на своём.
+    pub fn fix(&self, lines: &mut [Line]) {
+        let lang = self.lang();
+        fix(lines, self.langs.get(lang).and_then(|l| words(l, self.known[lang])));
+    }
+}
+
+/// Запомнить, сколько английского в прочитанном; старое постепенно забывается — на том же месте может пойти другой фильм.
+fn hear(known: &mut [i64; 3], lines: &[Line]) {
+    known.iter_mut().zip(english(lines)).for_each(|(all, n)| *all += n);
+    if known.iter().sum::<i64>() > 400 {
+        known.iter_mut().for_each(|n| *n /= 2);
     }
 }
 
@@ -354,6 +416,68 @@ mod tests {
         assert_eq!(asked[&(0, 0)], 3, "лишний язык больше не читаем");
         assert_eq!(asked[&(1, 0)], 10);
         assert!(Judge::new(vec![], 3).read(|_, _| vec![]).lines.is_empty());
+    }
+
+    #[test]
+    fn english_is_not_russian() {
+        // Настоящие прочтения: русский распознаватель Windows пишет «more» и «you» русскими буквами.
+        let pairs = [
+            ("Show тоге", "Show more"),
+            ("Туре here to search", "Type here to search"),
+            ("gaming and community streams оп Vk", "gaming and community streams on VK"),
+            ("lf уои meant something e]se tied to", "If you meant something else tied to"),
+            ("Who told you that?", "Who told you that?"),
+            ("Уои аге ту тап!", "You are my man!"),
+            ("Yennefer of Vengerberg", "Yennefer of Vengerberg"),
+        ];
+        for langs in [["ru", "en-US"], ["en-US", "ru"]] {
+            for (ru, en) in pairs {
+                let see = |lang: usize, _: usize| vec![line(if langs[lang] == "ru" { ru } else { en }, 0.0, 0.0, 300.0)];
+                let names = || langs.iter().map(|l| l.to_string()).collect();
+                let seen = Judge::new(names(), 3).once(see);
+                assert_eq!((texts(&seen.lines), seen.lang.as_str()), (vec![en], "en-US"));
+                let seen = Judge::new(names(), 3).read(see);
+                assert_eq!((texts(&seen.lines), seen.lang.as_str()), (vec![en], "en-US"));
+            }
+            // А русский текст — русским: английский видит в нём похожие латинские буквы.
+            for (ru, en) in [("Кто тебе это сказал?", "KTO Te6e 3TO cKa3an?"), ("Мы не успеем до рассвета", "Mbl He ycneeM paccBeTa"), ("рус", "py")] {
+                let see = |lang: usize, _: usize| vec![line(if langs[lang] == "ru" { ru } else { en }, 0.0, 0.0, 300.0)];
+                let seen = Judge::new(langs.iter().map(|l| l.to_string()).collect(), 3).read(see);
+                assert_eq!((texts(&seen.lines), seen.lang.as_str()), (vec![ru], "ru"));
+            }
+        }
+    }
+
+    #[test]
+    fn one_language_for_everything() {
+        // Английского распознавателя нет: русский читает и английский, а словарь возвращает буквы на место.
+        let mut judge = Judge::new(vec!["ru".into()], 3);
+        let mut say = |text: &str| judge.read(|_, _| vec![line(text, 0.0, 0.0, 300.0)]).lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>().join("|");
+        assert_eq!(say("Who told уои that?"), "Who told you that?");
+        assert_eq!(say("No тоге."), "No more.", "что здесь английский, уже понятно");
+        assert_eq!(say("Уои аге ту тап!"), "You are my man!");
+        let mut judge = Judge::new(vec!["ru".into()], 3);
+        let mut say = |text: &str| judge.read(|_, _| vec![line(text, 0.0, 0.0, 300.0)]).lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>().join("|");
+        for text in ["Вот тот кот", "На том берегу ни огонька", "Он не был там"] {
+            assert_eq!(say(text), text);
+        }
+        assert_eq!(Judge::new(vec!["ru".into()], 3).once(|_, _| vec![line("Show тоге", 0.0, 0.0, 90.0)]).lines[0].text, "Show more");
+        // Весь экран текстом: двойники — только в явно английском.
+        assert_eq!(native("Туре here to search, then Show тоге"), "Type here to search, then Show more");
+        for text in ["на YouTube", "Смотреть на YouTube", "Вот тот кот", "Who told you that?"] {
+            assert_eq!(native(text), text);
+        }
+        // Есть только английский, а субтитры немецкие: словарь их не выбрасывает.
+        let mut judge = Judge::new(vec!["en-US".into()], 3);
+        let text = "Ich habe keine Ahnung, was du damit meinst.";
+        for _ in 0..6 {
+            assert_eq!(texts(&judge.read(|_, _| vec![line(text, 0.0, 0.0, 300.0)]).lines), [text]);
+        }
+        // Немецкий и английский: каждому своё.
+        let mut judge = Judge::new(vec!["de-DE".into(), "en-US".into()], 3);
+        assert_eq!(judge.read(|lang, _| vec![line([text, "Ich habe keine Ahnung, was du damit meinst."][lang], 0.0, 0.0, 300.0)]).lang, "de-DE");
+        let mut judge = Judge::new(vec!["de-DE".into(), "en-US".into()], 3);
+        assert_eq!(judge.read(|_, _| vec![line("The bridge is gone.", 0.0, 0.0, 300.0)]).lang, "en-US");
     }
 
     #[test]

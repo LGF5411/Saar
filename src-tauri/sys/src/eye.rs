@@ -105,9 +105,11 @@ pub fn window_box(hwnd: isize) -> Option<[i32; 4]> {
 /// Все языки распознавания, что стоят в Windows (сначала языки пользователя), — не больше четырёх.
 pub(crate) fn engines() -> Vec<(OcrEngine, String)> {
     let mut engines: Vec<(OcrEngine, String)> = Vec::new();
+    // Для проверки: будто в Windows есть распознавание только этого языка.
+    let only = std::env::var("SAAR_OCR_TEST").unwrap_or_default();
     let mut add = |engine: OcrEngine| {
         let tag = engine.RecognizerLanguage().and_then(|l| l.LanguageTag()).map(|t| t.to_string()).unwrap_or_default();
-        if engines.len() < 4 && !engines.iter().any(|(_, t)| *t == tag) {
+        if engines.len() < 4 && tag.starts_with(&only) && !engines.iter().any(|(_, t)| *t == tag) {
             engines.push((engine, tag));
         }
     };
@@ -218,7 +220,9 @@ impl Reader {
         let engine = self.engines.get(self.judge.lang())?;
         self.judge.ways().iter().take(2).find_map(|way| {
             let bitmap = bitmap_of(&looked(shot, WAYS[*way].0))?;
-            crate::live::find(&lines_of(engine, &bitmap, 1.0), said)
+            let mut lines = lines_of(engine, &bitmap, 1.0);
+            self.judge.fix(&mut lines);
+            crate::live::find(&lines, said)
         })
     }
 }

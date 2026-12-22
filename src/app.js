@@ -670,7 +670,7 @@ function launchStart(a) {
 }
 
 // Что сделает Enter в строке — показывается плашкой под ней.
-function quickTry(raw) {
+function quickTry(raw, again) {
   const t = raw.trim();
   if (!t) return null;
   let m;
@@ -733,7 +733,10 @@ function quickTry(raw) {
   if (c) return { kind: 'calc', ic: 'gauge', text: c.text, hint: c.value ? 'Enter — скопировать' : '', value: c.value };
   const apps = appMatches(t);
   if (apps.length) return { kind: 'app', ic: 'open', text: `Открыть ${apps[0].name}`, hint: 'Enter — открыть', app: apps[0], apps };
-  return null;
+  if (again) return null;
+  // «дшму» — это «live» в русской раскладке, «uhjvrjcnm 30» — «громкость 30». Команды со своим текстом не угадываем: он мог быть набран верно.
+  const other = quickTry(swapLayout(t.toLowerCase()), true);
+  return other && !other.q && !/^(?:calc|app|tr)$/.test(other.kind) ? other : null;
 }
 function askShow() {
   const el = $('#ask'), box = $('[data-b="calc"]'), row = $('[data-b="apps"]');

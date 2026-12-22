@@ -37,7 +37,21 @@ enum Kind {
 }
 
 /// Так распознаватель путает буквы: что вышло → что было.
-const SLIPS: [(&str, &str); 12] = [("cl", "d"), ("rn", "m"), ("vv", "w"), ("VV", "W"), ("0", "o"), ("1", "l"), ("l", "I"), ("]", "I"), ("|", "I"), ("€", "e"), ("5", "s"), ("ii", "n")];
+const SLIPS: [(&str, &str); 14] =
+    [("cl", "d"), ("rn", "m"), ("vv", "w"), ("VV", "W"), ("0", "o"), ("1", "l"), ("l", "I"), ("]", "I"), ("|", "I"), ("]", "l"), ("|", "l"), ("€", "e"), ("5", "s"), ("ii", "n")];
+
+/// Русский распознаватель видит в английском слове похожие русские буквы: «more» — «тоге», «you» — «уои». Что вышло → что могло быть.
+const TWINS: &str = "аa вb гr дg еe ёe иu кk мm нh оo пn рp сc тmt уy хx ьb іi їi єe ґr јj ѕs АA ВB ЕE ЁE ИNU КK МM НH ОO ПN РP СC ТT УY ХX ЬB ІI ЇI ЄE ЈJ ЅS ЯR";
+
+/// Словарь большой, а нужен и живому переводу, и каждому снимку экрана: распаковываем один раз.
+pub fn shared() -> &'static Lexicon {
+    static ONE: std::sync::OnceLock<Lexicon> = std::sync::OnceLock::new();
+    ONE.get_or_init(Lexicon::new)
+}
+
+fn cyrillic(c: char) -> bool {
+    ('\u{0400}'..='\u{04FF}').contains(&c)
+}
 
 pub struct Lexicon {
     words: Vec<u8>,
@@ -122,6 +136,43 @@ impl Lexicon {
                 }
             })
             .sum()
+    }
+
+    /// Сколько букв в известных английских словах, в русских двойниках английских («тоге») и в остальных.
+    pub fn english(&self, text: &str) -> [i64; 3] {
+        let mut sum = [0; 3];
+        for token in text.split_whitespace() {
+            let core = parts(token).1;
+            let kind = if self.known(&core.replace('’', "'")) { 0 } else if self.twin(core).is_some() { 1 } else { 2 };
+            sum[kind] += core.chars().filter(|c| c.is_alphabetic()).count() as i64;
+        }
+        sum
+    }
+
+    /// Английское слово, в котором русский распознаватель написал похожие русские буквы. «Тоге» → «more».
+    fn twin(&self, word: &str) -> Option<String> {
+        if word.chars().count() > 14 || !word.contains(cyrillic) {
+            return None;
+        }
+        let mut all = vec![String::new()];
+        for c in word.chars() {
+            let twins = TWINS.split(' ').find_map(|t| t.strip_prefix(c)).unwrap_or("");
+            if cyrillic(c) && twins.is_empty() {
+                return None;
+            }
+            all = all.iter().flat_map(|w| if twins.is_empty() { vec![format!("{w}{c}")] } else { twins.chars().map(|t| format!("{w}{t}")).collect() }).take(64).collect();
+        }
+        all.into_iter().filter_map(|w| self.kind(&w).map(|k| (k as u8, w))).min_by_key(|(k, _)| *k).map(|(_, w)| w)
+    }
+
+    /// Русские буквы в английских словах — обратно в английские. Настоящее русское слово остаётся как есть,
+    /// кроме двойников («том»), поэтому звать — только для английского текста.
+    pub fn native(&self, text: &str) -> String {
+        let word = |token: &str| {
+            let (head, core, tail) = parts(token);
+            self.twin(core).map_or_else(|| token.to_string(), |w| format!("{head}{w}{tail}"))
+        };
+        text.split('\n').map(|line| line.split(' ').map(word).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
     }
 
     /// Починить слова, которых нет в словаре, если понятно, что это было. Не понятно — оставить как есть.
@@ -317,6 +368,30 @@ mod tests {
         assert!(lex.worth("3 a.m. and I") > lex.worth("3 aim. and]"));
         assert_eq!(lex.worth("12:40 — 13:00"), 0);
         assert!(lex.worth("qxv zrtk") < 0);
+    }
+
+    #[test]
+    fn english_in_russian_letters() {
+        let lex = Lexicon::new();
+        // Так русский распознаватель Windows читает английский текст (настоящие прочтения).
+        for (read, right) in [
+            ("Show тоге", "Show more"),
+            ("Туре here to search", "Type here to search"),
+            ("community streams оп Vk", "community streams on Vk"),
+            ("lf уои meant something e]se", "If you meant something else"),
+            ("popu]ar options include:", "popular options include:"),
+            ("«Уои аге ту тап!»", "«You are my man!»"),
+            ("tоld уоu, уоиг way", "told you, your way"),
+        ] {
+            assert_eq!(lex.mend(&lex.native(read)), right);
+        }
+        for keep in ["рус", "Видео", "2:39 дм", "Привет, как дела", "more", "ч. р"] {
+            assert_eq!(lex.native(keep), keep);
+        }
+        assert_eq!(lex.english("Show тоге here, рус"), [8, 4, 3]);
+        assert_eq!((lex.english("Who told you that?"), lex.english("I'm late.")), ([14, 0, 0], [6, 0, 0]));
+        assert_eq!(lex.english("Привет, как дела")[0], 0);
+        assert!({ let [known, _, other] = lex.english("Ich habe keine Ahnung, was du damit meinst"); known * 3 < other });
     }
 
     #[test]
