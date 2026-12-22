@@ -1126,3 +1126,53 @@ button.telrow:active { scale: 0.98; }
 .pl-lead { padding: 4px 4px 2px; display: flex; flex-direction: column; gap: 5px; }
 .pl-lead b { font-size: 19px; font-weight: 700; }
 .pl-lead span { font-size: 13px; line-height: 1.45; color: var(--muted); }
+
+/* ---------- знакомство (intro.js) ---------- */
+.in-h { font: 600 24px/1.2 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.01em; }
+.in-hi { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 16px 40px 4px; }
+.in-bug { color: var(--claude); margin-bottom: 16px; }
+.in-hi p { max-width: 480px; margin: 10px 0 20px; font-size: 14px; line-height: 1.5; color: var(--muted); text-wrap: balance; }
+.in-top { display: flex; align-items: baseline; gap: 12px; margin: 4px 4px 14px; }
+.in-top .sub { margin: 0; }
+.in-try { justify-content: flex-start; gap: 0; padding: 8px 8px 14px; box-shadow: inset 0 0 0 1.5px transparent; transition: background 0.15s ease, scale 0.2s ease, box-shadow 0.3s ease; }
+.in-try.did { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #34c759 70%, transparent); }
+.in-name { display: flex; align-items: center; margin: 12px 6px 4px; font: 600 14.5px/1.25 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+.in-ok { margin-left: auto; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28); color: transparent; }
+.did .in-ok { background: #34c759; box-shadow: none; color: #fff; }
+.in-try small { margin: 0 6px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.in-claude { margin-top: 10px; padding: 10px 16px; border-radius: 20px; display: flex; align-items: center; gap: 12px; background: color-mix(in srgb, var(--claude) 13%, transparent); color: var(--claude); font-size: 12.5px; line-height: 1.4; }
+.in-claude span { color: var(--text); }
+.in-foot { margin-top: 16px; padding-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+.in-dots { display: flex; gap: 6px; padding-left: 4px; }
+.in-dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--fill-hover); transition: width 0.3s ease; }
+.in-dots i.on { width: 20px; background: var(--accent); }
+
+/* Рисунок на плитке: маленький экран с островком. Стоит в понятном виде, а движение проигрывается три раза и замирает. */
+.in-scene { position: relative; display: block; height: 104px; border-radius: 16px; overflow: hidden; background: linear-gradient(170deg, #4a5f8a, #2a3553 58%, #1d2438); }
+.is-isl { position: absolute; top: 6px; left: 50%; translate: -50% 0; width: 46px; height: 13px; border-radius: 7px; background: #000; overflow: hidden; }
+.open .is-isl { width: 124px; height: 62px; border-radius: 15px; animation: in-open 3.6s ease-in-out 3; }
+.open .is-isl::before { content: ""; position: absolute; left: 50%; top: 9px; translate: -50% 0; width: 104px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.2); box-shadow: 0 12px 0 rgba(255, 255, 255, 0.12), 0 24px 0 rgba(255, 255, 255, 0.12), 0 36px 0 rgba(255, 255, 255, 0.12); animation: in-lines 3.6s ease-in-out 3; }
+.is-hand { position: absolute; left: 62%; top: 52px; width: 13px; height: 19px; background: #fff; clip-path: polygon(0 0, 0 82%, 28% 62%, 48% 100%, 66% 91%, 47% 55%, 82% 53%); filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5)); animation: in-hand 3.6s ease-in-out 3; }
+@keyframes in-open { 0%, 100% { width: 124px; height: 62px; border-radius: 15px; } 12%, 44% { width: 46px; height: 13px; border-radius: 7px; } 56% { width: 128px; height: 64px; } 62% { width: 124px; height: 62px; } }
+@keyframes in-lines { 0%, 60%, 100% { opacity: 1; } 8%, 48% { opacity: 0; } }
+@keyframes in-hand { 0%, 100% { left: 62%; top: 52px; scale: 1; } 14% { left: 66%; top: 74px; } 36% { left: 52%; top: 12px; scale: 1; } 42% { left: 52%; top: 12px; scale: 0.78; } 48%, 60% { left: 52%; top: 12px; scale: 1; } }
+.is-mouse { position: absolute; left: 50%; top: 42px; translate: -50% 0; width: 30px; height: 46px; border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 15px; }
+.is-mouse i { position: absolute; left: 50%; top: 9px; translate: -50% 0; width: 4px; height: 11px; border-radius: 2px; background: #fff; animation: in-wheel 4s ease-in-out 3; }
+.is-mouse::before, .is-mouse::after { content: ""; position: absolute; left: 50%; width: 8px; height: 8px; border: solid rgba(255, 255, 255, 0.7); border-width: 2px 0 0 2px; }
+.is-mouse::before { left: calc(100% + 14px); top: 8px; rotate: 45deg; }
+.is-mouse::after { left: calc(100% + 14px); top: 22px; rotate: 225deg; }
+.hide .is-isl { animation: in-hide 4s ease-in-out 3; }
+@keyframes in-wheel { 0%, 12%, 30%, 58%, 76%, 100% { top: 9px; } 22% { top: 4px; } 67% { top: 16px; } }
+@keyframes in-hide { 0%, 20%, 78%, 100% { top: 6px; width: 46px; height: 13px; opacity: 1; } 32%, 66% { top: 3px; width: 20px; height: 3px; opacity: 0.6; } 74% { width: 50px; } }
+.line .is-isl { width: 164px; height: 28px; border-radius: 14px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font: 600 11.5px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; white-space: nowrap; animation: in-line 4.4s ease-in-out 3; }
+.line b { font-weight: 500; color: #fff; animation: in-type 4.4s steps(12) 3; }
+.line em { font-style: normal; color: var(--timer); animation: in-sum 4.4s ease 3; }
+.in-scene kbd { position: absolute; bottom: 14px; margin: 0; min-width: 0; height: 26px; padding: 0 10px; border-radius: 8px; display: flex; align-items: center; font-size: 11px; color: #1a1f2e; background: #f2f4fa; box-shadow: 0 3px 0 #a9b2c9; animation: in-key 4.4s ease 3; }
+.in-scene kbd:nth-of-type(1) { right: calc(50% + 14px); }
+.in-scene kbd:nth-of-type(2) { left: calc(50% - 8px); }
+@keyframes in-line { 0%, 38%, 100% { width: 164px; height: 28px; border-radius: 14px; } 8%, 26% { width: 46px; height: 13px; border-radius: 7px; } }
+@keyframes in-type { 0%, 62%, 100% { clip-path: inset(0); opacity: 1; } 6% { clip-path: inset(0); opacity: 0; } 7%, 38% { clip-path: inset(0 100% 0 0); opacity: 1; } }
+@keyframes in-sum { 0%, 74%, 100% { opacity: 1; } 5%, 66% { opacity: 0; } }
+@keyframes in-key { 0%, 16%, 30%, 100% { translate: 0 0; box-shadow: 0 3px 0 #a9b2c9; } 21%, 25% { translate: 0 3px; box-shadow: 0 0 0 #a9b2c9; } }
+html.reduce-motion .in-scene * { animation: none; }
+html.reduce-motion .in-scene *::before { animation: none; }

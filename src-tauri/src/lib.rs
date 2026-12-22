@@ -186,6 +186,9 @@ fn selftest(line: impl AsRef<str>) {
     }
 }
 
+/// Самый первый запуск на этом ПК: страница познакомит с островком (intro.js). SAAR_INTRO_TEST — так же в проверочном запуске.
+static FIRST_RUN: AtomicBool = AtomicBool::new(false);
+
 /// Что интерфейсу нужно знать при запуске. SAAR_DEMO=1 — показать пример данных.
 #[tauri::command]
 fn boot() -> serde_json::Value {
@@ -194,6 +197,7 @@ fn boot() -> serde_json::Value {
         "selftest": std::env::var("SAAR_SELFTEST").is_ok(),
         "version": env!("CARGO_PKG_VERSION"),
         "region": saar_sys::region(),
+        "firstRun": FIRST_RUN.load(Ordering::Relaxed) || std::env::var("SAAR_INTRO_TEST").is_ok(),
         // Проверка утра и вечера на GitHub: поздороваться сразу и показать итоги через полминуты.
         "dayTest": std::env::var("SAAR_DAY_TEST").is_ok(),
         // Проверка перерывов на GitHub: позвать размяться уже через 2,5 минуты за компьютером.
@@ -4100,6 +4104,7 @@ pub fn run() {
             coach::faults_watch(app.handle());
             let marker = app.path().app_config_dir().map(|dir| dir.join("first-run-done"));
             let first_run = std::env::var("SAAR_SELFTEST").is_err() && marker.as_ref().is_ok_and(|file| !file.exists());
+            FIRST_RUN.store(first_run, Ordering::Relaxed);
             lang_start(app.handle(), first_run);
             // При самом первом запуске включить автозапуск; дальше решает галочка в трее.
             if let (true, Ok(file)) = (first_run, marker) {

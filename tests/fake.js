@@ -17,9 +17,11 @@ function pretend([world, saved, base]) {
   const W = window.W = Object.assign({ notes: [], calls: [], all: [], sent: [], handlers: {}, ok: true, words: true }, world);
   W.emit = (name, payload) => (W.handlers[name] || []).forEach((fn) => fn({ payload }));
   const answers = {
-    boot: () => ({ version: '0.37.0', region: W.region }),
+    boot: () => ({ version: '0.37.0', region: W.region, firstRun: !!W.first }),
     note: (a) => { W.notes.push(a.text); },
     copy_text: () => W.ok,
+    // смена языка: W.busy — почему сейчас нельзя
+    set_lang: () => { if (W.busy) throw W.busy; },
     // файлы в строке: W.files — что лежит на ПК, W.reading — имена ещё читаются, W.slow — сколько мс искать
     files_find: async ({ query }) => { await new Promise((r) => setTimeout(r, W.slow || 0)); return { done: !W.reading, hits: (W.files || []).filter((f) => query.toLowerCase().split(' ').every((w) => f.name.toLowerCase().includes(w))).slice(0, 5) }; },
     shelf_thumb: () => W.thumb || null,

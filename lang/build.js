@@ -9,7 +9,8 @@ const words = JSON.parse(fs.readFileSync(path.join(__dirname, 'en.json'), 'utf8'
 const RU = /[А-Яа-яЁёІіЇїЄєҐґ]/;
 const missing = new Map(), used = new Set();
 
-// Кусок текста с местами для значений: «Скачиваю {0}%». Пробелы по краям и переносы строк к смыслу не относятся.
+// Кусок текста с местами для значений: «Скачиваю {0}%», номера — по порядку в самом куске. Пробелы по краям и переносы строк
+// к смыслу не относятся.
 const keyOf = (text) => text.trim().replace(/\s+/g, ' ');
 function say(text, where) {
   const key = keyOf(text);
@@ -66,13 +67,13 @@ function script(code, file, line0 = 0) {
     const mute = hidden(here);
     let res = '', run = [], state = 'text', quote = '';
     const flush = () => {
-      const plain = run.map((x) => (typeof x === 'number' ? `{${x}}` : x)).join('');
+      const at = run.filter((x) => typeof x === 'number'), plain = run.map((x) => (typeof x === 'number' ? `{${at.indexOf(x)}}` : x)).join('');
       const en = mute ? null : say(plain, where(node));
       // Не из словаря — как есть, только «40 %» по-английски — «40%».
       if (en == null) res += run.map((x) => (typeof x === 'number' ? value(x) : x)).join('').replace(/\}(?: |\u00a0|\\u00a0)%/g, '}%');
       else {
         const [, a, z] = plain.match(/^(\s*)[^]*?(\s*)$/);
-        res += a + en.replace(/`/g, '\\`').replace(/\{(\d+)\}/g, (_, i) => value(+i)) + z;
+        res += a + en.replace(/`/g, '\\`').replace(/\{(\d+)\}/g, (_, i) => value(at[+i])) + z;
       }
       run = [];
     };

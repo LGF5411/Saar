@@ -4,6 +4,7 @@ const EN = 'en/index.html', REGION = { country: 'US', hours12: true, inches: tru
 const look = () => {
   const bad = [], RU = /[А-Яа-яЁёІіЇїЄєҐґ]/;
   document.querySelectorAll('body *').forEach((e) => {
+    if (e.closest('[lang="ru"]')) return;      // «Русский» в выборе языка
     for (const n of e.childNodes) if (n.nodeType === 3 && RU.test(n.data) && !e.closest('script,style')) bad.push(n.data.trim().slice(0, 90));
     for (const a of ['title', 'aria-label', 'placeholder', 'alt', 'value']) { const v = e.getAttribute(a); if (v && RU.test(v)) bad.push(`${a}: ${v.slice(0, 90)}`); }
   });
@@ -31,6 +32,7 @@ module.exports = ({ open, check }) => ({
     }
     await p.w(() => setMode('compact')); await p.waitForTimeout(500);
     const bad = await p.w(look); check('капсула', !bad.length, bad);
+    for (const step of [0, 1, 2]) { await p.w((n) => { actions['intro-start'](); actions['intro-step'](n); }, step); await p.waitForTimeout(500); const ru = await p.w(look); check('знакомство ' + step, !ru.length, ru); }
   },
   async commands() {
     const p = await open({ region: REGION }, { file: EN, saved: { filesOn: true, rates: { USD: 1, EUR: 0.9, GBP: 0.8 }, ratesAt: Date.now() } });

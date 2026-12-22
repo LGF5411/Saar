@@ -48,9 +48,19 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     matches!((triple(candidate), triple(current)), (Some(a), Some(b)) if a > b)
 }
 
+/// С этой строки в описании выпуска начинается то же самое по-английски (с 0.40).
+const ENGLISH_NOTES: &str = "In English";
+
+/// «Что нового» на языке Saar. В старых выпусках английского нет — тогда по-английски ничего, а не русский текст.
+fn own_notes(body: &str, english: bool) -> String {
+    let mut lines = body.lines();
+    let russian: Vec<&str> = lines.by_ref().take_while(|line| line.trim() != ENGLISH_NOTES).collect();
+    if english { lines.collect::<Vec<_>>() } else { russian }.join("\n")
+}
+
 /// «Что нового»: без служебной строки сборки, без пустых строк по краям, не длиннее 600 символов.
 fn clean_notes(body: &str) -> String {
-    let text = body
+    let text = own_notes(body, crate::lang::english())
         .lines()
         .filter(|line| !line.trim_start().starts_with(BOILERPLATE))
         .collect::<Vec<_>>()
@@ -310,6 +320,16 @@ mod tests {
         assert!(verify(&r, b"abcd").is_err());
         r.sha256 = None;
         assert!(verify(&r, b"abd").is_ok());
+    }
+
+    #[test]
+    fn notes_in_two_languages() {
+        let body = "Saar 0.40.0: для друзей\n\n- раз\n\nIn English\n\nSaar 0.40.0: for friends\n\n- one";
+        assert_eq!(own_notes(body, false).trim(), "Saar 0.40.0: для друзей\n\n- раз");
+        assert_eq!(own_notes(body, true).trim(), "Saar 0.40.0: for friends\n\n- one");
+        // Старый выпуск — только по-русски.
+        assert_eq!(own_notes("Saar 0.39.0: места", false), "Saar 0.39.0: места");
+        assert_eq!(own_notes("Saar 0.39.0: места", true), "");
     }
 
     #[test]

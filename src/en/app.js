@@ -89,7 +89,7 @@ const S = {
   // Строка в игре: где (своё место для игры важнее общего), сколько показывать, счётчик кадров и его разрешение.
   barSide: store.get('barSide', 'right'), barSides: store.get('barSides', {}), barMode: store.get('barMode', 'standard'),
   gameExe: store.get('lastGame', ''), fps: null, ping: null, fpsOn: store.get('fpsOn', true), pmAccess: null, pmTool: true, pmBusy: false, pmMsg: '',
-  auto: null, version: '',
+  auto: null, version: '', intro: null, langMsg: '',      // знакомство и язык — intro.js
   upd: { state: 'idle' }, updSeen: store.get('updSeen', ''), updLater: false,   // обновление: состояние проверки и скачивания
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
   apps: null, appsAt: 0, appUse: store.get('appUse', {}), quick: null, quickTr: null, quickHot: null,   // быстрая строка
@@ -728,7 +728,7 @@ function quickTry(raw, again) {
     const v = Math.min(100, Number(m[1]));
     return { kind: 'vol', ic: 'volume', text: `Volume: ${v}%`, hint: 'Enter — set', v };
   }
-  const mix = mixQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t);
+  const mix = mixQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t) || introQuick(t);
   if (mix) return mix;
   if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(?:for\s+)?(\d{1,2})\s*(?:мин\S*|хв\S*|m|min\S*)?)?$/i))) {
     const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
@@ -822,6 +822,8 @@ function quickRun() {
   if (q.kind === 'askscreen') { done('askscreen'); setTimeout(() => invoke('snip_start', { mode: 'ask' }), 150); return true; }
   if (q.kind === 'claude') { if (el) el.value = ''; S.quick = null; tellClaude(q.q, 'quick'); return true; }
   // Открыла страницу — она остаётся, пока он не нажмёт Esc или другое окно (как сама строка).
+  if (q.kind === 'intro') { if (el) el.value = ''; S.quick = null; quickSession = false; typing(false); actions['intro-start'](); return true; }
+  if (q.kind === 'lang') { if (el) el.value = ''; S.quick = null; go('settings', true); return true; }
   if (['free', 'ny', 'phone', 'checkup', 'play', 'report'].includes(q.kind)) { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
   if (q.kind === 'app') { launchStart(q.app); return true; }
   return false;
@@ -1582,7 +1584,7 @@ function dayOf(key) {
   return d || null;
 }
 function helloCheck(why) {
-  if (!S.helloOn || (isDemo && !dayTest)) return;
+  if (!S.helloOn || S.intro || (isDemo && !dayTest)) return;      // знакомство уже поздоровалось
   const now = new Date(), h = now.getHours(), key = dayKey(now);
   if (!dayTest && (h < 5 || h >= 23)) return;                     // ночью не здороваемся
   if (S.helloShown === key || (!dayTest && store.get('helloDay', '') === key)) return;
@@ -1901,13 +1903,14 @@ const callOk = (a) => !S.callSkip.includes(a) && !MIC_TOOLS.test(a) && a.toLower
 const callNow = () => !!(S.sc.call && !S.game && S.callApp && S.micAt && Date.now() - S.micAt >= 4000);
 // Почему сообщения сейчас ждут (в капсулу не выходят, копятся в список): игра, запись экрана, фокус, созвон.
 function holdWhy() {
+  if (S.intro) return 'intro';
   if (S.game) return 'game';
   if (S.rec) return 'rec';
   if (S.sc.focus && focusNow()) return 'focus';
   if (callNow()) return 'call';
   return '';
 }
-const HOLD_TEXT = { game: 'during the game', rec: 'during the recording', focus: 'during focus', call: 'during the call' };
+const HOLD_TEXT = { intro: 'during the tour', game: 'during the game', rec: 'during the recording', focus: 'during focus', call: 'during the call' };
 // Ждать кончилось — пришедшее за это время одной тихой строкой (после игры и записи — при сценарии «Игра»).
 function holdEnd(why) {
   const n = Math.min(S.held, S.msgs.length);
@@ -3066,7 +3069,7 @@ function signature(list, cur) {
     JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
-    mixSig(), duckSig(), liveSig(), coachSig(), placesSig(),
+    mixSig(), duckSig(), liveSig(), coachSig(), placesSig(), introSig(),
     S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
     S.tel.state, S.tel.link, S.tel.why, S.telNear.map((n) => n.name + n.on), S.telMore, S.telBusy, S.telMsg, S.telGot.length, S.telIn && [S.telIn.id, S.telIn.n], S.telTexts, Object.keys(S.telTook).length,
   ]);
@@ -3152,7 +3155,7 @@ function motion(cur, page) {
     lastFace = face;
   }
   const body = card.querySelector('.body');
-  const pageKey = S.mode === 'open' ? page + '|' + (page === 'act' && cur ? cur.id : '') : '';
+  const pageKey = S.mode === 'open' ? page + '|' + (page === 'act' && cur ? cur.id : '') + (introHere(cur, page) ? S.intro.step : '') : '';
   if (body && pageKey && pageKey !== lastPageKey) {
     body.classList.add('swap');
     body.querySelectorAll('.dock, .hours, .presets, .row').forEach((group) => [...group.children].forEach((el, i) => el.style.setProperty('--i', i)));
@@ -3216,6 +3219,8 @@ function compactHTML(cur) {
     [ic, label, val] = liveCapsule();
   } else if (cur.kind === 'call') {
     ic = icon(S.mic.muted ? 'micoff' : 'mic'); label = ''; val = '<span data-b="callt"></span>';
+  } else if (cur.kind === 'notice' && cur.n.key === 'intro') {
+    ic = bugIcon(18, 'hello'); label = esc(cur.n.title); val = icon('chev', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'hint') {
     ic = bugIcon(18, 'curious'); label = esc(cur.n.title); val = icon('info', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'msg' && cur.n.held && S.msgs[0]) {
@@ -3570,6 +3575,7 @@ function pageSettings() {
   return `
     <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}${S.ownMb ? ` · uses ${S.ownMb} MB of memory${S.mini.id ? ' including the site window' : ''}${S.idle.calm ? `, ${S.idle.calm[0]} when idle` : ''}` : ''}</small></span>${updButton(false)}${updBar()}</div>
     <div class="set">${icon('power', 18)}<span class="grow">Start with Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Start with Windows"><i></i></button></div>
+    ${introSets()}
     <div class="set">${icon('keyboard', 18)}<span class="grow">Hide or show the island<small>or with the mouse wheel over the island: up to hide, down to expand</small></span>${key('Ctrl')}${key('Shift')}${key('Space')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Open or close Claude</span>${key('Ctrl')}${key('Alt')}${key('Space')}</div>
     <div class="set">${icon('search', 18)}<span class="grow">Quick bar: search, math, timer, translation, apps, “claude …”<small>${S.quickHot === false ? 'Alt + Space is taken by another app (for example, PowerToys Run)' : 'opens Home with the cursor in the bar · Esc to close'}</small></span>${key('Alt')}${key('Space')}</div>
@@ -3686,6 +3692,7 @@ function pageAdd() {
 }
 
 function cardHTML(list, cur, page) {
+  if (introHere(cur, page)) return introCard();
   const body = page === 'act' ? pageAct(cur) : page === 'new' ? pageNew() : page === 'weather' ? pageWeather()
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
@@ -3838,6 +3845,7 @@ function setMode(mode) {
   if (mode === S.mode) return;
   if ((mode === 'open') !== (S.mode === 'open')) invoke('stats_watch', { on: mode === 'open' });
   island.dataset.from = S.mode;
+  introMode(S.mode, mode);
   S.mode = mode;
   if (mode !== 'compact') { S.toast = null; S.drop = null; S.dropHover = null; }
   if (mode !== 'open') { S.page = null; typing(false); tipDone(); filesClose(); plClose(); }
@@ -3972,6 +3980,7 @@ const actions = {
   ...LIVE_ACTS,
   ...COACH_ACTS,
   ...PLACE_ACTS,
+  ...INTRO_ACTS,
   'rec-start': () => {
     if (S.rec || S.recBusy) return;
     if (!T) { S.rec = { at: Date.now(), audio: S.recAudio }; S.current = 'rec'; setMode('compact'); return; }
@@ -4421,7 +4430,7 @@ const actions = {
     try {
       const hit = await findCity(name);
       if (!hit) { S.cityError = `Couldn't find “${name}” — try another spelling`; return render(); }
-      S.city = hit; store.set('city', hit); S.weather = null; typing(false); S.page = 'weather'; loadWeather(); render();
+      S.city = { ...hit, own: true }; store.set('city', S.city); S.weather = null; typing(false); S.page = S.intro ? null : 'weather'; loadWeather(); render();
     } catch { S.cityError = 'Can\'t reach the weather service'; render(); }
   },
 };
@@ -4472,7 +4481,7 @@ island.addEventListener('mouseleave', () => {
   if (S.mode !== 'open') return;
   leaveTimer = setTimeout(() => {
     const cur = topOf();
-    const busy = typingOn || telHold() || (pageOf(cur) === 'act' && cur && cur.kind === 'alarm');
+    const busy = typingOn || telHold() || introHere(cur, pageOf(cur)) || (pageOf(cur) === 'act' && cur && cur.kind === 'alarm');
     if (S.mode === 'open' && !busy) setMode('compact');
   }, Math.max(900, graceUntil - Date.now()));
 });
@@ -4517,15 +4526,17 @@ listen('clip', (e) => {
 
 // Alt+Пробел: открыть «Главную» и сразу печатать. Ушёл в другое окно — карточка сворачивается.
 let quickSession = false;
-listen('quick', () => {
+function quickOpen() {
   quickSession = true;
+  introLine = !!S.intro;
   used('quick');
   loadApps();
   if (S.mode !== 'open') setMode('open');
   go('home');
   typingOn = false; typing(true);
   setTimeout(() => { const el = $('#ask'); if (el) { el.focus(); el.select(); askShow(); } }, 60);
-});
+}
+listen('quick', quickOpen);
 window.addEventListener('blur', () => {
   if (!quickSession) return;
   quickSession = false;
@@ -4688,6 +4699,8 @@ setInterval(loadWeather, 15 * 60e3);
   ckStart();
   if (!T) telDemoStart();
   if (S.msgOn && T) msgEnable(true);
+  introStart(!!(boot && boot.firstRun) || (!T && qs.has('intro')));
+  langBack();
   // Первое включение за день: Saar запустился вместе с Windows — поздороваться (если сегодня ещё не здоровался).
   if (T || qs.has('hello')) setTimeout(() => helloCheck('start'), T ? 2500 : 300);
   if (dayTest && (T || qs.has('evening'))) setTimeout(() => eveningCheck(true), T ? 30000 : 600);
