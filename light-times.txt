@@ -1,0 +1,8 @@
+   16  warm
+   19  --- light
+   94  300-new-idle
+  146  300b-new-dozed
+  191  301-new-card
+  241  302-new-claude
+  353  302b-new-claude-back
+  361  end

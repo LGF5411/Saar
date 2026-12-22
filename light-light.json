@@ -1,0 +1,92 @@
+[
+  {
+    "ver": "new",
+    "what": "покой",
+    "mb": 78.0,
+    "commit": 116.0,
+    "cpu": 0.37,
+    "wakes": 64.0,
+    "dwm": 0.16,
+    "count": 7
+  },
+  {
+    "ver": "new",
+    "what": "задремал",
+    "mb": 33.0,
+    "commit": 117.0,
+    "cpu": 0.25,
+    "wakes": 61.0,
+    "dwm": 0.0,
+    "count": 7
+  },
+  {
+    "ver": "new",
+    "what": "спрятан",
+    "mb": 39.0,
+    "commit": 117.0,
+    "cpu": 1.25,
+    "wakes": -18.0,
+    "dwm": 0.0,
+    "count": 7
+  },
+  {
+    "ver": "new",
+    "what": "карточка раскрыта",
+    "mb": 60.0,
+    "commit": 132.0,
+    "cpu": 44.07,
+    "wakes": 1058.0,
+    "dwm": 3.22,
+    "count": 7
+  },
+  {
+    "ver": "new",
+    "what": "после карточки",
+    "mb": 60.0,
+    "commit": 130.0,
+    "cpu": 0.63,
+    "wakes": 54.0,
+    "dwm": 0.21,
+    "count": 7
+  },
+  {
+    "ver": "new",
+    "what": "Claude открыт",
+    "mb": 251.0,
+    "commit": 440.0,
+    "cpu": 11.06,
+    "wakes": 305.0,
+    "dwm": 0.16,
+    "count": 11
+  },
+  {
+    "ver": "new",
+    "what": "Claude закрыт",
+    "mb": 155.0,
+    "commit": 384.0,
+    "cpu": 0.63,
+    "wakes": 125.0,
+    "dwm": 0.0,
+    "count": 11
+  },
+  {
+    "ver": "new",
+    "what": "Claude закрыт минуту",
+    "mb": 38.0,
+    "commit": 384.0,
+    "cpu": 0.93,
+    "wakes": 54.0,
+    "dwm": 0.0,
+    "count": 11
+  },
+  {
+    "ver": "new",
+    "what": "Claude закрыт давно",
+    "mb": 52.0,
+    "commit": 226.0,
+    "cpu": 0.41,
+    "wakes": 65.0,
+    "dwm": 0.21,
+    "count": 8
+  }
+]
