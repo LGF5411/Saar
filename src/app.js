@@ -2995,9 +2995,28 @@ function signature(list, cur) {
   ]);
 }
 
+// Пока колесо крутит длинную страницу, карточку не пересобираем: прокрутка оборвалась бы на полпути.
+// Обновление ждёт до четверти секунды; нажатие, клавиша и другая страница — сразу.
+const SPIN_HOLD = 240;
+let spunAt = 0, spunFrom = 0, spunTimer = 0;
+function spun() {
+  const now = Date.now();
+  if (now - spunAt > SPIN_HOLD) spunFrom = now;
+  spunAt = now;
+}
+function spinning(page) {
+  const now = Date.now(), body = card.querySelector('.body');
+  if (S.mode !== 'open' || now - spunAt > SPIN_HOLD || !body || body.dataset.page !== page) return false;
+  if (now - spunFrom > 1500) { spunFrom = now; return false; }      // крутят без остановки — всё равно обновиться
+  clearTimeout(spunTimer); spunTimer = setTimeout(render, SPIN_HOLD);
+  return true;
+}
+['pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, () => { spunAt = 0; }, true));
+
 function render() {
   const list = stack(), cur = topOf(list);
   const sig = signature(list, cur);
+  if (sig !== lastSig && spinning(pageOf(cur))) return;
   if (sig !== lastSig) {
     lastSig = sig;
     const page = pageOf(cur);
@@ -4278,7 +4297,7 @@ let wheelAt = 0;
 document.addEventListener('wheel', (e) => {
   const scrolls = (el) => !!el && el.scrollHeight > el.clientHeight + 1;
   const t = e.target.closest ? e.target : null;
-  if (t && (scrolls(t.closest('.scroll')) || scrolls(t.closest('.body.tall')))) return;   // внутри списка или длинной страницы колесо прокручивает её
+  if (t && (scrolls(t.closest('.scroll')) || scrolls(t.closest('.body.tall')))) { spun(); return; }   // внутри списка или длинной страницы колесо прокручивает её
   e.preventDefault();
   if (Date.now() - wheelAt < 320) return;
   const dx = e.deltaX, dy = e.deltaY;
