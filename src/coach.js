@@ -277,7 +277,7 @@ function pagePlay() {
     <div class="row">
       <div class="art">${icon(ic, 26)}</div>
       <div class="grow"><div class="title">${who}</div><div class="sub">${esc(p.name)} · ${hm(p.mins * 60)} · ${playDay(p.at)}</div></div>
-      <button class="cap small claude" data-a="play-ask" title="Подставить цифры в чат Claude — отправишь сам">${bugIcon(15)}Спросить Claude</button>
+      <button class="cap small claude" data-a="play-ask" title="Подставить цифры в чат Claude — отправка за тобой">${bugIcon(15)}Спросить Claude</button>
     </div>
     <div class="tiles three">
       ${tile('gauge', 'Средний FPS', p.fps || '—', prev && p.fps ? `в прошлый раз ${prev.fps}` : p.fps ? `монитор показывает ${p.hz || '?'}` : 'нужно разрешение Windows')}

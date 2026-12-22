@@ -52,8 +52,9 @@
     "windows": {
       "nsis": {
         "languages": [
+          "English",
           "Russian",
-          "English"
+          "Ukrainian"
         ],
         "installMode": "currentUser"
       }

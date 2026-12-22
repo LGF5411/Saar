@@ -154,7 +154,7 @@ function plEditor(p) {
 function pagePlaces() {
   const now = S.pl.look, off = S.pl.off || [], edit = S.places.find((p) => p.id === S.pl.edit);
   const tiles = S.places.length ? `<div class="places">${S.places.map(plTile).join('')}</div>${edit ? plEditor(edit) : ''}` : '';
-  const back = S.pl.back ? `<div class="recrow"><span class="rr-ic calm">${icon('restart', 20)}</span><span class="grow"><b>Вернуть окна, как стояли</b><small>до того, как открыл место; открытые программы останутся</small></span><button class="cap" data-a="place-back">Вернуть</button></div>` : '';
+  const back = S.pl.back ? `<div class="recrow"><span class="rr-ic calm">${icon('restart', 20)}</span><span class="grow"><b>Вернуть окна, как стояли</b><small>как было до этого места; открытые программы останутся</small></span><button class="cap" data-a="place-back">Вернуть</button></div>` : '';
   const live = now ? now.spots.filter((s, i) => !off.includes(i)) : [];
   const chips = now ? now.spots.map((s, i) => `<button class="cap small pl-chip ${off.includes(i) ? '' : 'on'}" data-a="place-chip" data-v="${i}" aria-pressed="${!off.includes(i)}" title="${esc(s.title)}">${plIcon(s, 16)}${esc(cut(s.name, 22))}</button>`).join('') : '';
   const lead = S.places.length ? '' : `<div class="pl-lead"><b>Одно слово — и всё на своих местах</b><span>Расставь окна, как тебе удобно, и назови это место. Потом набери его имя в строке Alt+Пробел: программы откроются, а окна встанут так же.</span></div>`;

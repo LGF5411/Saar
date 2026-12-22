@@ -510,7 +510,7 @@ function pageShelf() {
       <div class="title">${drop ? `Отпусти — положу ${files(drop)}` : 'Перетащи файлы сюда'}</div>
       <div class="sub wrap">${drop ? 'Сами файлы останутся на своих местах' : 'или прямо на островок — он сам откроет полку. Потом тяни их отсюда в любую папку, чат или письмо'}</div>
     </div>
-    <div class="buttons"><span class="hint grow">${icon(msg ? msg.icon : 'info', 13)}${msg ? esc(msg.text) : 'Скопировал файлы в Проводнике (Ctrl+C)? Забери их на полку'}</span><button class="cap small" data-a="shelf-paste">${icon('clip', 14)}Из буфера</button></div>`;
+    <div class="buttons"><span class="hint grow">${icon(msg ? msg.icon : 'info', 13)}${msg ? esc(msg.text) : 'Файлы скопированы в Проводнике (Ctrl+C)? Забери их на полку'}</span><button class="cap small" data-a="shelf-paste">${icon('clip', 14)}Из буфера</button></div>`;
   const head = `<div class="shelf-head">
       <div class="grow"><div class="title">${sel ? `Выбрано ${sel} из ${n}` : files(n)}</div>
         <div class="sub">${msg ? `${icon(msg.icon, 13)}${esc(msg.text)}` : sel ? `${icon('grip', 13)}${bytes(liveShelf().filter((f) => S.shelfSel.includes(f.path)).reduce((sum, f) => sum + (f.size || 0), 0))} · выбранные тянутся вместе` : `${icon('tray', 13)}${bytes(shelfSize())} · тяни в папку или чат`}</div></div>
@@ -745,7 +745,7 @@ function quickTry(raw, again) {
   if ((m = t.match(/^(?:claude|клод|клауд|ask\s+claude|спроси(?:\s+(?:у\s+)?(?:claude|клода|клауда))?)(?=[\s,:—-]|$)[\s,:—-]*([\s\S]*)$/i))) {
     const q = m[1].trim();
     if (/^(?:про\s+|about\s+)?(?:the\s+|my\s+)?(?:экран|экрана|скрин|скриншот|screen|screenshot)$/i.test(q)) return { kind: 'askscreen', bug: 1, text: 'Показать Claude кусок экрана: выдели мышью', hint: 'Enter — начать' };
-    if (q) return { kind: 'claude', bug: 1, text: `Спросить Claude: «${q.length > 60 ? q.slice(0, 60) + '…' : q}»`, hint: 'Enter — открыть чат, отправишь сам', q };
+    if (q) return { kind: 'claude', bug: 1, text: `Спросить Claude: «${q.length > 60 ? q.slice(0, 60) + '…' : q}»`, hint: 'Enter — открыть чат, отправка за тобой', q };
     if (!appMatches(t).length) return { kind: 'claude', bug: 1, text: 'Открыть Claude', hint: 'Enter — открыть', q: '' };
   }
   if (/^(?:пометк[аи]|пометить(?:\s+снимок)?|снимок с пометками|стрелк[аи]|нарисовать на (?:снимке|экране)|помітк[аи]|mark(?:\s?up)?|annotate)$/i.test(t)) return { kind: 'mark', ic: 'marker', text: 'Снимок с пометками: стрелка, рамка, подпись, размыть', hint: 'Enter — выделить область' };
@@ -1653,7 +1653,7 @@ const doneText = (done) => {
 };
 // Claude рядом: день словами — те же цифры, что на карточке. Текст встаёт в поле чата, отправляет он сам
 // (и может стереть строки, которыми делиться не хочет). Сам Saar ничего никуда не отправляет.
-const TELL_TITLE = 'Откроется чат с Claude, текст о дне уже в поле. Поправишь и отправишь сам';
+const TELL_TITLE = 'Откроется чат с Claude, текст о дне уже в поле. Поправь, если нужно, и отправь';
 function dayStory(key) {
   const d = dayOf(key);
   if (!d || d.pc < 60) return '';
@@ -1757,13 +1757,13 @@ function pageHello(cur) {
     </div>
     <div class="tiles ${tiles.length === 3 ? 'three' : 'two'}">${tiles.join('')}</div>
     ${freeRow()}
-    <div class="buttons"><button class="cap claude grow" data-a="claude-plan" data-v="${cur.id}" title="Откроется чат с Claude: погода и напоминания уже в поле. Поправишь и отправишь сам">${bugIcon(22, 'hello')}Спланировать ${eveNow() ? 'вечер' : 'день'} с Claude</button>
+    <div class="buttons"><button class="cap claude grow" data-a="claude-plan" data-v="${cur.id}" title="Откроется чат с Claude: погода и напоминания уже в поле. Поправь, если нужно, и отправь">${bugIcon(22, 'hello')}Спланировать ${eveNow() ? 'вечер' : 'день'} с Claude</button>
       <button class="cap" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего ${eveNow() ? 'вечера' : 'дня'}</button></div>`;
 }
 function dayFoot() {
   if (S.dayOff) return '';
   const ask = S.confirm === 'day-clear', d = dayOf((S.day && S.day.date) || dayKey());
-  return `<div class="buttons tight"><span class="hint grow" title="Saar никуда не отправляет цифры. Claude увидит день, только если ты сам нажмёшь «Рассказать Claude» и отправишь">${icon('lock', 13)}Только на этом ПК</span>
+  return `<div class="buttons tight"><span class="hint grow" title="Saar никуда не отправляет цифры. Claude увидит день, только если нажать «Рассказать Claude» и отправить">${icon('lock', 13)}Только на этом ПК</span>
     ${d && d.pc >= 60 ? `<button class="cap small claude" data-a="claude-day" title="${TELL_TITLE}">${bugIcon(18, 'happy')}Рассказать Claude</button>` : ''}
     <button class="cap small" data-a="day-track">${icon('pause', 14)}Не считать</button>
     <button class="cap small ${ask ? 'ask' : ''}" data-a="day-clear">${icon('trash', 14)}${ask ? 'Стереть всё?' : 'Стереть'}</button></div>`;
@@ -2216,7 +2216,7 @@ function pageFocusEnd(cur) {
   return `
     <div class="row">
       <div class="art bug-art">${bugIcon(40, 'stretch')}</div>
-      <div class="grow"><div class="title">Фокус окончен · ${durText(Math.round(t.total / 60000))}</div><div class="sub">${icon('bell', 14)}${n ? `пока работал, пришло ${msgsWord(n)}` : 'сообщений не было'} · пора размяться</div></div>
+      <div class="grow"><div class="title">Фокус окончен · ${durText(Math.round(t.total / 60000))}</div><div class="sub">${icon('bell', 14)}${n ? `за это время пришло ${msgsWord(n)}` : 'сообщений не было'} · пора размяться</div></div>
     </div>
     <div class="buttons">
       <button class="cap fill grow" data-a="focus-rest" data-v="${cur.id}">${icon('timer', 16)}Перерыв 5 минут</button>
@@ -2274,7 +2274,7 @@ function pageScenes() {
     : 'запусти игру один раз — Saar её запомнит';
   const e = S.eve, w = eveWindow(), night = sceneTest ? eveTestNight : eveNight();
   const eveState = S.screens && !S.screens.length ? 'монитор не отвечает по кабелю (DDC/CI) — яркость отсюда не поменять'
-    : night && e && e.on && !e.none ? (e.manual ? 'сегодня яркость выбрал ты — до утра не трогаю'
+    : night && e && e.on && !e.none ? (e.manual ? 'сегодня яркость твоя — до утра не трогаю'
       : `сейчас вечер · яркость ${!e.done ? (S.game ? 'убавлю после игры' : 'убавляется') : Object.keys(e.last || {}).length ? e.to + ' %' : `и так не выше ${e.to} %`} · утром в ${clock(w.morning)} как днём`)
     : `сегодня с ${clock(w.start)}${w.sunset ? ' (закат)' : ''} · утром в ${clock(w.morning)} как днём`;
   const f = focusNow();
@@ -2419,7 +2419,7 @@ function pageFresh() {
   return `
     <div class="row">${art}<div class="grow"><div class="title">${esc(title)}</div><div class="sub wrap">${esc(sub)}</div></div></div>
     <div class="buttons wrap">${acts}</div>
-    <div class="hint pad">${icon('clock', 13)}${ago < 1 ? 'только что' : `${ago} мин назад`} · карточка открылась на этом, потому что ты только что ${img ? 'снял экран' : 'скопировал'} · «Главная» — вкладкой сверху</div>`;
+    <div class="hint pad">${icon('clock', 13)}${ago < 1 ? 'только что' : `${ago} мин назад`} · карточка открылась здесь, потому что ${img ? 'снимок экрана' : 'скопированное'} — самое свежее · «Главная» — вкладкой сверху</div>`;
 }
 
 // Быстрая строка с готовым текстом (из подсказки жучка, из «?»).
@@ -3582,7 +3582,7 @@ function pageSettings() {
     ${filesSet()}
     ${wordsSet()}
     ${readSet()}
-    <div class="set">${icon('clip', 18)}<span class="grow">Капля с действиями<small>скопировал, снял экран, скачал — рядом с островком кнопки: перевести, Claude, в заметку, на полку; сумма — в моей валюте (кнопка рядом)</small></span><button class="cap small" data-a="home-cur" aria-label="Моя валюта: сменить" title="Моя валюта: в неё переводятся суммы из буфера">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Капля с действиями"><i></i></button></div>
+    <div class="set">${icon('clip', 18)}<span class="grow">Капля с действиями<small>текст скопирован, экран снят, файл скачан — рядом с островком кнопки: перевести, Claude, в заметку, на полку; сумма — в моей валюте (кнопка рядом)</small></span><button class="cap small" data-a="home-cur" aria-label="Моя валюта: сменить" title="Моя валюта: в неё переводятся суммы из буфера">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Капля с действиями"><i></i></button></div>
     <div class="set">${icon('sunrise', 18)}<span class="grow">Утро: погода, напоминания и заряд мыши<small>при первом включении за день, тихо в капсуле</small></span><button class="switch ${S.helloOn ? 'on' : ''}" data-a="hello-on" role="switch" aria-checked="${S.helloOn}" aria-label="Утренняя сводка"><i></i></button></div>
     <div class="set">${icon('chart', 18)}<span class="grow">Вечер: «День в цифрах»<small>${S.dayOff ? 'подсчёт выключен — включается на странице «Сегодня»' : 'время за ПК, в играх и с музыкой · считается только на этом ПК'}</small></span><button class="cap small" data-a="eve-at" aria-label="Во сколько показывать итоги">${icon('clock', 14)}${S.eveAt}:00</button><button class="switch ${S.eveOn ? 'on' : ''}" data-a="eve-on" role="switch" aria-checked="${S.eveOn}" aria-label="Вечерние итоги"><i></i></button></div>
     <div class="set">${icon('clock', 18)}<span class="grow">Перерывы: жучок напомнит размяться<small>${S.breakOn ? `после ${hm(S.breakEvery * 60)} за компьютером без перерыва · молчит в играх, звонках и кино` : 'выключено'}</small></span><button class="cap small" data-a="break-every" aria-label="Через сколько напоминать">${icon('timer', 14)}${hmShort(S.breakEvery * 60)}</button><button class="switch ${S.breakOn ? 'on' : ''}" data-a="break-on" role="switch" aria-checked="${S.breakOn}" aria-label="Напоминать о перерывах"><i></i></button></div>
@@ -3591,7 +3591,7 @@ function pageSettings() {
     <div class="set">${icon('bell', 18)}<span class="grow">Сообщения из мессенджеров в островке<small>${esc(msgSub())}${S.msgMute.length ? ` · скрыто программ: ${S.msgMute.length}` : ''}</small></span>${S.msgMute.length ? '<button class="cap small" data-a="msg-unmute">Показывать все</button>' : ''}${S.msgOn && S.msgAccess === 'denied' ? `<button class="cap small" data-a="msg-settings">${icon('gear', 14)}Параметры</button>` : ''}<button class="switch ${S.msgOn ? 'on' : ''}" data-a="msg-on" role="switch" aria-checked="${S.msgOn}" aria-label="Сообщения из мессенджеров"><i></i></button></div>
     ${coachSet()}
     <div class="set">${icon('wand', 18)}<span class="grow">Сценарии: игра, вечер, фокус, созвон<small>что Saar делает сам — включить и выключить по одному</small></span><button class="cap small" data-a="page" data-v="scenes">${icon('chev', 14)}Открыть</button></div>
-    <div class="set">${bugIcon(20, 'curious')}<span class="grow">Подсказки жучка<small>не чаще раза в день — функция, которой ты ещё не пользовался; знакомое не повторяет</small></span><button class="switch ${S.hintsOn ? 'on' : ''}" data-a="hints" role="switch" aria-checked="${S.hintsOn}" aria-label="Подсказки жучка"><i></i></button></div>
+    <div class="set">${bugIcon(20, 'curious')}<span class="grow">Подсказки жучка<small>не чаще раза в день — функция, до которой ещё не дошли руки; знакомое не повторяет</small></span><button class="switch ${S.hintsOn ? 'on' : ''}" data-a="hints" role="switch" aria-checked="${S.hintsOn}" aria-label="Подсказки жучка"><i></i></button></div>
     <div class="set">${icon('drop', 18)}<span class="grow">Движение: жидкие формы, пружина, танец под музыку<small>${motionSub()}</small></span><button class="switch ${Motion.on() ? 'on' : ''}" data-a="motion" role="switch" aria-checked="${Motion.on()}" aria-label="Движение островка"><i></i></button></div>
     ${reportSet()}
     <div class="buttons"><span class="grow"></span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;

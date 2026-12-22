@@ -2217,7 +2217,7 @@ function pageFocusEnd(cur) {
   return `
     <div class="row">
       <div class="art bug-art">${bugIcon(40, 'stretch')}</div>
-      <div class="grow"><div class="title">Focus over · ${durText(Math.round(t.total / 60000))}</div><div class="sub">${icon('bell', 14)}${n ? `${msgsWord(n)} came while you worked` : 'no messages'} · time to stretch</div></div>
+      <div class="grow"><div class="title">Focus over · ${durText(Math.round(t.total / 60000))}</div><div class="sub">${icon('bell', 14)}${n ? `${msgsWord(n)} came in the meantime` : 'no messages'} · time to stretch</div></div>
     </div>
     <div class="buttons">
       <button class="cap fill grow" data-a="focus-rest" data-v="${cur.id}">${icon('timer', 16)}5 minute break</button>
@@ -2420,7 +2420,7 @@ function pageFresh() {
   return `
     <div class="row">${art}<div class="grow"><div class="title">${esc(title)}</div><div class="sub wrap">${esc(sub)}</div></div></div>
     <div class="buttons wrap">${acts}</div>
-    <div class="hint pad">${icon('clock', 13)}${ago < 1 ? 'just now' : `${ago} min ago`} · the card opened on this because you just ${img ? 'took a screenshot' : 'copied it'} · Home is the tab at the top</div>`;
+    <div class="hint pad">${icon('clock', 13)}${ago < 1 ? 'just now' : `${ago} min ago`} · the card opened here because ${img ? 'the screenshot' : 'what you copied'} is the freshest thing · Home is the tab at the top</div>`;
 }
 
 // Быстрая строка с готовым текстом (из подсказки жучка, из «?»).
