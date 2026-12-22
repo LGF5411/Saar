@@ -83,7 +83,7 @@ struct Shared {
     /// Снимок, на котором сейчас рисуют пометки, и его место на экране, если снят только что.
     mark: Mutex<Option<(saar_sys::Shot, Option<(i32, i32)>)>>,
     /// Закреплённые поверх окон снимки: имя окна и картинка.
-    pins: Mutex<Vec<(String, saar_sys::Shot)>>,
+    pins: Mutex<Vec<Pin>>,
 }
 
 #[derive(Clone, Copy)]
@@ -919,13 +919,21 @@ fn clip_image_text(state: State<Shared>, id: String) -> Option<String> {
 
 /* ---------- пометки на снимке и закреплённые снимки ---------- */
 
+/// Закреплённый снимок: окно, картинка (в PNG — раз в десять меньше памяти, чем точками) и её настоящий размер.
+struct Pin {
+    label: String,
+    png: Vec<u8>,
+    size: (f64, f64),
+}
+
 /// Поля окна закреплённого снимка — для тени, в логических пикселях (столько же в pin.html).
 const PIN_PAD: f64 = 20.0;
 /// Каждый закреплённый снимок — своё окно: больше восьми не даём.
 const PINS_MAX: usize = 8;
 static PIN_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// Окно поверх всех: прозрачное, без рамки, на панели задач его нет.
+/// Окно поверх всех: прозрачное, без рамки, на панели задач его нет. Само фокус не берёт: закреплённый снимок
+/// не должен перебивать того, кто печатает; окну с пометками фокус даёт mark_show.
 fn overlay(app: &AppHandle, label: &str, page: &str) -> Option<WebviewWindow> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
         .title("Saar")
@@ -936,10 +944,19 @@ fn overlay(app: &AppHandle, label: &str, page: &str) -> Option<WebviewWindow> {
         .skip_taskbar(true)
         .resizable(false)
         .visible(false)
+        .focused(false)
         .additional_browser_args(BROWSER_ARGS)
         .build()
         .map_err(|error| selftest(format!("{label} build error: {error}")))
         .ok()
+}
+
+/// Окно с пометками — на весь основной монитор.
+fn mark_fill(window: &WebviewWindow) {
+    if let Ok(Some(monitor)) = window.primary_monitor() {
+        let _ = window.set_position(*monitor.position());
+        let _ = window.set_size(*monitor.size());
+    }
 }
 
 /// Рисовать на картинке из истории буфера. Снял её только что сам Saar — она встанет туда же, где была на экране.
@@ -956,7 +973,9 @@ fn mark_open(app: AppHandle, state: State<Shared>, id: String) -> bool {
             let _ = window.emit("mark-load", ());
         }
         None => {
-            overlay(&app, "mark", "mark.html");
+            if let Some(window) = overlay(&app, "mark", "mark.html") {
+                mark_fill(&window);
+            }
         }
     });
     true
@@ -977,10 +996,7 @@ fn mark_image(state: State<Shared>) -> tauri::ipc::Response {
 #[tauri::command(async)]
 fn mark_show(app: AppHandle) {
     let Some(window) = app.get_webview_window("mark") else { return };
-    if let Ok(Some(monitor)) = window.primary_monitor() {
-        let _ = window.set_position(*monitor.position());
-        let _ = window.set_size(*monitor.size());
-    }
+    mark_fill(&window);
     let _ = window.show();
     let _ = window.set_focus();
     selftest(format!("mark shown {:?}", window.outer_size().ok()));
@@ -1033,10 +1049,11 @@ fn mark_done(app: AppHandle, request: tauri::ipc::Request) -> bool {
 /// Закрепить поверх окон прямо там, где снимок сейчас на экране (заголовок x-place: x,y,ширина,высота в пикселях).
 #[tauri::command(async)]
 fn mark_pin(app: AppHandle, request: tauri::ipc::Request) -> bool {
-    let Some(shot) = raw_png(&request).and_then(|png| saar_sys::Shot::from_png(png)) else { return false };
+    let Some(png) = raw_png(&request) else { return false };
+    let Some(shot) = saar_sys::Shot::from_png(png) else { return false };
     let place: Vec<f64> = request.headers().get("x-place").and_then(|v| v.to_str().ok()).unwrap_or("").split(',').filter_map(|v| v.parse().ok()).collect();
     let &[x, y, w, h] = place.as_slice() else { return false };
-    let ok = pin_new(&app, shot, [x, y, w, h]);
+    let ok = pin_new(&app, png.clone(), (shot.w, shot.h), [x, y, w, h]);
     if ok {
         mark_end(&app);
     }
@@ -1053,10 +1070,11 @@ fn pin_clip(app: AppHandle, state: State<Shared>, id: String) -> bool {
     let (w, h) = (shot.w as f64 * k, shot.h as f64 * k);
     let at = state.shot_at.lock().unwrap().filter(|a| a.size == (shot.w, shot.h) && k == 1.0 && unix_ms().saturating_sub(a.when) < 3 * 60_000);
     let (x, y) = at.map(|a| (a.at.0 as f64, a.at.1 as f64)).unwrap_or(((mw - w) / 2.0, (mh - h) / 2.0));
-    pin_new(&app, shot, [x, y, w, h])
+    let Some(png) = shot.png() else { return false };
+    pin_new(&app, png, (shot.w, shot.h), [x, y, w, h])
 }
 
-fn pin_new(app: &AppHandle, shot: saar_sys::Shot, r: [f64; 4]) -> bool {
+fn pin_new(app: &AppHandle, png: Vec<u8>, size: (u32, u32), r: [f64; 4]) -> bool {
     let state = app.state::<Shared>();
     let label = format!("pin-{}", PIN_N.fetch_add(1, Ordering::Relaxed) + 1);
     {
@@ -1064,10 +1082,10 @@ fn pin_new(app: &AppHandle, shot: saar_sys::Shot, r: [f64; 4]) -> bool {
         if pins.len() >= PINS_MAX {
             return false;
         }
-        pins.push((label.clone(), shot));
+        pins.push(Pin { label: label.clone(), png, size: (size.0 as f64, size.1 as f64) });
     }
     let Some(window) = overlay(app, &label, "pin.html") else {
-        state.pins.lock().unwrap().retain(|(l, _)| *l != label);
+        state.pins.lock().unwrap().retain(|p| p.label != label);
         return false;
     };
     if let Ok(Some(monitor)) = app.primary_monitor() {
@@ -1096,8 +1114,8 @@ fn pins_say(app: &AppHandle) {
 
 #[tauri::command(async)]
 fn pin_image(window: WebviewWindow, state: State<Shared>) -> tauri::ipc::Response {
-    let shot = state.pins.lock().unwrap().iter().find(|(l, _)| l == window.label()).map(|(_, s)| s.clone());
-    tauri::ipc::Response::new(shot.and_then(|s| s.png()).unwrap_or_default())
+    let png = state.pins.lock().unwrap().iter().find(|p| p.label == window.label()).map(|p| p.png.clone());
+    tauri::ipc::Response::new(png.unwrap_or_default())
 }
 
 #[tauri::command(async)]
@@ -1114,7 +1132,7 @@ fn pin_drag(window: WebviewWindow) {
 /// Колесо над закреплённым снимком: больше или меньше, точка под курсором остаётся на месте (fx, fy — доли картинки).
 #[tauri::command]
 fn pin_zoom(window: WebviewWindow, state: State<Shared>, up: bool, fx: f64, fy: f64) {
-    let Some((sw, sh)) = state.pins.lock().unwrap().iter().find(|(l, _)| l == window.label()).map(|(_, s)| (s.w as f64, s.h as f64)) else { return };
+    let Some((sw, sh)) = state.pins.lock().unwrap().iter().find(|p| p.label == window.label()).map(|p| p.size) else { return };
     let (Ok(pos), Ok(size), Ok(scale)) = (window.outer_position(), window.outer_size(), window.scale_factor()) else { return };
     let pad = PIN_PAD * scale;
     let w = size.width as f64 - 2.0 * pad;
@@ -1124,19 +1142,20 @@ fn pin_zoom(window: WebviewWindow, state: State<Shared>, up: bool, fx: f64, fy: 
     let (nw, nh) = (sw * k, sh * k);
     let (x, y) = (pos.x as f64 + pad + (w - nw) * fx.clamp(0.0, 1.0), pos.y as f64 + pad + (size.height as f64 - 2.0 * pad - nh) * fy.clamp(0.0, 1.0));
     pin_place(&window, [x - pad, y - pad, nw + 2.0 * pad, nh + 2.0 * pad]);
+    selftest(format!("{} zoom {k:.2} at {x:.0},{y:.0} size {nw:.0}x{nh:.0}", window.label()));
 }
 
 #[tauri::command(async)]
 fn pin_copy(window: WebviewWindow, state: State<Shared>) -> bool {
-    let shot = state.pins.lock().unwrap().iter().find(|(l, _)| l == window.label()).map(|(_, s)| s.clone());
-    let ok = shot.is_some_and(|s| saar_sys::set_clipboard_image(&s));
+    let png = state.pins.lock().unwrap().iter().find(|p| p.label == window.label()).map(|p| p.png.clone());
+    let ok = png.and_then(|b| saar_sys::Shot::from_png(&b)).is_some_and(|s| saar_sys::set_clipboard_image(&s));
     own_clip();
     ok
 }
 
 #[tauri::command(async)]
 fn pin_close(app: AppHandle, window: WebviewWindow) {
-    app.state::<Shared>().pins.lock().unwrap().retain(|(l, _)| l != window.label());
+    app.state::<Shared>().pins.lock().unwrap().retain(|p| p.label != window.label());
     selftest(format!("{} closed", window.label()));
     let _ = window.destroy();
     pins_say(&app);
@@ -1145,8 +1164,8 @@ fn pin_close(app: AppHandle, window: WebviewWindow) {
 #[tauri::command(async)]
 fn pins_close(app: AppHandle) {
     let all = std::mem::take(&mut *app.state::<Shared>().pins.lock().unwrap());
-    for (label, _) in &all {
-        if let Some(window) = app.get_webview_window(label) {
+    for pin in &all {
+        if let Some(window) = app.get_webview_window(&pin.label) {
             let _ = window.destroy();
         }
     }

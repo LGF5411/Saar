@@ -242,18 +242,20 @@ edit.addEventListener('input', styleEdit);
 /* ---------- клавиши ---------- */
 document.addEventListener('keydown', (e) => {
   const ctrl = e.ctrlKey || e.metaKey;
+  // По месту клавиши, а не по букве: раскладка может быть любой. У экранной клавиатуры места нет — тогда по букве.
+  const is = (code, letter) => e.code === code || (!e.code && e.key.toLowerCase() === letter);
   if (typing) {
     if (e.key === 'Escape') { e.preventDefault(); dropText(); showBar(); }
     else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); endText(); }
     return;
   }
   if (e.key === 'Escape') cancelAsk();
-  else if (e.key === 'Enter' || (ctrl && (e.code === 'KeyC' || e.code === 'KeyS'))) { e.preventDefault(); finish(false); }
-  else if (ctrl && e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
-  else if (ctrl && e.code === 'KeyY') { e.preventDefault(); redo(); }
+  else if (e.key === 'Enter' || (ctrl && (is('KeyC', 'c') || is('KeyS', 's')))) { e.preventDefault(); finish(false); }
+  else if (ctrl && is('KeyZ', 'z')) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+  else if (ctrl && is('KeyY', 'y')) { e.preventDefault(); redo(); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && marks[active]) { save(); marks = marks.filter((_, i) => i !== active); active = -1; showBar(); paint(); }
-  else if (!ctrl && e.code === 'KeyP') finish(true);
-  else if (!ctrl && /^Digit[1-6]$/.test(e.code)) pickTool(TOOLS[+e.code[5] - 1][0]);
+  else if (!ctrl && is('KeyP', 'p')) finish(true);
+  else if (!ctrl) { const n = /^(?:Digit|Numpad)([1-6])$/.exec(e.code || 'Digit' + e.key); if (n) pickTool(TOOLS[n[1] - 1][0]); }
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 $('dim').addEventListener('mousedown', () => { if (typing) endText(); else if (!marks.length) cancel(); });
@@ -276,6 +278,7 @@ async function picture() {
 async function finish(pin) {
   endText();
   if (busy) return;
+  if (!pin && !marks.length) { cancel(); return; }      // ничего не нарисовал — второй такой же файл не нужен
   busy = true;
   try {
     const png = await picture(), r = stage.getBoundingClientRect(), k = devicePixelRatio || 1;
@@ -306,8 +309,9 @@ function place(info) {
   top_.width = Math.round(w * k); top_.height = Math.round(h * k);
   placeBar();
 }
+let info = null;
 async function load() {
-  const info = T ? await invoke('mark_info') : demoInfo();
+  info = T ? await invoke('mark_info') : demoInfo();
   if (!info) { invoke('mark_cancel'); return; }
   if (T) {
     const raw = await invoke('mark_image');
@@ -316,10 +320,23 @@ async function load() {
   W = img.width; H = img.height;
   showBar(); place(info); paintNow();
   await (T ? invoke('mark_show') : null);
+  place(info); paintNow();      // теперь у окна настоящий размер
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('on')));
+  note('map ' + JSON.stringify(spots()));
   note(`open ${W}x${H} zoom=${z.toFixed(2)} own=${info.x != null && info.x >= 0}`);
 }
-addEventListener('resize', () => { if (img && !T) { place(demoInfo()); paint(); } });
+// Где кнопки панели, в настоящих пикселях, — для проверки на Windows: она нажимает их мышью.
+function spots() {
+  const k = devicePixelRatio || 1;
+  return Object.fromEntries([...bar.querySelectorAll('button')].map((b) => { const r = b.getBoundingClientRect(); return [b.id || b.dataset.tool || b.dataset.color, [Math.round((r.left + r.width / 2) * k), Math.round((r.top + r.height / 2) * k)]]; }));
+}
+// Окно уже открыто, а пометить просят другой снимок: начинаем с чистого листа.
+if (T) T.event.listen('mark-load', () => {
+  dropText(); document.body.classList.remove('on');
+  marks = []; past = []; ahead = []; active = -1; drag = null; busy = false; warned = 0;
+  load();
+});
+addEventListener('resize', () => { if (img && info) { place(info); paint(); } });
 
 /* ---------- пример для просмотра в браузере: ?own — снимок на своём месте ---------- */
 function demoInfo() {

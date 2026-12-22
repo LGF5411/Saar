@@ -1016,5 +1016,7 @@ Remove-Item Env:SAAR_SCENE_TEST
 . "$PSScriptRoot\smoke-ny.ps1"
 # --- Часть 22: телефон и ПК (0.33) ---
 . "$PSScriptRoot\smoke-phone.ps1"
+# --- Часть 23: пометки на снимках и закреплённые снимки (0.34) ---
+. "$PSScriptRoot\smoke-mark.ps1"
 $script:shotH = 420
 . "$PSScriptRoot\smoke-update.ps1"

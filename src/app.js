@@ -55,7 +55,7 @@ const S = {
   outs: null, periph: null, periphLast: {}, periphPrev: {},
   shelf: store.get('shelf', []).filter((f) => f && f.path),   // полка: только пути, сами файлы лежат на своих местах
   thumbs: {}, shelfSel: [], dropping: 0, dropOpened: false, dragOut: 0, shelfMsg: null,
-  clipImgs: [], clipLast: 'text', cimgMsg: null,   // картинки из буфера: только уменьшенные копии, сами — в памяти программы
+  clipImgs: [], clipLast: 'text', cimgMsg: null, pins: 0,   // картинки из буфера: только уменьшенные копии, сами — в памяти программы
   radios: null, radiosAt: 0, radioDenied: false,
   notes: loadNotes(), noteCur: store.get('noteCur', null), noteRename: null,   // заметки и списки дел — вкладками
   clean: null, cleanMsg: '',
@@ -364,19 +364,20 @@ function clipImgsHTML() {
     return `<div class="cimg ${done ? 'done' : ''}" style="--i:${i};width:${width}px" data-a="cimg-copy" data-v="${m.id}" title="Клик — снова в буфер">
       <img src="${m.url}" alt="">
       <span class="cimg-tag">${done ? `${icon('check', 12)}${esc(msg.text)}` : `${icon('image', 12)}${m.w}×${m.h}`}</span>
-      <span class="sf-acts"><button data-a="cimg-save" data-v="${m.id}" title="Сохранить в «Изображения» → Saar" aria-label="Сохранить файлом">${icon('down', 16)}</button><button data-a="cimg-shelf" data-v="${m.id}" title="На полку — потом тяни в любой чат или папку" aria-label="Положить на полку">${icon('tray', 16)}</button></span>
+      <span class="sf-acts"><button data-a="cimg-mark" data-v="${m.id}" title="Пометить: стрелка, рамка, подпись, размыть" aria-label="Пометить">${icon('marker', 16)}</button><button data-a="cimg-save" data-v="${m.id}" title="Сохранить в «Изображения» → Saar" aria-label="Сохранить файлом">${icon('down', 16)}</button><button data-a="cimg-shelf" data-v="${m.id}" title="На полку — потом тяни в любой чат или папку" aria-label="Положить на полку">${icon('tray', 16)}</button></span>
     </div>`;
   }).join('')}</div>`;
 }
 listen('clip-image', (e) => {
   const img = e.payload;
   if (!img || !img.id) return;
+  img.seen = Date.now();
   S.clipImgs = [img, ...S.clipImgs.filter((x) => x.id !== img.id)].slice(0, 6);
   S.clipLast = 'image';
   invoke('note', { text: `ui clip-image ${img.w}x${img.h}${img.own ? ' own' : ''}` });
   render();
-  // Снимок экрана сделал сам Saar — подсказка перебила бы его результат. Свёрнутый островок — капля, раскрытая карточка — тихая подсказка.
-  if (!img.own) imageOffer(img);
+  // Свёрнутый островок — капля, раскрытая карточка — тихая подсказка. Свой снимок Saar узнаёт сам (ownShotOffer).
+  if (!img.own) imageOffer(img); else ownShotOffer();
 });
 
 /* ---------- полка файлов ---------- */
@@ -716,6 +717,8 @@ function quickTry(raw) {
     if (q) return { kind: 'claude', bug: 1, text: `Спросить Claude: «${q.length > 60 ? q.slice(0, 60) + '…' : q}»`, hint: 'Enter — открыть чат, отправишь сам', q };
     if (!appMatches(t).length) return { kind: 'claude', bug: 1, text: 'Открыть Claude', hint: 'Enter — открыть', q: '' };
   }
+  if (/^(?:пометк[аи]|пометить(?:\s+снимок)?|снимок с пометками|стрелк[аи]|нарисовать на (?:снимке|экране)|помітк[аи]|mark(?:up)?)$/i.test(t)) return { kind: 'mark', ic: 'marker', text: 'Снимок с пометками: стрелка, рамка, подпись, размыть', hint: 'Enter — выделить область' };
+  if (/^(?:снимок|скриншот|скрин|знімок|screenshot|snip)$/i.test(t)) return { kind: 'snip', ic: 'crop', text: 'Снимок области', hint: 'Enter — выделить' };
   if (/^(?:раздач[аи]|роздач[аі]|халява|что бесплатно|бесплатн\S*(?:\s+(?:игр\S*|ігр\S*))?|безкоштовн\S*(?:\s+ігр\S*)?|free(?:\s+games?)?)$/i.test(t)) {
     const now = freeNow();
     return { kind: 'free', ic: 'gift', text: now.length ? `Бесплатно сейчас: ${cut(now.map((g) => g.title).join(', '), 60)}` : 'Раздачи игр: Epic и Steam', hint: 'Enter — открыть' };
@@ -765,6 +768,8 @@ function quickRun() {
   if (q.kind === 'vol') { done('vol ' + q.v); volSetAt = 0; invoke('set_volume', { percent: q.v }); if (!T) toast('volume', 'Громкость', q.v + '%', q.v / 100); return true; }
   if (q.kind === 'rest') { done('rest ' + q.min); startBreak(q.min); return true; }
   if (q.kind === 'trscreen') { done('trscreen'); setTimeout(() => invoke('snip_start', { mode: 'tr' }), 150); return true; }
+  if (q.kind === 'mark') { done('mark'); markArea(); return true; }
+  if (q.kind === 'snip') { done('snip'); setTimeout(() => invoke('snip_start', { mode: 'area' }), 150); return true; }
   if (q.kind === 'askscreen') { done('askscreen'); setTimeout(() => invoke('snip_start', { mode: 'ask' }), 150); return true; }
   if (q.kind === 'claude') { if (el) el.value = ''; S.quick = null; tellClaude(q.q, 'quick'); return true; }
   // Открыла страницу — она остаётся, пока он не нажмёт Esc или другое окно (как сама строка).
@@ -1210,16 +1215,17 @@ const isLink = (t) => /^https?:\/\/\S+$/i.test(String(t).trim());
 function pageScreen() {
   const r = S.snip;
   const btn = (a, ic, label) => `<button class="cap small" data-a="${a}">${icon(ic, 14)}${label}</button>`;
-  let res = `<div class="hint pad">${icon('info', 13)}Снимок сразу попадает в буфер обмена и в папку «Изображения → Saar». Текст, QR-код и цвет — в буфер. Перевод появляется прямо у выделенного текста${S.trKey && S.trHot ? ' · Ctrl+Alt+T' : ''}.</div>`;
+  let res = `<div class="hint pad">${icon('info', 13)}Снимок сразу попадает в буфер обмена и в папку «Изображения → Saar», рядом с островком — «Пометить». Текст, QR-код и цвет — в буфер. Перевод появляется прямо у выделенного текста${S.trKey && S.trHot ? ' · Ctrl+Alt+T' : ''}.</div>`;
   if (r && !r.ok) {
     const why = r.black ? 'Снимок этого места вышел чёрным: программа не даёт себя снимать. В игре поможет «Окно без рамки».'
       : r.kind === 'text' || r.kind === 'tr' ? 'Текст не найден. Выдели область крупнее; язык распознавания берётся из языков Windows.'
       : r.kind === 'qr' ? 'В выделенной области QR-код не найден.' : r.kind === 'color' ? 'Цвет прочитать не удалось.' : 'Снимок сохранить не удалось.';
     res = `<div class="res"><div class="res-head bad">${icon('info', 16)}<b>${why}</b></div></div>`;
-  } else if (r && (r.kind === 'area' || r.kind === 'full')) {
-    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>Снимок сохранён и лежит в буфере</b><span>${r.w} × ${r.h}</span></div>
+  } else if (r && isShot(r)) {
+    const img = shotImg(r), act = (a, ic, label) => `<button class="cap small" data-a="${a}" data-v="${img.id}">${icon(ic, 14)}${label}</button>`;
+    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>${r.kind === 'mark' ? 'Снимок с пометками сохранён' : 'Снимок сохранён'} и лежит в буфере</b><span>${r.w} × ${r.h}</span></div>
       <div class="res-sub">${icon('folder', 13)}${esc(r.path.split(/[\\/]/).slice(-2).join(' → '))}</div>
-      <div class="buttons">${btn('snip-open', 'open', 'Открыть')}${btn('snip-folder', 'folder', 'Папка')}</div></div>`;
+      <div class="buttons wrap">${img ? act('cimg-mark', 'marker', r.kind === 'mark' ? 'Ещё пометки' : 'Пометить') + act('cimg-pin', 'pinned', 'Закрепить') : ''}${btn('snip-open', 'open', 'Открыть')}${btn('snip-folder', 'folder', 'Папка')}</div></div>`;
   } else if (r && r.kind === 'tr') {
     const done = r.out && !r.failed;
     res = `<div class="res"><div class="res-head">${icon(r.failed ? 'info' : 'translate', 16)}<b>${done ? 'Перевод с экрана' : r.failed ? 'Перевод не удался' : 'Перевожу…'}</b><span>${done ? 'на ' + (LANG[r.to] || 'русский') : ''}</span></div>
@@ -1239,7 +1245,37 @@ function pageScreen() {
   const askRow = `<div class="recrow askrow"><span class="rr-ic">${bugIcon(26, 'curious')}</span>
       <span class="grow"><b>Спросить Claude про экран</b><small>выдели кусок, откроется чат со мной, вставь снимок: Ctrl+V</small></span>
       <button class="cap claude" data-a="claude-shot">${icon('crop', 16)}Выделить</button></div>`;
-  return `<div class="tiles six">${SNIPS.map(([v, ic, label]) => `<button class="tile small" data-a="snip" data-v="${v}">${icon(ic, 22)}<span>${label}</span></button>`).join('')}</div>${askRow}${recHTML()}${res}`;
+  const pins = S.pins ? `<div class="recrow"><span class="rr-ic calm">${icon('pinned', 20)}</span>
+      <span class="grow"><b>Поверх окон: ${S.pins} ${plural(S.pins, ['снимок', 'снимка', 'снимков'])}</b><small>тяни мышью · колесо — размер · Ctrl+колесо — прозрачность</small></span>
+      <button class="cap" data-a="pins-close">${icon('x', 16)}Убрать все</button></div>` : '';
+  return `<div class="tiles six">${SNIPS.map(([v, ic, label]) => `<button class="tile small" data-a="snip" data-v="${v}">${icon(ic, 22)}<span>${label}</span></button>`).join('')}</div>${pins}${askRow}${recHTML()}${res}`;
+}
+/* Пометки (0.34): рисуют в отдельном окне поверх экрана (mark.html), готовая картинка приходит событием snip, kind: mark.
+   Закреплённые поверх окон снимки — свои маленькие окна (pin.html); островок знает только их число. */
+const isShot = (r) => r.kind === 'area' || r.kind === 'full' || r.kind === 'mark';
+const shotImg = (r) => S.clipImgs.find((m) => m.w === r.w && m.h === r.h);
+let ownShot = null;      // свой снимок, который ждёт свою картинку из буфера
+let markNext = '';       // «пометки» в строке: 'ask' — попросили снять и сразу рисовать, 'on' — идёт это выделение
+function markArea() { markNext = 'ask'; setTimeout(() => invoke('snip_start', { mode: 'area' }), 150); }
+function markOpen(id) {
+  used('mark'); dropOff(); setMode('compact');
+  if (!T) { toast('marker', 'Пометки', 'только в самом Saar'); return; }
+  invoke('mark_open', { id }).then((ok) => { if (!ok) toast('info', 'Снимка уже нет в памяти', 'сними ещё раз'); });
+}
+function pinClip(id) {
+  used('mark'); dropOff();
+  if (!T) { S.pins++; toast('pinned', 'Закреплено', 'поверх окон'); return; }
+  invoke('pin_clip', { id }).then((ok) => { setMode('compact'); toast(ok ? 'pinned' : 'info', ok ? 'Закреплено' : 'Не закрепилось', ok ? 'поверх окон' : S.pins >= 8 ? 'уже восемь снимков' : 'сними ещё раз'); });
+}
+listen('pins', (e) => { S.pins = +e.payload || 0; render(); });
+// Снимок сделал сам Saar: картинка приходит из буфера отдельно, раньше или позже результата. Встретились — капля.
+// Готовая с пометками того же размера, что исходная: уже занятую картинку второй раз не берём.
+function ownShotOffer() {
+  const own = ownShot, img = own && S.clipImgs[0];
+  if (!own || Date.now() - own.at > 10e3 || !img || !img.own || img.taken || img.w !== own.w || img.h !== own.h || Date.now() - img.seen > 10e3) return;
+  ownShot = null; img.taken = true;
+  if (own.kind !== 'mark' && markNext === 'on') { markNext = ''; markOpen(img.id); return; }
+  imageOffer(img, own);
 }
 // Запись экрана: строка с кнопкой, звук системы — переключателем; после записи — что получилось и куда.
 function recHTML() {
@@ -1272,7 +1308,8 @@ listen('rec', (e) => {
   render();
 });
 // Началось выделение на экране (кнопкой или Ctrl+Alt+T): раскрытая карточка сворачивается, чтобы не закрывать то, что выделяют.
-listen('snip-on', () => { if (S.mode === 'open') setMode('compact'); });
+// Передумал и потом снял обычный снимок — рисовать уже не просит.
+listen('snip-on', () => { markNext = markNext === 'ask' ? 'on' : ''; if (S.mode === 'open') setMode('compact'); });
 listen('snip', (e) => {
   const sk = e.payload && e.payload.kind;
   used(sk === 'tr' ? 'trscreen' : sk === 'ask' ? 'askscreen' : sk === 'color' ? 'color' : '');
@@ -1287,8 +1324,14 @@ listen('snip', (e) => {
     return;
   }
   S.snip = e.payload; S.page = 'screen'; lastSig = '';
-  const r = S.snip, image = r.kind === 'area' || r.kind === 'full';
-  if (image && r.ok) { if (S.mode !== 'compact') setMode('compact'); toast('check', 'Снимок', 'в буфере'); markDone('shot'); }
+  const r = S.snip, image = isShot(r);
+  if (image && r.ok) {
+    if (S.mode !== 'compact') setMode('compact');
+    toast('check', r.kind === 'mark' ? 'Снимок с пометками' : 'Снимок', 'в буфере');
+    if (r.kind !== 'mark') markDone('shot');
+    ownShot = { at: Date.now(), w: r.w, h: r.h, kind: r.kind, path: r.path };
+    ownShotOffer();
+  }
   else if (S.mode !== 'open') setMode('open'); else render();
 });
 
@@ -2178,6 +2221,7 @@ const HINTS = [
   { id: 'askscreen', used: 'askscreen', ic: 'spark', title: 'Спроси меня про кусок экрана', text: 'Напиши «claude экран» в строке: выделишь мышью — снимок вставится в чат по Ctrl+V', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'ask' }) },
   { id: 'wheel', used: 'wheel', ic: 'up', title: 'Колесо мыши над островком', text: 'Вниз — раскрыть, вверх — свернуть и спрятать, вбок — листать задачи' },
   { id: 'color', used: 'color', ic: 'pipette', title: 'Пипетка: цвет с экрана', text: 'На «Экране» — «Цвет»: наведи на любой пиксель, HEX сразу в буфере', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'color' }) },
+  { id: 'mark', used: 'mark', ic: 'marker', title: 'Стрелка на снимке, пароль размыт', text: 'Сними область: рядом с островком будет «Пометить». Рисуй, подписывай, размывай — или закрепи снимок поверх окон', try: 'Попробовать', run: () => markArea() },
   { id: 'phone', used: 'phone', ic: 'phone', title: 'Фото с телефона — без проводов', text: 'Наведи камеру телефона на код: фото, файлы и текст пойдут в обе стороны по домашнему Wi-Fi', try: 'Показать код', run: () => { go('phone'); setMode('open'); } },
   { id: 'qr', used: 'qr', ic: 'qr', title: 'Ссылку — на телефон', text: 'Скопируй ссылку — в капле рядом с островком будет QR-код: наведи камеру телефона' },
   { id: 'remind', used: 'remind', ic: 'bell', title: 'Напоминания словами', text: '«напомни в 18:00 позвонить» или «через 20 мин выключить плиту» — в строке Alt+Пробел', try: 'Написать', run: () => quickOpen('напомни ') },
@@ -2291,7 +2335,7 @@ function quickOpen(text) {
 const QUICK_HELP = [
   ['timer', 'таймер 25', 'таймер 25'], ['focus', 'фокус 50', 'фокус 50', 'сообщения ждут'], ['bell', 'напомни в 18:00 позвонить', 'напомни в 18:00 …'],
   ['gauge', '15% от 2400', '15% от 2400'], ['gauge', '100 usd в eur', '100 usd в eur'], ['translate', 'перевод good morning', 'перевод good morning'],
-  ['crop', 'перевод', 'перевод', 'с экрана'], ['spark', 'claude ', 'claude …', 'вопрос Claude'], ['crop', 'claude экран', 'claude экран'],
+  ['crop', 'перевод', 'перевод', 'с экрана'], ['spark', 'claude ', 'claude …', 'вопрос Claude'], ['crop', 'claude экран', 'claude экран'], ['marker', 'пометки', 'пометки', 'стрелка, размыть'],
   ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
 ];
 
@@ -2695,6 +2739,11 @@ function tipDone() {
   S.notices = S.notices.filter((x) => x !== n);
   if (S.current === n.id) S.current = null;
 }
+// Свой снимок уже лежит файлом — на полку идёт он сам, без второй копии.
+function shotShelf(path, to) {
+  shelfAdd([path], 'clip-image');
+  toast(...(to === 'tel' ? ['phone', telTo(), 'и на полке'] : ['tray', 'На полке', 'тяни в чат или папку']));
+}
 function cimgTo(what, id) {
   const shelf = what !== 'save', done = what === 'tel' ? ['phone', telTo(), 'и на полке'] : shelf ? ['tray', 'На полке', 'тяни в чат или папку'] : ['check', 'Сохранено', 'Изображения → Saar'];
   if (!T) { toast(...done); return; }
@@ -2764,24 +2813,29 @@ function clipActs(t, tip, fromTel) {
 }
 // Картинка в буфере (скриншот Win+Shift+S, «Копировать картинку» в браузере): «Снимок в буфере» и капля —
 // Claude, полка, сохранить. Нашёлся текст (распознаёт Windows на этом ПК) — первой встаёт «Текст» или «Перевести».
-function imageOffer(img) {
-  if (S.game || S.mode === 'hidden' || shotSeen.has(img.id)) return;
+// own — снимок сделал сам Saar (файл уже лежит в «Изображениях»); с пометками — предложить закрепить и отдать.
+function imageOffer(img, own) {
+  if (S.game || S.mode === 'hidden' || (!own && shotSeen.has(img.id))) return;
   shotSeen.add(img.id);
   const key = 'img' + img.id;
   const claude = { id: 'claude', ic: 'spark', label: 'Спросить Claude про снимок', run: () => claudeClip(false) };
-  const shelf = { id: 'shelf', ic: 'tray', label: 'На полку', run: () => cimgTo('shelf', img.id) };
+  const mark = { id: 'mark', ic: 'marker', label: 'Пометить снимок', run: () => markOpen(img.id) };
+  const pin = { id: 'pin', ic: 'pinned', label: 'Закрепить поверх окон', run: () => pinClip(img.id) };
   // Телефон на связи — снимок с полки он увидит сразу.
-  const save = telOn() ? { id: 'tel', ic: 'phone', label: telTo(), run: () => cimgTo('tel', img.id) } : { id: 'save', ic: 'down', label: 'Сохранить в «Изображения»', run: () => cimgTo('save', img.id) };
+  const [to, ic, label] = telOn() ? ['tel', 'phone', telTo()] : ['shelf', 'tray', 'На полку'];
+  const shelf = { id: to, ic, label, run: () => (own && own.path ? shotShelf(own.path, to) : cimgTo(to, img.id)) };
+  const first = own && own.kind === 'mark' ? [pin, shelf, claude] : [mark, claude, shelf];
   const art = img.url ? `<img class="c-art" src="${img.url}" alt="">` : '';
-  freshSet('image', { id: img.id, ic: 'image', acts: [claude, shelf, save] });
-  const dropped = S.tips && S.mode === 'compact' && offer(key, [claude, shelf, save], { ic: 'image', art, html: `Снимок в буфере <span>· ${img.w}×${img.h}</span>` });
+  freshSet('image', { id: img.id, ic: 'image', acts: first });
+  const dropped = S.tips && S.mode === 'compact' && offer(key, first, { ic: 'image', art, html: `${own && own.kind === 'mark' ? 'С пометками, в буфере' : 'Снимок в буфере'} <span>· ${img.w}×${img.h}</span>` });
+  if (own && own.kind === 'mark') return;      // текст на нём уже не нужен: снимок готов
   const read = T ? invoke('clip_image_text', { id: img.id }) : Promise.resolve(img.demoText || '');
   read.then((text) => {
     const { t, letters, tr } = shotText(text);
     if (!shotFresh(img)) return;
     invoke('note', { text: `drop ${key} text letters=${letters} foreign=${!!tr}` });
     const copyText = { id: 'text', ic: 'text', label: 'Скопировать текст со снимка', run: () => copyOwn(t, 'текст со снимка') };
-    const acts = tr ? [{ id: 'tr', ic: 'translate', label: 'Перевести текст со снимка', run: () => tipOpen(tr) }, copyText, claude] : letters >= 12 ? [copyText, claude, shelf] : null;
+    const acts = tr ? [{ id: 'tr', ic: 'translate', label: 'Перевести текст со снимка', run: () => tipOpen(tr) }, mark, copyText] : letters >= 12 ? [mark, copyText, claude] : null;
     if (acts && S.fresh && S.fresh.id === img.id) { S.fresh.acts = acts; S.fresh.text = true; render(); }
     if (acts && dropped) dropUpdate(key, acts);
     else if (!dropped && tr) shotTipFrom(img, text);      // раскрытая карточка: тихая подсказка «Перевести скриншот?», как раньше
@@ -2909,7 +2963,7 @@ function signature(list, cur) {
     S.procs && S.procs.map((p) => p.name + p.cpu + p.ram_mb), S.gameOn, S.perf, S.perfFail, S.game, S.barSide, S.barMode, JSON.stringify(S.barSides), S.gameExe, S.fpsOn, S.pmAccess, S.pmTool, S.pmBusy, S.pmMsg,
     S.page === 'game' && S.fps && [S.fps.state, Math.round(S.fps.fps || 0), Math.round(S.fps.low || 0), Math.round(S.fps.latency_ms || 0), S.fps.mode], S.page === 'game' && S.ping && S.ping.ms, S.ai, S.aiOut, S.reminders.map((r) => r.id), S.remError,
     S.shelf.map((f) => [f.path, f.size, f.missing, f.dir]), S.shelfSel, S.dropping, S.dragOut, S.shelfMsg && S.shelfMsg.text,
-    S.clipImgs.map((m) => m.id), S.clipLast, S.cimgMsg && S.cimgMsg.text, S.radios && JSON.stringify(S.radios), S.radioDenied,
+    S.clipImgs.map((m) => m.id), S.clipLast, S.pins, S.cimgMsg && S.cimgMsg.text, S.radios && JSON.stringify(S.radios), S.radioDenied,
     S.notes.map((n) => [n.id, n.kind, n.title, n.kind === 'list' ? n.items.map((i) => i.id + i.done) : '']), S.noteCur, S.noteRename, S.clean && JSON.stringify(S.clean), S.cleanMsg,
     !!S.rec, S.rec && S.rec.audio, S.recAudio, S.recBusy, S.recLast && (S.recLast.path || S.recLast.error),
     S.outs && S.outs.map((o) => o.id + o.default), S.periph && JSON.stringify(S.periph.devices.map((d) => [d.name, periphPct(d), d.charging, d.full, !!d.stale])), S.periph && S.periph.note,
@@ -3808,6 +3862,9 @@ const actions = {
     if (!T) { cimgSay(v, 'в буфере'); return; }
     invoke('clip_image_copy', { id: v }).then((ok) => cimgSay(v, ok ? 'снова в буфере' : 'не вышло'));
   },
+  'cimg-mark': (v) => markOpen(v),
+  'cimg-pin': (v) => pinClip(v),
+  'pins-close': () => { invoke('pins_close'); if (!T) { S.pins = 0; render(); } },
   'cimg-save': (v) => {
     if (!T) { cimgSay(v, 'сохранено'); return; }
     invoke('clip_image_save', { id: v }).then((path) => cimgSay(v, path ? 'сохранено в «Изображения»' : 'не сохранилось'));
