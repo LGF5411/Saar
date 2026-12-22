@@ -130,7 +130,7 @@ impl Lexicon {
                 } else if !odd && core.split('-').all(|w| self.known(&w.replace('’', "'"))) {
                     letters
                 } else if !odd && core.split(['-', '\'', '’']).all(|w| w.len() < 3 || self.likely(w)) && one_case(core) {
-                    letters / 3
+                    if core.split(['-', '\'', '’']).any(|w| w.len() > 2) { letters / 3 } else { 0 }      // «xz-----z» — рябь картинки
                 } else {
                     -letters - 1
                 }
@@ -162,7 +162,10 @@ impl Lexicon {
             }
             all = all.iter().flat_map(|w| if twins.is_empty() { vec![format!("{w}{c}")] } else { twins.chars().map(|t| format!("{w}{t}")).collect() }).take(64).collect();
         }
-        all.into_iter().filter_map(|w| self.kind(&w).map(|k| (k as u8, w))).min_by_key(|(k, _)| *k).map(|(_, w)| w)
+        // Имени в словаре может и не быть: «Топу» — «Tony». Но там буквы одинаковые, а не просто похожие: «Видео» — не «Bugeo».
+        let same = word.chars().all(|c| !cyrillic(c) || "аеорсухпгтіјѕАВЕКМНОРСТУХІЈЅ".contains(c));
+        let known = all.iter().filter_map(|w| self.kind(w).map(|k| (k as u8, w))).min_by_key(|(k, _)| *k).map(|(_, w)| w);
+        known.or_else(|| all.iter().find(|w| same && self.likely(w))).cloned()
     }
 
     /// Русские буквы в английских словах — обратно в английские. Настоящее русское слово остаётся как есть,
@@ -367,7 +370,7 @@ mod tests {
         assert!(lex.worth("and Geralt went home") > lex.worth("and went home"), "незнакомое, но похожее на слово лучше, чем ничего");
         assert!(lex.worth("3 a.m. and I") > lex.worth("3 aim. and]"));
         assert_eq!(lex.worth("12:40 — 13:00"), 0);
-        assert!(lex.worth("qxv zrtk") < 0);
+        assert!(lex.worth("qxv zrtk") < 0 && lex.worth("xz-------z O") == 0);
     }
 
     #[test]
@@ -382,6 +385,7 @@ mod tests {
             ("popu]ar options include:", "popular options include:"),
             ("«Уои аге ту тап!»", "«You are my man!»"),
             ("tоld уоu, уоиг way", "told you, your way"),
+            ("Аппа and Топу", "Anna and Tony"),
         ] {
             assert_eq!(lex.mend(&lex.native(read)), right);
         }

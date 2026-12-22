@@ -177,9 +177,9 @@ pub fn native(text: &str) -> String {
     if alike > 0 && known > 9 && known > 2 * (alike + other) { shared().native(text) } else { text.to_string() }
 }
 
-/// Сколько букв в чистых строках: в английских словах, в их русских двойниках и в остальных.
+/// Сколько букв в чистых строках (рябь картинки не в счёт): в английских словах, в их русских двойниках и в остальных.
 fn english(lines: &[Line]) -> [i64; 3] {
-    let clean = |l: &&Line| crate::ocr_score(&l.text) * 10 >= 8 * letters(std::slice::from_ref(*l)).max(4);
+    let clean = |l: &&Line| crate::ocr_score(&shared().native(&l.text)) * 10 >= 8 * letters(std::slice::from_ref(*l)).max(4);
     let mut sum = [0; 3];
     lines.iter().filter(clean).for_each(|l| (0..3).zip(shared().english(&l.text)).for_each(|(i, n)| sum[i] += n));
     sum
@@ -456,6 +456,8 @@ mod tests {
         assert_eq!(say("Who told уои that?"), "Who told you that?");
         assert_eq!(say("No тоге."), "No more.", "что здесь английский, уже понятно");
         assert_eq!(say("Уои аге ту тап!"), "You are my man!");
+        let mut judge = Judge::new(vec!["ru".into()], 3);
+        assert_eq!(judge.read(|_, _| vec![line("Who tоld you that?", 0.0, 0.0, 300.0)]).lines[0].text, "Who told you that?", "русская «о» внутри английского слова");
         let mut judge = Judge::new(vec!["ru".into()], 3);
         let mut say = |text: &str| judge.read(|_, _| vec![line(text, 0.0, 0.0, 300.0)]).lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>().join("|");
         for text in ["Вот тот кот", "На том берегу ни огонька", "Он не был там"] {

@@ -65,7 +65,7 @@ async function next({ n, text, size }) {
   try {
     // Строки, что уже по-русски (ник в чате, пункт меню), остаются как есть.
     const lines = text.split('\n'), out = [];
-    for (const line of lines) out.push(!/\p{L}/u.test(line) || cyrillic(line) ? line : (await translate(line))[0]);
+    for (const line of lines) out.push(!/\p{L}/u.test(line) || cyrillic(line) ? line : (await translate(line, true))[0]);
     const said = out.join('\n');
     if (n === job) { show(said, size); invoke('note', { text: `live shown n=${n} ms=${Math.round(performance.now() - t0)} at=${Date.now() % 864e5}: ${said.replace(/\n/g, ' / ')}` }); }
     emit('live-said', { n, src: text, out: said });

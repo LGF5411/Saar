@@ -3,11 +3,18 @@
 // Всё остальное — открытый сервис MyMemory без ключа: кириллица → английский, прочее → русский.
 // Бесплатно — несколько тысяч знаков в день с одного адреса; кончились — предлагаем Google Переводчик в мини-окне.
 const LANG = { ru: 'русский', en: 'английский' };
-async function translate(text) {
-  if (isEnglish(text) && await wordsReady()) {
+// Русский ли текст: русское слово в английской фразе бывает и от распознавателя («Who told уои that?»), направление оно не меняет.
+const CYR = /[а-яёіїєґ]/gi;
+function isCyrillic(text, share = 0.2) {
+  return (String(text).match(CYR) || []).length > (String(text).match(/\p{L}/gu) || []).length * share;
+}
+// `home` — переводить только на русский (живой перевод).
+async function translate(text, home) {
+  const en = isEnglish(text);
+  if (en && await wordsReady()) {
     try { return [await wordsSay(text), 'ru']; } catch (e) { trNote('words failed ' + e); }      // не вышло — как раньше, через сервис
   }
-  const cyr = /[а-яёіїєґ]/i.test(text), from = cyr ? (/[іїєґ]/i.test(text) ? 'uk' : 'ru') : 'autodetect', to = cyr ? 'en' : 'ru';
+  const cyr = !home && !en && isCyrillic(text), from = cyr ? (/[іїєґ]/i.test(text) ? 'uk' : 'ru') : 'autodetect', to = cyr ? 'en' : 'ru';
   // Сервис принимает до 500 символов за раз — режем по предложениям и строкам.
   const parts = []; let cur = '';
   text.split(/(?<=[.!?…\n])/).forEach((piece) => {
@@ -29,7 +36,7 @@ async function translate(text) {
 }
 // Тот же текст в Google Переводчике (сайт, в мини-окне) — когда бесплатный лимит на сегодня кончился.
 function gtranslateUrl(text) {
-  const to = /[а-яёіїєґ]/i.test(text) ? 'en' : 'ru';
+  const to = isCyrillic(text) ? 'en' : 'ru';
   return `https://translate.google.com/?sl=auto&tl=${to}&op=translate&text=${encodeURIComponent(String(text).slice(0, 1800))}`;
 }
 // Почему перевод не удался — коротко и по-человечески.
@@ -55,9 +62,11 @@ const TR_COMMON = {
 };
 const TR_WORDS = Object.fromEntries(Object.entries(TR_COMMON).map(([k, v]) => [k, new Set(v.split(' '))]));
 function isEnglish(text) {
-  const words = String(text).toLowerCase().replace(/’/g, "'").match(/[\p{L}']+/gu) || [];
+  if (isCyrillic(text, 0.35)) return false;
+  const all = String(text).toLowerCase().replace(/’/g, "'").match(/[\p{L}']+/gu) || [], words = all.filter((w) => w.search(CYR) < 0);
   if (!words.length || words.filter((w) => /[^a-z']/.test(w)).length > words.length * 0.15) return false;
   const count = (k) => words.filter((w) => TR_WORDS[k].has(w)).length, en = count('en');
+  if (all.length > words.length && !en) return false;      // «на YouTube»
   // Одно совпавшее слово ещё ничего не значит: «Die!» в игре — не немецкий артикль.
   return Object.keys(TR_WORDS).every((k) => k === 'en' || count(k) <= Math.max(en, 1));
 }
