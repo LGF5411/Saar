@@ -106,6 +106,10 @@ fn boot() -> serde_json::Value {
         "breakTest": std::env::var("SAAR_BREAK_TEST").is_ok(),
         // Проверка сценариев, подсказок жучка и карточки по ситуации на GitHub (0.31): всё сразу, без ожидания.
         "sceneTest": std::env::var("SAAR_SCENE_TEST").is_ok(),
+        // Проверка раздач на GitHub: спросить магазины сразу. Без этого в проверочном запуске раздачи молчат.
+        "freeTest": std::env::var("SAAR_FREE_TEST").is_ok(),
+        // Проверка новогоднего отсчёта на GitHub: сделать вид, что до полуночи столько секунд (0 — как в жизни).
+        "nyTest": std::env::var("SAAR_NY_TEST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
     })
 }
 
@@ -462,6 +466,84 @@ fn snip_cancel(app: AppHandle) {
     }
     snip_back();
     selftest("snip cancel");
+}
+
+/* ---------- новогодний салют ---------- */
+
+/// Какой год встречаем и докуда сверху экран занят островком (логические пиксели) — для salute.html.
+static SALUTE: Mutex<(u32, f64)> = Mutex::new((0, 0.0));
+/// Номер салюта: страховка закрывает только своё окно.
+static SALUTE_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Салют на весь экран: прозрачное окно поверх монитора с островком, рисует его salute.html.
+/// Клики проходят насквозь, фокус не забирает. Закрывается само (salute_end); зависнет страница — закроем через 40 с,
+/// чтобы затемнение не осталось на экране.
+#[tauri::command]
+fn salute(app: AppHandle, year: u32, top: f64) {
+    *SALUTE.lock().unwrap() = (year, top);
+    std::thread::spawn(move || {
+        if app.get_webview_window("salute").is_some() {
+            return; // уже идёт
+        }
+        let mine = SALUTE_N.fetch_add(1, Ordering::Relaxed) + 1;
+        let built = WebviewWindowBuilder::new(&app, "salute", WebviewUrl::App("salute.html".into()))
+            .title("Saar")
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .focused(false)
+            .focusable(false)
+            .visible(false)
+            .additional_browser_args(BROWSER_ARGS)
+            .build();
+        if let Err(error) = built {
+            selftest(format!("salute build error: {error}"));
+            return;
+        }
+        selftest(format!("salute start year={year}"));
+        std::thread::sleep(Duration::from_secs(40));
+        if SALUTE_N.load(Ordering::Relaxed) == mine {
+            if let Some(window) = app.get_webview_window("salute") {
+                selftest("salute closed by timer");
+                let _ = window.destroy();
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn salute_info() -> (u32, f64) {
+    *SALUTE.lock().unwrap()
+}
+
+/// Страница готова — показать окно и вернуть островок поверх него.
+#[tauri::command(async)]
+fn salute_show(app: AppHandle) {
+    let (Some(window), Some(main)) = (app.get_webview_window("salute"), app.get_webview_window("main")) else { return };
+    if let Ok(Some(monitor)) = main.primary_monitor() {
+        let _ = window.set_position(*monitor.position());
+        let _ = window.set_size(*monitor.size());
+    }
+    let _ = window.set_ignore_cursor_events(true);
+    let _ = window.show();
+    #[cfg(windows)]
+    if let Ok(hwnd) = main.hwnd() {
+        saar_sys::raise(hwnd.0 as isize);
+    }
+    selftest(format!("salute shown size={:?}", window.outer_size().ok()));
+}
+
+/// Отыграл или хватит.
+#[tauri::command(async)]
+fn salute_end(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("salute") {
+        let _ = window.destroy();
+        selftest("salute end");
+    }
+    let _ = app.emit_to("main", "salute-end", ());
 }
 
 /// Оболочка мини-окна только что открылась: показать ли подсказку Ctrl+V — «paste» (снимок), «paste-text» или ничего.
@@ -1139,6 +1221,18 @@ fn update_check_now(app: &AppHandle) {
         }
     };
     let _ = app.emit("update", payload);
+}
+
+/// Раздачи: что сейчас бесплатно в Epic и Steam. Спрашивает сами магазины (до минуты), поэтому не в главном потоке.
+#[tauri::command(async)]
+fn free_games() -> saar_sys::free::Found {
+    let mut found = saar_sys::free::free_games(&saar_sys::country());
+    if !saar_sys::handles_links("steam") {
+        found.list.iter_mut().for_each(|game| game.app.clear());
+    }
+    let count = |store: &str| found.list.iter().filter(|game| game.store == store).count();
+    selftest(format!("free: epic={} steam={} errors={:?} {:?}", count("epic"), count("steam"), found.errors, found.list.iter().map(|g| (&g.title, &g.url, g.to)).collect::<Vec<_>>()));
+    found
 }
 
 /// Проверить, нет ли новой версии; ответ приходит событием «update».
@@ -2653,11 +2747,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
-            snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
+            salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
-            screens_get, screen_set, toasts_enable, toast_open
+            screens_get, screen_set, toasts_enable, toast_open, free_games
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

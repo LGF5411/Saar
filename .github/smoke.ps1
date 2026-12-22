@@ -50,7 +50,7 @@ function Shot($name) {
 function Click { [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
 # Нажать на кнопку островка по её имени: программа сама пишет в журнал, где какие кнопки (строка «ui: map»).
 # 0.30: пять вкладок по делам, остальные страницы — подвкладки внутри: нет страницы в карте — сначала её вкладка.
-$script:pageRoot = @{ weather = 'home'; city = 'home'; day = 'home'; ai = 'home'; add = 'home'; text = 'screen'; shelf = 'clip'; control = 'pc'; game = 'pc'; scenes = 'pc' }
+$script:pageRoot = @{ weather = 'home'; city = 'home'; day = 'home'; ai = 'home'; add = 'home'; text = 'screen'; shelf = 'clip'; control = 'pc'; game = 'pc'; scenes = 'pc'; ny = 'home'; free = 'game' }
 function Tap($key, $wait = 2) {
   $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
   if (-not $line) { "tap $key : no map" | Out-File -Append shots\info.txt; return }
@@ -94,10 +94,33 @@ function WaitLog($pattern, $secs) {
   return $false
 }
 
+# Нажать первую кнопку, имя которой начинается так.
+function TapFirst($prefix, $wait = 2) {
+  $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
+  if (-not $line) { "tapfirst $prefix : no map" | Out-File -Append shots\info.txt; return }
+  $key = ($line.Substring(8) | ConvertFrom-Json).PSObject.Properties.Name | Where-Object { $_ -like "$prefix*" } | Select-Object -First 1
+  if (-not $key) { "tapfirst $prefix : not found" | Out-File -Append shots\info.txt; return }
+  Tap $key $wait
+}
+# Быстрая строка.
+function AltSpace {
+  [M]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [M]::keybd_event(0x20, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 80
+  [M]::keybd_event(0x20, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+}
+function Keys($k, $wait = 2) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
+function Full($name) {      # весь экран: видно ли, что Windows сам ничего не показывает в углу
+  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+  $bmp.Save("$PWD\shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+}
+
 Start-Process notepad -WindowStyle Maximized
 Start-Sleep 4
 # Выпуск (main): этот же код уже прошёл полную проверку на dev — при выпуске только сборка, установка и обновление (часть 12).
 if ($env:SAAR_SMOKE -eq 'release') { . "$PSScriptRoot\smoke-update.ps1"; return }
+# Одна часть отдельно (ручной запуск, например smoke=ny) — быстрый взгляд на новое, пока оно делается.
+if ($env:SAAR_SMOKE -match '^[a-z]+$' -and $env:SAAR_SMOKE -ne 'full' -and (Test-Path "$PSScriptRoot\smoke-$($env:SAAR_SMOKE).ps1")) { . "$PSScriptRoot\smoke-$($env:SAAR_SMOKE).ps1"; Get-Content shots\info.txt; return }
 [M]::SetCursorPos(200, 500) | Out-Null
 $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 Start-Sleep 12
@@ -366,13 +389,6 @@ Start-Sleep 4; Shot "45-shelf-drop-in"
 Stop-Process -Id $fp.Id -Force -ErrorAction SilentlyContinue
 # --- Часть 9: картинка в буфере — в истории, снова в буфер, сохранить файлом, на полку ---
 "--- clip image ---" | Out-File -Append -Encoding utf8 shots\selftest.log
-function TapFirst($prefix, $wait = 2) {
-  $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
-  if (-not $line) { "tapfirst $prefix : no map" | Out-File -Append shots\info.txt; return }
-  $key = ($line.Substring(8) | ConvertFrom-Json).PSObject.Properties.Name | Where-Object { $_ -like "$prefix*" } | Select-Object -First 1
-  if (-not $key) { "tapfirst $prefix : not found" | Out-File -Append shots\info.txt; return }
-  Tap $key $wait
-}
 Tap "open" 3
 & $ps5 -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; [System.Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromFile('$src\photo.png'))"
 Start-Sleep 2
@@ -430,12 +446,6 @@ if ($v) {
 "pictures: $((Get-ChildItem "$env:USERPROFILE\Pictures\Saar" -ErrorAction SilentlyContinue | Measure-Object).Count) files" | Out-File -Append shots\info.txt
 # --- Часть 13: быстрая строка (Alt+Пробел) и подсказки при копировании ---
 "--- quick ---" | Out-File -Append -Encoding utf8 shots\selftest.log
-function AltSpace {
-  [M]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [M]::keybd_event(0x20, 0, 0, [UIntPtr]::Zero)
-  Start-Sleep -Milliseconds 80
-  [M]::keybd_event(0x20, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
-}
-function Keys($k, $wait = 2) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
 # Курсор далеко от островка: строку открывает клавиша, а не мышь. Сначала щелчок по Блокноту — после Enter фокус должен вернуться к нему.
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1; Click; Start-Sleep 2
 AltSpace; Start-Sleep 3; Shot "60-quick-open"
@@ -879,11 +889,6 @@ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 $apps = "$env:TEMP\saarapps"; New-Item -ItemType Directory -Force $apps | Out-Null
 & $ps5 -NoProfile -Command "Add-Type -Path .github\closeapps.cs -ReferencedAssemblies System.Windows.Forms, System.Drawing -OutputAssembly $apps\SaarAsk.exe -OutputType WindowsApplication" 2>&1 | Out-File -Append shots\info.txt
 Copy-Item "$apps\SaarAsk.exe" "$apps\SaarTray.exe"; Copy-Item "$apps\SaarAsk.exe" "$apps\Lobby.exe"
-function Full($name) {      # весь экран: видно ли, что Windows сам ничего не показывает в углу
-  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-  $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
-  $bmp.Save("$PWD\shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
-}
 "--- scenes ---" | Out-File -Append -Encoding utf8 shots\selftest.log
 $env:SAAR_SCENE_TEST = "1"
 $script:shotH = 720
@@ -1007,5 +1012,7 @@ $log = @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $sc
 "alive20=$(-not $p.HasExited)" | Out-File -Append shots\info.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Remove-Item Env:SAAR_SCENE_TEST
+# --- Часть 21: раздачи игр и новогодний островок (0.32) ---
+. "$PSScriptRoot\smoke-ny.ps1"
 $script:shotH = 420
 . "$PSScriptRoot\smoke-update.ps1"

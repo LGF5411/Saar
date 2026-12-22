@@ -653,6 +653,9 @@ pub mod fps;
 /// «День в цифрах»: время за ПК, в играх и с музыкой по дням (чистая логика, тесты и на Linux).
 pub mod day;
 
+/// Раздачи: что сейчас отдают бесплатно Epic и Steam (разбор ответов — чистая логика, тесты и на Linux).
+pub mod free;
+
 #[cfg(windows)]
 mod rec;
 #[cfg(windows)]
@@ -661,7 +664,7 @@ pub use rec::{hide_from_capture, rec_start, Recorder};
 #[cfg(windows)]
 mod game;
 #[cfg(windows)]
-pub use game::{foreground_game, perf_access, perf_access_grant, pid_alive, ping_ms, run_elevated, user_sid};
+pub use game::{country, foreground_game, handles_links, perf_access, perf_access_grant, pid_alive, ping_ms, run_elevated, user_sid};
 
 #[cfg(windows)]
 mod scene;
@@ -759,6 +762,7 @@ mod stub {
     pub fn start_apps() -> Vec<(String, String)> { Vec::new() }
     pub fn foreground_window() -> isize { 0 }
     pub fn activate_window(_hwnd: isize) {}
+    pub fn raise(_hwnd: isize) {}
     pub fn set_clipboard_text(_text: &str) -> bool { false }
     pub fn mics_in_use() -> Vec<String> { Vec::new() }
     pub fn mic_muted() -> Option<bool> { None }
@@ -819,6 +823,8 @@ mod stub {
     pub fn perf_access_grant(_user: &str) -> Result<(), u32> { Err(50) }
     pub fn run_elevated(_exe: &str, _args: &str, _wait_ms: u32) -> Result<u32, u32> { Err(50) }
     pub fn user_sid() -> Option<String> { None }
+    pub fn country() -> String { String::new() }
+    pub fn handles_links(_protocol: &str) -> bool { false }
     pub fn ping_ms(_ip: [u8; 4], _timeout_ms: u32) -> Option<u32> { None }
     pub fn foreground_game() -> Option<(u32, [i32; 4])> { None }
     pub fn pid_alive(_pid: u32) -> Option<bool> { None }

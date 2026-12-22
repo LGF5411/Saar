@@ -125,35 +125,47 @@ fn curl_command(revoke_best_effort: bool) -> Command {
     cmd
 }
 
-fn curl_error(code: Option<i32>, stderr: &[u8]) -> String {
+fn curl_error(who: &str, code: Option<i32>, stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line = text.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("");
     match code {
-        Some(6) | Some(7) | Some(28) => "нет связи с GitHub — проверь интернет".into(),
-        Some(22) => format!("GitHub ответил ошибкой ({line})"),
+        Some(6) | Some(7) | Some(28) => format!("нет связи с {who} — проверь интернет"),
+        Some(22) => format!("{who} ответил ошибкой ({line})"),
         Some(code) => format!("curl {code}: {line}"),
         None => "curl остановлен".into(),
     }
 }
 
-/// Спросить GitHub о последнем выпуске.
-pub fn latest() -> Result<Release, String> {
+/// Прочитать страницу по https целиком (не больше 6 МБ). `who` — чей это сайт, для слов об ошибке.
+/// Без --compressed: curl из Windows собран без zlib и на такой ключ отвечает ошибкой.
+pub(crate) fn fetch(url: &str, who: &str) -> Result<String, String> {
+    fetch_with(url, who, &[])
+}
+
+fn fetch_with(url: &str, who: &str, extra: &[&str]) -> Result<String, String> {
     let mut last = String::new();
     for revoke_best_effort in [false, true] {
         let out = curl_command(revoke_best_effort)
-            .args(["--max-time", "25", "-H", "Accept: application/vnd.github+json", LATEST_API])
+            .args(["--max-time", "25", "--max-filesize", "6000000"])
+            .args(extra)
+            .arg(url)
             .stdin(Stdio::null())
             .output()
             .map_err(|e| format!("не запустился curl: {e}"))?;
         if out.status.success() {
-            return parse_release(&String::from_utf8_lossy(&out.stdout));
+            return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
         }
-        last = curl_error(out.status.code(), &out.stderr);
+        last = curl_error(who, out.status.code(), &out.stderr);
         if out.status.code() != Some(35) {
             break;
         }
     }
     Err(last)
+}
+
+/// Спросить GitHub о последнем выпуске.
+pub fn latest() -> Result<Release, String> {
+    parse_release(&fetch_with(LATEST_API, "GitHub", &["-H", "Accept: application/vnd.github+json"])?)
 }
 
 /// Скачать установщик в `dir`, сверить размер и SHA-256. `progress` получает число скачанных байт.
@@ -199,7 +211,7 @@ pub fn download(release: &Release, dir: &Path, mut progress: impl FnMut(u64)) ->
             return Ok(path);
         }
         let _ = std::fs::remove_file(&part);
-        last = curl_error(out.status.code(), &out.stderr);
+        last = curl_error("GitHub", out.status.code(), &out.stderr);
         if out.status.code() != Some(35) {
             break;
         }

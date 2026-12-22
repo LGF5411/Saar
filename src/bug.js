@@ -34,6 +34,17 @@ const BUG_MOODS = {
 };
 const BUG_INK = { d: 'var(--bug-eye, #2a1408)', w: '#fff', p: '#ff7e9b', g: '#ffb340', z: 'rgba(255,255,255,.55)' };
 
+// Новогодняя шапка (season.js): помпон свисает влево, белая оторочка лежит на голове вместо усиков.
+// Рядов пять, верхний — на две клетки выше рисунка: r — красный, s — его тень, f — мех, h — тень меха.
+const BUG_HAT = [
+  '...rr......',
+  '..rrrrs....',
+  'ffrrrrrs...',
+  'fh.rrrrrs..',
+  '.fffffffhh.',
+];
+const HAT_INK = { r: '#e5383b', s: '#b3202a', f: '#fff', h: '#cfdaf0' };
+
 // look — куда смотрят зрачки у «любопытного»: [0|1, 0|1] (лево/право, верх/низ);
 // eyes — сдвиг глаз у спокойного, весёлого и задумчивого: −1 влево, 1 вправо (жучок следит за курсором).
 const BUG_LOOKS = ['calm', 'happy', 'think', 'hello'];
@@ -42,8 +53,9 @@ function bugIcon(size = 22, mood = 'calm', look = [1, 0], eyes = 0) {
   const dx = BUG_LOOKS.includes(mood) ? Math.max(-1, Math.min(1, eyes | 0)) : 0;
   const px = (x, y, fill, extra = '') => `<rect x="${x}" y="${y}" width="1.03" height="1.03" fill="${fill}"${extra}/>`;
   const group = (set, shift = 0) => Object.keys(set || {}).filter((k) => BUG_INK[k]).map((k) => set[k].map(([x, y]) => px(x + shift, y, BUG_INK[k])).join('')).join('');
+  const hat = typeof NY !== 'undefined' && NY.on();
   let body = '';
-  BUG_BODY.forEach((row, y) => [...row].forEach((c, x) => { if (c === 'X') body += px(x, y, 'currentColor', y < 2 || y === 8 ? ' opacity=".72"' : ''); }));
+  BUG_BODY.forEach((row, y) => [...row].forEach((c, x) => { if (c === 'X' && !(hat && y < 2)) body += px(x, y, 'currentColor', y < 2 || y === 8 ? ' opacity=".72"' : ''); }));
   let open = group(m.e, dx);
   if (m.look) open += `<g class="pupils">${px(2 + look[0], 4 + look[1], '#2a1408')}${px(7 + look[0], 4 + look[1], '#2a1408')}</g>`;
   // Моргание: глаза закрашиваются цветом тела, остаётся тёмная чёрточка.
@@ -52,6 +64,7 @@ function bugIcon(size = 22, mood = 'calm', look = [1, 0], eyes = 0) {
     const cells = Object.values(m.e).flat().map(([x, y]) => [x + dx, y]);
     shut = cells.map(([x, y]) => px(x, y, 'currentColor')).join('') + [...new Set(cells.map(([x]) => x))].map((x) => px(x, 5, BUG_INK.d)).join('');
   }
+  if (hat) body += BUG_HAT.map((row, i) => [...row].map((c, x) => (HAT_INK[c] ? px(x, i - 2, HAT_INK[c]) : '')).join('')).join('');
   // Лапка: два кадра, их по очереди показывает анимация (style.css, .bug .w1/.w2).
   const wave = m.wave ? m.wave.map((cells, i) => `<g class="w${i + 1}">${cells.map(([x, y]) => px(x, y, 'currentColor')).join('')}</g>`).join('') : '';
   return `<svg class="bug${m.blink ? ' blink' : ''}" data-mood="${mood}" width="${size}" height="${Math.round(size * 9 / 11)}" viewBox="0 0 11 9" shape-rendering="crispEdges" aria-hidden="true">${body}<g class="bo">${open}</g>${shut ? `<g class="bc">${shut}</g>` : ''}${group(m)}${wave}</svg>`;

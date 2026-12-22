@@ -32,7 +32,7 @@ img { display: block; }
 #island {
   position: absolute; top: var(--top); left: 50%;
   width: 178px; height: 36px;
-  transform: translateX(-50%);
+  translate: -50% 0;   /* не transform: его сдвиг умножался бы на scale, и капсула под курсором росла бы только влево */
   border-radius: 18px;
   overflow: hidden;
   transition: width var(--move), height var(--move), margin-left var(--move), border-radius 0.45s ease, top 0.4s ease, opacity 0.25s ease, scale 0.5s var(--spring);
@@ -75,12 +75,14 @@ img { display: block; }
 #island[data-kind="rec"] { --accent: #ff6b61; }
 #island[data-kind="mini"] { --accent: var(--system); }
 #island[data-kind="mini"][data-app="claude"] { --accent: var(--claude); }
-#island[data-mode="compact"]:hover { scale: 1.02; }
+/* Под курсором капсула растёт на 1,5 px в каждую сторону при любой ширине (--w ставит layout): больше — и жидкий фильтр
+   склеил бы её с кружками. Вне островка окно сквозное и не узнаёт, что мышь ушла, :hover залипает — тогда на html стоит away. */
+:where(html:not(.away)) #island[data-mode="compact"]:hover { scale: calc(1 + 3 / var(--w, 272)); }
 #island[data-kind="mini"][data-mode="compact"]:hover, #island[data-kind="mini"][data-mode="compact"]:active { scale: 1; }
 #island[data-mode="compact"]:active { scale: 0.97; }
 #island[data-mode="open"] { border-radius: 34px; }
 #island[data-mode="hidden"] { top: 4px; width: 56px !important; height: 6px; border-radius: 3px; opacity: 0.5; cursor: pointer; }
-#island[data-mode="hidden"]:hover { opacity: 1; width: 72px !important; }
+:where(html:not(.away)) #island[data-mode="hidden"]:hover { opacity: 1; width: 72px !important; }
 
 /* ---------- свёрнутый вид ---------- */
 #compact {
@@ -122,8 +124,10 @@ img { display: block; }
 @keyframes eq { from { transform: scaleY(0.22); } to { transform: scaleY(1); } }
 
 /* Прогресс по контуру */
-#ring { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 0.2s ease; }
-#ring rect { x: 0.9px; y: 0.9px; width: calc(100% - 1.8px); height: calc(100% - 1.8px); rx: 17.1px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; transition: stroke-dasharray 0.5s linear; }
+/* Ширина и высота прямоугольника — атрибутами в index.html, чистые 100 %, а отступ на толщину линии — у самого SVG:
+   размеры из CSS движок постарше (WebView2 131) не пересчитывает, когда капсула меняет ширину, и контур остаётся от прежней. */
+#ring { position: absolute; left: 0.9px; top: 0.9px; width: calc(100% - 1.8px); height: calc(100% - 1.8px); overflow: visible; pointer-events: none; transition: opacity 0.2s ease; }
+#ring rect { rx: 17.1px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; transition: stroke-dasharray 0.5s linear; }
 #island:not([data-mode="compact"]) #ring { opacity: 0; }
 
 /* Вторая задача — кружок рядом */
@@ -138,10 +142,10 @@ img { display: block; }
 #buddy { color: var(--claude); }
 /* При наведении растёт содержимое, а не сам кружок: кружок сдвинут через transform, и его масштаб уводил бы значок в сторону. */
 #buddy > *, #bubble > * { transition: scale 0.25s var(--spring); }
-#buddy.on:hover > * { scale: 1.16; }
+:where(html:not(.away)) #buddy.on:hover > * { scale: 1.16; }
 #buddy.on:active > * { scale: 0.9; }
 #buddy.lit { color: #2a1408; }
-#bubble.on:hover > * { scale: 1.1; }
+:where(html:not(.away)) #bubble.on:hover > * { scale: 1.1; }
 #bubble.on:active > * { scale: 0.92; }
 #bubble img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
 #bubble svg.r { position: absolute; inset: 0; }
@@ -160,7 +164,7 @@ img { display: block; }
 #drop button::after { content: ""; position: absolute; inset: -6px -1px; }      /* зона нажатия — 44 px в высоту */
 #drop button:first-child { color: var(--system); }
 #drop button.t { padding: 0 9px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--muted); }
-#drop button:hover { background: var(--fill-hover); color: var(--text); }
+:where(html:not(.away)) #drop button:hover { background: var(--fill-hover); color: var(--text); }
 #drop button:active { scale: 0.88; }
 #drop.on button { animation: drop 0.5s var(--spring) both; }
 #drop.on button:nth-child(2) { animation-delay: 0.05s; }
@@ -172,7 +176,7 @@ img { display: block; }
 /* ---------- карточка ---------- */
 #card {
   position: absolute; top: 0; left: 50%; width: 680px;
-  transform: translateX(-50%);
+  translate: -50% 0;
   padding: 18px 20px 12px;
   opacity: 0; filter: blur(10px); scale: 0.94; pointer-events: none;
   transition: opacity 0.2s ease, filter 0.25s ease, scale 0.4s ease;
@@ -306,7 +310,7 @@ img { display: block; }
 .pick { width: 100%; height: 44px; padding: 0 8px; border-radius: 14px; display: flex; align-items: center; gap: 12px; text-align: left; transition: background 0.15s ease; }
 .pick:hover { background: var(--fill); }
 .pick img, .pick .mono { width: 26px; height: 26px; border-radius: 7px; object-fit: contain; flex: none; }
-.pick span:nth-of-type(1), .pick img + span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick img + span, .pick .mono + span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tick { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--muted); background: var(--fill); flex: none !important; }
 .tick.on { background: var(--system); color: #0c1424; }
 
@@ -898,3 +902,59 @@ img.art.fresh-img { width: 96px; height: 58px; object-fit: cover; }
 .qapps .cap.small.qx { gap: 7px; }
 .qapps .cap.small.qx svg { color: var(--system); }
 .qapps .cap.small.qx small { color: var(--muted); font-size: 11px; }
+
+/* ---------- раздачи игр (0.32) ---------- */
+.c-gift { color: var(--media-base); font-weight: 600; }
+.freerow { color: var(--media-base); }
+.freerow .grow span { color: var(--muted); }
+.freerow + .set { margin-top: 8px; }
+.freerow small { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.freerow > svg:last-child { color: var(--muted); }
+.fr-list { display: grid; gap: 12px; }
+.fr-list.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fr-list.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fr-card { --accent: var(--media-base); display: flex; flex-direction: column; border-radius: 24px; background: var(--fill); overflow: hidden; }
+.fr-card.big { flex-direction: row; align-items: stretch; }
+.fr-img { position: relative; aspect-ratio: 16 / 9; flex: none; display: grid; place-items: center; overflow: hidden; color: var(--muted); background: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.13)); }
+.fr-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fr-card.big .fr-img { width: 336px; }
+.fr-info { flex: 1; min-width: 0; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; }
+.fr-card.big .fr-info { padding: 16px 18px; justify-content: center; }
+.fr-info .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fr-card.big .title { font-size: 21px; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.fr-store { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--media-base); }
+.fr-store s { color: var(--muted); font-weight: 400; }
+.fr-info .sub { white-space: nowrap; overflow: hidden; }
+.fr-info .buttons { margin-top: auto; padding-top: 10px; gap: 6px; }
+.fr-card.big .buttons { margin-top: 10px; }
+.fr-info .buttons .tab { flex: none; width: 44px; height: 44px; color: var(--muted); }
+.fr-card.got .fr-img img { filter: brightness(0.62) saturate(0.7); }
+.fr-list.n3 .cap { padding: 0 10px; }
+.fr-next { min-height: 56px; display: flex; align-items: center; gap: 14px; }
+.fr-next .fr-mini { width: 78px; flex: none; }
+.fr-next .fr-img { border-radius: 12px; }
+.fr-next .fr-img > svg { width: 18px; height: 18px; }
+.fr-next .grow { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fr-next b { font-weight: 600; font-size: 13.5px; }
+.fr-next small { color: var(--muted); font-size: 12px; }
+.fr-list.n3 .fr-info .cap svg, .fr-list.n3 .fr-left { display: none; }      /* три в ряд — узко: остаются слово и время */
+
+/* ---------- новогодний островок (0.32) ---------- */
+/* −1 px: жидкий слой рисует капсулу чуть выше её рамки, иначе над снегом остаётся чёрная линия. */
+#snow { position: absolute; left: 0; top: -1px; pointer-events: none; image-rendering: pixelated; }
+.nytree { flex: none; }
+.nypill { margin-left: auto; height: 34px; padding: 0 12px 0 10px; border-radius: 17px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background 0.15s ease, color 0.15s ease, scale 0.2s ease; }
+.nypill:hover, .nypill.on { background: var(--fill); color: var(--text); }
+.nypill:active { scale: 0.94; }
+.nyhero .title { font-size: 22px; }
+.nycell { min-height: 96px; align-items: center; gap: 6px; }
+.nycell b { font: 300 42px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.nycell span { color: var(--muted); font-size: 12px; }
+.nygo { --accent: var(--timer); }
+.buttons:has(.nygo) + .set { margin-top: 10px; }
+.nylast { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0 14px; }
+.nylast .sub { font-size: 15px; }
+.nybig { font: 200 148px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -6px; font-variant-numeric: tabular-nums; color: var(--text); }
+.nybig.hot { color: var(--timer); }
+.nybig.beat { animation: nybeat 0.9s var(--spring) both; }
+@keyframes nybeat { from { scale: 1.22; opacity: 0.35; } 40% { opacity: 1; } to { scale: 1; opacity: 1; } }

@@ -30,9 +30,9 @@ const GROUPS = [
   ['sys', 'cpu', 'Система', [['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['scenes', 'wand', 'Сценарии']]],
 ];
 // Страницы без своей подвкладки подсвечивают ту, из которой в них попадают.
-const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip' };
+const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home' };
 const groupOf = (page) => GROUPS.find((g) => g[3].some((x) => x[0] === (PAGE_AS[page] || page))) || null;
-const WIDTH = { idle: 178, idleWeather: 226, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, call: 132 };
+const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, call: 132 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
 // Сервисы, которые удобно держать в мини-окне (предлагаются при добавлении в док).
@@ -113,6 +113,9 @@ const S = {
   hold: '', held: 0,                        // почему сообщения сейчас ждут и сколько пришло
   hintsOn: store.get('hintsOn', true), hint: null, used: store.get('used', {}), hintsSeen: store.get('hintsSeen', []),   // подсказки жучка
   fresh: null,                              // только что скопировал или снял экран — карточка откроется на этом
+  // Раздачи игр (free.js): последний ответ магазинов, о чём уже сказал, что открывал или не нужно, на что смотрел.
+  freeOn: store.get('freeOn', true), free: store.get('free', { at: 0, list: [], errors: {} }), freeSeen: store.get('freeSeen', []), freeGot: store.get('freeGot', {}), freeLook: store.get('freeLook', []),
+  nyMet: store.get('nyMet', 0), nySaw: store.get('nySaw', false),      // Новый год (ny.js): какой уже встретили, смотрел ли салют сам
 };
 
 /* ---------- заметки и списки дел ---------- */
@@ -712,6 +715,11 @@ function quickTry(raw) {
     if (q) return { kind: 'claude', bug: 1, text: `Спросить Claude: «${q.length > 60 ? q.slice(0, 60) + '…' : q}»`, hint: 'Enter — открыть чат, отправишь сам', q };
     if (!appMatches(t).length) return { kind: 'claude', bug: 1, text: 'Открыть Claude', hint: 'Enter — открыть', q: '' };
   }
+  if (/^(?:раздач[аи]|роздач[аі]|халява|что бесплатно|бесплатн\S*(?:\s+(?:игр\S*|ігр\S*))?|безкоштовн\S*(?:\s+ігр\S*)?|free(?:\s+games?)?)$/i.test(t)) {
+    const now = freeNow();
+    return { kind: 'free', ic: 'gift', text: now.length ? `Бесплатно сейчас: ${cut(now.map((g) => g.title).join(', '), 60)}` : 'Раздачи игр: Epic и Steam', hint: 'Enter — открыть' };
+  }
+  if (NY.season() && /^(?:до\s+)?(?:нов(?:ый|ого)\s+год[а]?|нов(?:ий|ого)\s+р[іо]к[у]?|нг|салют|new\s+year)$/i.test(t)) return { kind: 'ny', ic: 'spark', text: NY.left() > 0 ? `До Нового года ${nyShort()}` : `С Новым ${NY.year()} годом!`, hint: 'Enter — отсчёт и салют' };
   const c = calcTry(t);
   if (c) return { kind: 'calc', ic: 'gauge', text: c.text, hint: c.value ? 'Enter — скопировать' : '', value: c.value };
   const apps = appMatches(t);
@@ -757,6 +765,8 @@ function quickRun() {
   if (q.kind === 'trscreen') { done('trscreen'); setTimeout(() => invoke('snip_start', { mode: 'tr' }), 150); return true; }
   if (q.kind === 'askscreen') { done('askscreen'); setTimeout(() => invoke('snip_start', { mode: 'ask' }), 150); return true; }
   if (q.kind === 'claude') { if (el) el.value = ''; S.quick = null; tellClaude(q.q, 'quick'); return true; }
+  // Открыла страницу — она остаётся, пока он не нажмёт Esc или другое окно (как сама строка).
+  if (q.kind === 'free' || q.kind === 'ny') { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
   if (q.kind === 'app') { launchStart(q.app); return true; }
   return false;
 }
@@ -1119,6 +1129,7 @@ function pageGame() {
       return `<div class="proc"><span class="p-name">${esc(p.name.replace(/\.exe$/i, ''))}${p.count > 1 ? `<small>×${p.count}</small>` : ''}</span><span class="p-val">${icon('cpu', 13)}${p.cpu}%</span><span class="p-val">${icon('ram', 13)}${mem(p.ram_mb)}</span>${pick}<button class="cap small ${ask ? 'ask' : ''}" data-a="proc-close" data-v="${esc(p.name)}">${icon('x', 14)}${ask ? 'Точно закрыть?' : 'Закрыть'}</button></div>`;
     }).join('');
   return `
+    ${freeTop()}
     <div class="set">${icon('gamepad', 18)}<span class="grow">Игровой режим<small>в игре вместо капсулы строка с FPS и нагрузкой, сообщения молчат; показать островок — Ctrl+Shift+Пробел</small></span>${sw('game-toggle', S.gameOn, 'Игровой режим')}</div>
     ${S.gameOn ? barSettings() : ''}
     <div class="set">${icon('bolt', 18)}<span class="grow">Максимальная производительность<small>${S.perfFail ? 'в этой Windows такой схемы питания нет — включить не удалось' : S.sc.game ? 'схема питания Windows — включить сейчас вручную' : 'схема питания Windows на время игры; потом выключи — меньше шума и нагрева'}</small></span>${sw('perf-toggle', S.perf, 'Максимальная производительность')}</div>
@@ -1444,7 +1455,7 @@ function helloCheck(why) {
     if (!S.weather && S.city && Date.now() - t0 < 12000) return;
     clearInterval(wait);
     loadDays(() => {
-      notify('hello', 'sun', greet(), '', 40 * 60e3, true);
+      notify('hello', 'sun', nyGreet() || greet(), '', 40 * 60e3, true);
       petMood = 'hello'; petUntil = Date.now() + 8000; showMood();
       invoke('note', { text: `hello shown weather=${!!S.weather} reminders=${todayReminders().length} mouse=${!!(S.periph && S.periph.devices[0])} days=${(S.days || []).length}` });
     });
@@ -1455,7 +1466,7 @@ function eveningCheck(timed) {
   const h = new Date().getHours(), key = S.day.date;
   if (!dayTest && !(h >= S.eveAt || h < 3)) return;
   if (S.eveShown === key || (!dayTest && store.get('eveDay', '') === key)) return;
-  if (S.game || S.rec) return;                                                    // в игре и на записи не отвлекаем
+  if (S.game || S.rec || nyHush()) return;                                        // в игре, на записи и в новогоднюю полночь не отвлекаем
   if (!dayTest && (S.day.idle > 120 || S.day.pc < 20 * 60)) return;              // отошёл — подождём; почти не был — нечего подводить
   S.eveShown = key; store.set('eveDay', key);
   loadDays(() => {
@@ -1600,11 +1611,12 @@ function pageHello(cur) {
   return `
     <div class="hl-top">
       <div class="hl-bug">${bugIcon(44, 'hello')}</div>
-      <div class="grow"><div class="title">${esc(greet())}</div><div class="sub">${icon('calendar', 14)}${esc(date.charAt(0).toUpperCase() + date.slice(1))}${S.city && w ? ` · ${esc(S.city.name)}` : ''}</div>
+      <div class="grow"><div class="title">${esc(nyGreet() || greet())}</div><div class="sub">${icon('calendar', 14)}${esc(date.charAt(0).toUpperCase() + date.slice(1))}${S.city && w ? ` · ${esc(S.city.name)}` : ''}${nyDate()}</div>
         ${rain ? `<div class="wx-soon wet">${icon(/снег/.test(rain) ? 'snow' : 'rain', 14)}${esc(rain)}</div>` : w ? `<div class="wx-soon">${icon('check', 14)}${sky(w.code, w.day)[1]}, без осадков в ближайшие часы</div>` : ''}</div>
       ${weather}
     </div>
     <div class="tiles ${tiles.length === 3 ? 'three' : 'two'}">${tiles.join('')}</div>
+    ${freeRow()}
     <div class="buttons"><button class="cap claude grow" data-a="claude-plan" data-v="${cur.id}" title="Откроется чат с Claude: погода и напоминания уже в поле. Поправишь и отправишь сам">${bugIcon(22, 'hello')}Спланировать день с Claude</button>
       <button class="cap" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего дня</button></div>`;
 }
@@ -1640,7 +1652,7 @@ let restAt = 0, restTip = 0, breakTest = false;      // раньше этого 
 function breakCheck() {
   const d = S.day;
   if (!S.breakOn || !d || d.streak == null || (isDemo && !breakTest)) return;
-  if (S.game || S.rec || S.callApp || d.film || focusNow()) return;          // игра, запись, звонок, кино, фокус — не время
+  if (S.game || S.rec || S.callApp || d.film || focusNow() || nyHush()) return;      // игра, запись, звонок, кино, фокус, новогодняя полночь — не время
   if (S.timers.some((t) => t.rest && !t.done) || S.notices.some((n) => n.key === 'rest')) return;
   if (store.get('restSkip', '') === dayKey()) return;                         // «Не сегодня»
   const every = breakTest ? 150 : S.breakEvery * 60;
@@ -2277,7 +2289,7 @@ const QUICK_HELP = [
   ['timer', 'таймер 25', 'таймер 25'], ['focus', 'фокус 50', 'фокус 50', 'сообщения ждут'], ['bell', 'напомни в 18:00 позвонить', 'напомни в 18:00 …'],
   ['gauge', '15% от 2400', '15% от 2400'], ['gauge', '100 usd в eur', '100 usd в eur'], ['translate', 'перевод good morning', 'перевод good morning'],
   ['crop', 'перевод', 'перевод', 'с экрана'], ['spark', 'claude ', 'claude …', 'вопрос Claude'], ['crop', 'claude экран', 'claude экран'],
-  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['open', 'telegram', 'telegram', 'открыть программу'],
+  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['open', 'telegram', 'telegram', 'открыть программу'],
 ];
 
 /* ---------- загрузки из браузера ---------- */
@@ -2612,6 +2624,7 @@ island.addEventListener('pointermove', () => { if (S.drop) dropMove = Date.now()
 let cursorIn = !T;
 listen('hit', (e) => {
   cursorIn = !!e.payload;
+  document.documentElement.classList.toggle('away', !cursorIn);
   if (!cursorIn && S.dropHover != null) { S.dropHover = null; render(); }
 });
 function dropTick() {
@@ -2775,17 +2788,19 @@ function flow(ms = 1500) {
   if (!flowing) { flowing = true; requestAnimationFrame(sync); }
 }
 function sync() {
-  let shape = null;
+  let shape = null, radius = 0;
   for (const [el, twin] of twins) {
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
     const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
     twin.style.transform = `translate(${r.left}px, ${r.top}px)`;
     twin.style.width = r.width + 'px'; twin.style.height = r.height + 'px';
-    twin.style.borderRadius = (parseFloat(cs.borderTopLeftRadius) || 0) * k + 'px';
+    const round = (parseFloat(cs.borderTopLeftRadius) || 0) * k;
+    twin.style.borderRadius = round + 'px';
     twin.style.opacity = cs.opacity;
-    if (el === island) shape = r;
+    if (el === island) { shape = r; radius = round; }
   }
   danceFrame(shape);
+  Snow.follow(shape, radius);
   if (performance.now() < flowUntil) requestAnimationFrame(sync); else flowing = false;
 }
 ['transitionrun', 'animationstart', 'mouseover', 'mouseout', 'pointerdown', 'pointerup'].forEach((type) => document.addEventListener(type, () => flow(900), true));
@@ -2808,6 +2823,7 @@ function danceCheck() {
   if (want) danceLoop(); else flow(600);
 }
 Motion.onChange(() => { danceCheck(); render(); });   // движение сменили в «Настройках» или в Windows
+NY.onChange(() => { lastMood = ''; showMood(); flow(300); render(); });
 function danceLoop() {
   if (!D.on) return;
   flow(200);
@@ -2903,6 +2919,7 @@ function signature(list, cur) {
     JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
+    S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
   ]);
 }
 
@@ -3000,6 +3017,8 @@ function compactHTML(cur) {
   if (S.toast) {
     ic = S.toast.art || icon(S.toast.icon); label = S.toast.html || esc(S.toast.label);
     val = (S.toast.level == null ? '' : `<span class="lvl"><i style="width:${clamp(S.toast.level) * 100}%"></i></span>`) + (S.toast.badge ? `<kbd class="c-kbd">${esc(S.toast.value)}</kbd>` : esc(S.toast.value));
+  } else if (!cur && nyEve()) {
+    ic = nyTree(18); label = '<span>Новый год через</span> <b data-b="nycap"></b>'; val = '<span data-b="now"></span>';
   } else if (!cur) {
     const w = S.weather;
     ic = w ? icon(sky(w.code, w.day)[0]) : icon('calendar');
@@ -3029,6 +3048,9 @@ function compactHTML(cur) {
     val = w ? `<b>${deg(w.t)}</b>` : icon('info', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'day') {
     ic = icon('chart'); label = esc(cur.n.title); val = S.day ? `<b>${hmShort(S.day.pc)}</b>` : icon('info', 16);
+  } else if (cur.kind === 'notice' && cur.n.key === 'free') {
+    const g = freeById(cur.n.game) || { store: 'epic', to: 0 };
+    ic = `<span class="c-gift">${icon('gift')}</span>`; label = `${cur.n.last ? 'Скоро кончится' : 'Бесплатно'} <span>· ${esc(cur.n.title)}</span>`; val = `<span class="c-gift">${FREE_NAME[g.store]}</span>`;
   } else if (cur.kind === 'notice') {
     ic = icon(cur.n.ic); label = esc(cur.n.title); val = icon('info', 16);
   } else if (cur.kind === 'alarm') {
@@ -3094,6 +3116,7 @@ function pageAct(cur) {
   if (cur.kind === 'notice' && cur.n.key === 'msg') return pageMsgs(cur);
   if (cur.kind === 'notice' && cur.n.key === 'game-over') return pageGameOver(cur);
   if (cur.kind === 'notice' && cur.n.key === 'hint') return pageHint(cur);
+  if (cur.kind === 'notice' && cur.n.key === 'free') return pageFree();
   if (cur.kind === 'notice' && cur.n.key === 'eve-first') {
     return `
       <div class="row"><div class="art">${icon('moon', 26)}</div><div class="grow"><div class="title">${esc(cur.n.title)}</div><div class="sub wrap">${esc(cur.n.text)} · ползунок «Яркость» — в «Управлении»</div></div></div>
@@ -3226,6 +3249,7 @@ function pageHome() {
       <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
       <button class="tile" data-a="page" data-v="clip" aria-label="Буфер обмена">${clip}</button>
     </div>
+    ${freeRow()}
     ${shelfRow()}
     ${devRow()}
     ${dayRow()}
@@ -3356,6 +3380,8 @@ function pageSettings() {
     <div class="set">${icon('sunrise', 18)}<span class="grow">Утро: погода, напоминания и заряд мыши<small>при первом включении за день, тихо в капсуле</small></span><button class="switch ${S.helloOn ? 'on' : ''}" data-a="hello-on" role="switch" aria-checked="${S.helloOn}" aria-label="Утренняя сводка"><i></i></button></div>
     <div class="set">${icon('chart', 18)}<span class="grow">Вечер: «День в цифрах»<small>${S.dayOff ? 'подсчёт выключен — включается на странице «Сегодня»' : 'время за ПК, в играх и с музыкой · считается только на этом ПК'}</small></span><button class="cap small" data-a="eve-at" aria-label="Во сколько показывать итоги">${icon('clock', 14)}${S.eveAt}:00</button><button class="switch ${S.eveOn ? 'on' : ''}" data-a="eve-on" role="switch" aria-checked="${S.eveOn}" aria-label="Вечерние итоги"><i></i></button></div>
     <div class="set">${icon('clock', 18)}<span class="grow">Перерывы: жучок напомнит размяться<small>${S.breakOn ? `после ${hm(S.breakEvery * 60)} за компьютером без перерыва · молчит в играх, звонках и кино` : 'выключено'}</small></span><button class="cap small" data-a="break-every" aria-label="Через сколько напоминать">${icon('timer', 14)}${hmShort(S.breakEvery * 60)}</button><button class="switch ${S.breakOn ? 'on' : ''}" data-a="break-on" role="switch" aria-checked="${S.breakOn}" aria-label="Напоминать о перерывах"><i></i></button></div>
+    <div class="set">${icon('gift', 18)}<span class="grow">Раздачи игр: сказать, что стало бесплатно<small>${S.freeOn ? 'Epic и Steam · тихо, один раз про каждую · во время игры молчу' : 'выключено — магазины не спрашиваю'}</small></span><button class="cap small" data-a="page" data-v="free">${icon('chev', 14)}Открыть</button><button class="switch ${S.freeOn ? 'on' : ''}" data-a="free-on" role="switch" aria-checked="${S.freeOn}" aria-label="Раздачи игр"><i></i></button></div>
+    ${nySet()}
     <div class="set">${icon('bell', 18)}<span class="grow">Сообщения из мессенджеров в островке<small>${esc(msgSub())}${S.msgMute.length ? ` · скрыто программ: ${S.msgMute.length}` : ''}</small></span>${S.msgMute.length ? '<button class="cap small" data-a="msg-unmute">Показывать все</button>' : ''}${S.msgOn && S.msgAccess === 'denied' ? `<button class="cap small" data-a="msg-settings">${icon('gear', 14)}Параметры</button>` : ''}<button class="switch ${S.msgOn ? 'on' : ''}" data-a="msg-on" role="switch" aria-checked="${S.msgOn}" aria-label="Сообщения из мессенджеров"><i></i></button></div>
     <div class="set">${icon('wand', 18)}<span class="grow">Сценарии: игра, вечер, фокус, созвон<small>что Saar делает сам — включить и выключить по одному</small></span><button class="cap small" data-a="page" data-v="scenes">${icon('chev', 14)}Открыть</button></div>
     <div class="set">${bugIcon(20, 'curious')}<span class="grow">Подсказки жучка<small>не чаще раза в день — функция, которой ты ещё не пользовался; знакомое не повторяет</small></span><button class="switch ${S.hintsOn ? 'on' : ''}" data-a="hints" role="switch" aria-checked="${S.hintsOn}" aria-label="Подсказки жучка"><i></i></button></div>
@@ -3461,15 +3487,15 @@ function cardHTML(list, cur, page) {
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl()
-    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : pageHome();
+    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : page === 'free' ? pageFree() : page === 'ny' ? pageNy() : pageHome();
   // Вкладки сверху: пять дел с подписями и шестерёнка «Настроек»; под ними — подвкладки этого дела.
-  const as = PAGE_AS[page] || page, grp = groupOf(page);
+  const as = page === 'ny' ? page : PAGE_AS[page] || page, grp = groupOf(page);      // у «Нового года» горит своя кнопка справа
   const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
   const pageV = (v) => (v === 'weather' && !S.city && T ? 'city' : v);
   const nav = GROUPS.map(([g, ic, label, pages]) => `<button class="nt ${grp && grp[0] === g ? 'on' : ''}" data-a="page" data-v="${pageV(pages[0][0])}">${icon(ic, 21)}<span>${label}</span></button>`).join('')
     + `<button class="nt gear ${page === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Настройки" title="Настройки">${icon('gear', 22)}${updDot ? '<i class="nt-dot" aria-label="Есть обновление"></i>' : ''}</button>`;
   const count = (v) => { const n = v === 'clip' ? S.clips.length + S.clipImgs.length : v === 'shelf' ? S.shelf.length : 0; return n ? `<small>${n}</small>` : ''; };
-  const sub = grp && grp[3].length > 1 ? `<div class="subnav" data-g="${grp[0]}">${grp[3].map(([v, ic, label]) => `<button class="st ${as === v ? 'on' : ''}" data-a="page" data-v="${pageV(v)}">${icon(ic, 15)}<span>${label}</span>${count(v)}</button>`).join('')}</div>` : '';
+  const sub = grp && grp[3].length > 1 ? `<div class="subnav" data-g="${grp[0]}">${grp[3].map(([v, ic, label]) => `<button class="st ${as === v ? 'on' : ''}" data-a="page" data-v="${pageV(v)}">${icon(ic, 15)}<span>${label}</span>${count(v)}</button>`).join('')}${grp[0] === 'home' ? nyPill() : ''}</div>` : '';
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
   const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="Новый таймер">${icon('timer')}<sup>+</sup></button>`;
   const player = page === 'act' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Плеер</button>` : '';
@@ -3510,6 +3536,7 @@ function update(list = stack(), cur = topOf(list)) {
     const chart = $('[data-b="chart"]');
     if (chart) chart.innerHTML = spark(S.cpuHist, 'var(--system)') + (s.gpu ? spark(S.gpuHist, 'var(--media-base)') : '');
   }
+  nyUpdate(set);
   S.dls.forEach((d) => set('dl' + d.id, `${bytes(d.size)} · ${speed(d.speed)}`));
   // Загрузка: сколько осталось, неизвестно — по контуру бежит огонёк.
   const spin = !!(cur && cur.kind === 'dl' && !S.toast && S.kind !== 'mini');
@@ -3559,8 +3586,8 @@ function layout(list = stack()) {
     island.style.width = ''; island.style.height = '';
     rect = S.game ? [0, 0, 0, 0] : [(WIN_W - 120) / 2, 0, 120, 16];      // в игре клики проходят насквозь
   } else {
-    w = S.kind === 'idle' && S.weather ? WIDTH.idleWeather : WIDTH[S.kind] || WIDTH.idle;
-    island.style.width = w + 'px'; island.style.height = '';
+    w = S.kind === 'idle' && nyEve() ? WIDTH.idleNy : S.kind === 'idle' && S.weather ? WIDTH.idleWeather : WIDTH[S.kind] || WIDTH.idle;
+    island.style.width = w + 'px'; island.style.height = ''; island.style.setProperty('--w', w);
     // Слева — значок Claude, справа — кружок задачи или капля с действиями; вся группа остаётся по центру.
     // Зазор 11 px: при меньшем «жидкий» фильтр склеивает соседей и в покое.
     const dw = droplet.offsetWidth, right = hasDrop ? 11 + dw : hasBubble ? 47 : 0;
@@ -3601,12 +3628,14 @@ function setMode(mode) {
   render();
   invoke('note', { text: `mode=${mode} kind=${S.kind}` });
 }
-function go(page) {
+// keep — страницу открыла строка Alt+Пробел: клавиатура остаётся у Saar, закроет страницу Esc или другое окно.
+function go(page, keep) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
   if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); loadPm(); }
   if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); loadRadios(); loadScreens(); }
   if (page === 'pc') loadClean();
+  if (page === 'free') { used('free'); if (T && Date.now() - Math.max(S.free.at, freeAskAt) > 20 * 60e3) loadFree('page'); }
   if (page === 'day') { loadDays(); if (S.day) store.set('dayOpen', S.day.date); }
   if (page === 'scenes') { used('scenes'); loadScreens(); }
   if (page !== 'note') S.noteRename = null;
@@ -3615,7 +3644,8 @@ function go(page) {
   S.remError = false;
   if (page === 'settings') { invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); }); invoke('quick_hotkey').then((ok) => { S.quickHot = !!ok; render(); }).catch(() => {}); }
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
-  if (!['city', 'add', 'note', 'new', 'clip', 'text', 'home', 'ai'].includes(page)) typing(false);
+  // Перешёл мышью на страницу без полей — строка Alt+Пробел закончилась, и её «ушёл в другое окно» карточку уже не свернёт.
+  if (!keep && !['city', 'add', 'note', 'new', 'clip', 'text', 'home', 'ai'].includes(page)) { quickSession = false; typing(false); }
   S.clipQuery = ''; S.textDone = ''; S.confirm = null;
   S.copied = -1;
   render();
@@ -3836,6 +3866,14 @@ const actions = {
   'snip-gt': () => { if (S.snip && S.snip.text) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(S.snip.text), title: 'Google Переводчик' }); },
   'tr-key': () => { S.trKey = !S.trKey; store.set('trKey', S.trKey); invoke('tr_hotkey', { on: S.trKey }).then((ok) => { S.trHot = !!ok; render(); }); render(); },
   'qr-copy': () => { if (!S.qr) return; ownCopy = S.qr.url; invoke('copy_text', { text: S.qr.url }); S.qrCopied = true; render(); },
+  // Раздачи: страница игры — в Steam, если он стоит (там он уже вошёл), иначе в браузере.
+  'ny-on': () => { NY.set(!NY.on()); invoke('note', { text: `ny on=${NY.on()}` }); if (!NY.on() && S.page === 'ny') go('home'); },
+  'ny-salute': () => { S.nySaw = true; store.set('nySaw', true); setMode('compact'); toast('spark', NY.left() > 0 ? 'С наступающим!' : 'С Новым годом!', String(NY.year())); salute(); },
+  'free-get': (v) => { const g = freeById(v); if (!g) return; invoke('note', { text: `free open ${g.app || g.url}` }); invoke('launch_app', { path: g.app || g.url }); freeGone(v); setMode('compact'); render(); },
+  'free-web': (v) => { const g = freeById(v); if (!g) return; invoke('launch_app', { path: g.url }); freeGone(v); setMode('compact'); render(); },
+  'free-skip': (v) => { freeGone(v); render(); },
+  'free-refresh': () => loadFree('page'),
+  'free-on': () => { S.freeOn = !S.freeOn; store.set('freeOn', S.freeOn); if (S.freeOn) loadFree('page'); render(); },
   'qr-open': () => { if (!S.qr) return; invoke('launch_app', { path: S.qr.url }); setMode('compact'); },
   'tip-copy': (v) => { const t = S.tip; const text = t && (v === 'out' ? t.out : t[v]); if (!text) return; ownCopy = text; invoke('copy_text', { text }); S.tipCopied = v; render(); },
   tips: () => { S.tips = !S.tips; store.set('tips', S.tips); render(); },
@@ -4293,6 +4331,8 @@ setInterval(() => {
   if (S.toast && Date.now() > S.toast.until) S.toast = null;
   if (S.mode === 'open' && S.page === 'control' && Date.now() - S.radiosAt > 6000) loadRadios();
   if (S.updLater && !S.game) updNotice();
+  freeTick();
+  nyTick();
   render();
 }, 500);
 setInterval(loadWeather, 15 * 60e3);
@@ -4307,6 +4347,10 @@ setInterval(loadWeather, 15 * 60e3);
   dayTest = !!(boot && boot.dayTest) || (!T && (qs.has('hello') || qs.has('evening')));
   breakTest = !!(boot && boot.breakTest) || (!T && qs.has('rest'));
   sceneTest = !!(boot && boot.sceneTest) || (!T && qs.has('scene'));
+  freeTest = !!(boot && boot.freeTest);
+  // Просмотр в браузере: ?ny=70 — до Нового года 70 секунд (на GitHub — SAAR_NY_TEST).
+  const nySec = (boot && boot.nyTest) || (!T && +qs.get('ny')) || 0;
+  if (nySec) { nyTest = true; NY.pretend(nySec); }
   if (!T || (boot && boot.demo)) demo();
   if (sceneTest) { S.gameClose = { ...S.gameClose, 'powershell.exe': ['SaarAsk.exe', 'SaarTray.exe', 'msedge.exe'] }; S.gamePower = true; S.used = {}; S.hintsSeen = []; EVE_RAMP = 60e3; }
   if (S.gameSess) S.gameSess = { left: [], ...S.gameSess, pid: 0 };      // Saar перезапустился посреди игры: дальше узнаём её по имени файла
@@ -4332,6 +4376,7 @@ setInterval(loadWeather, 15 * 60e3);
   if (selftest && T) findLyrics('Yesterday', 'The Beatles', 0).then((l) => invoke('note', { text: `lyrics probe ok lines=${l ? l.length : 0}` })).catch((e) => invoke('note', { text: 'lyrics probe error ' + e }));
   loadWeather();
   loadDays();
+  freeStart();
   if (S.msgOn && T) msgEnable(true);
   // Первое включение за день: Saar запустился вместе с Windows — поздороваться (если сегодня ещё не здоровался).
   if (T || qs.has('hello')) setTimeout(() => helloCheck('start'), T ? 2500 : 300);

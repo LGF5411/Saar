@@ -7,6 +7,7 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, BOOL, HANDLE, HLOCAL, LocalFree};
+use windows::Win32::Globalization::GetUserDefaultGeoName;
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::NetworkManagement::IpHelper::{IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY};
 use windows::Win32::NetworkManagement::NetManagement::{
@@ -187,6 +188,22 @@ pub fn run_elevated(exe: &str, args: &str, wait_ms: u32) -> Result<u32, u32> {
         let _ = CloseHandle(info.hProcess);
         Ok(code)
     }
+}
+
+/// Страна из «Региона» Windows двумя буквами («EE»); не узнали — пустая строка.
+pub fn country() -> String {
+    let mut name = [0u16; 16];
+    let len = unsafe { GetUserDefaultGeoName(&mut name) };
+    String::from_utf16_lossy(&name[..(len.max(1) as usize - 1).min(name.len())])
+}
+
+/// Стоит ли программа, которая открывает ссылки вида «steam://…».
+pub fn handles_links(protocol: &str) -> bool {
+    use winreg::{enums::HKEY_CLASSES_ROOT, RegKey};
+    RegKey::predef(HKEY_CLASSES_ROOT)
+        .open_subkey(format!("{protocol}\\shell\\open\\command"))
+        .and_then(|key| key.get_value::<String, _>(""))
+        .is_ok_and(|command| !command.trim().is_empty())
 }
 
 /// Пинг (эхо-запрос ICMP) до адреса: время ответа в мс. Обычному пользователю Windows это разрешает.

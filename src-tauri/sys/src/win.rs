@@ -46,7 +46,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetIconInfo, GetSystemMetrics, GetWindow,
     GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
     PrivateExtractIconsW, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HICON, ICONINFO,
-    SM_CXSCREEN, SM_CYSCREEN, SW_RESTORE, SW_SHOWNORMAL, WS_CAPTION, WS_EX_TOOLWINDOW,
+    SM_CXSCREEN, SM_CYSCREEN, SW_RESTORE, SW_SHOWNORMAL, WS_CAPTION, WS_EX_TOOLWINDOW, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SetWindowPos,
 };
 
 /// Вызвать один раз в каждом потоке, который обращается к системе.
@@ -304,6 +304,15 @@ pub fn activate_window(hwnd: isize) {
         return;
     }
     bring_forward(hwnd);
+}
+
+/// Поднять окно над остальными «поверх всех», не забирая фокус. Повторное always_on_top(true) этого не делает:
+/// библиотека окон видит, что признак уже стоит, и пропускает вызов.
+pub fn raise(hwnd: isize) {
+    let hwnd = HWND(hwnd as _);
+    if !hwnd.0.is_null() {
+        let _ = unsafe { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    }
 }
 
 fn shell_open(target: &str) {
