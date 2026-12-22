@@ -545,16 +545,27 @@ static SNIP_PREV: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsiz
 /// Номер буфера обмена после того, как его заполнил сам Saar (снимок, текст с экрана, цвет, QR, картинка из истории):
 /// такое попадает в историю, но подсказок «перевести?» не вызывает — результат уже на экране.
 static OWN_CLIP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Пока своё кладётся и записывается его номер, спрашивать, своё ли в буфере, рано.
+static OWN_TURN: Mutex<()> = Mutex::new(());
+/// Это содержимое буфера положил сам Saar?
+fn clip_is_own(seq: u32) -> bool {
+    let _turn = OWN_TURN.lock().unwrap();
+    seq == OWN_CLIP.load(Ordering::Relaxed)
+}
 /// Положить в буфер своё (`put`) и запомнить номер. Не вышло — буфер целую секунду держала другая программа, там по-прежнему чужое.
 fn own_clip(put: impl FnOnce() -> bool) -> bool {
     let start = Instant::now();
     if !saar_sys::clipboard_ready() {
         selftest("clip own waits".to_string());
     }
-    let ok = put();
-    if ok {
-        OWN_CLIP.store(saar_sys::clipboard_seq(), Ordering::Relaxed);
-    }
+    let ok = {
+        let _turn = OWN_TURN.lock().unwrap();
+        let ok = put();
+        if ok {
+            OWN_CLIP.store(saar_sys::clipboard_seq(), Ordering::Relaxed);
+        }
+        ok
+    };
     selftest(format!("clip own ok={ok} ms={}", start.elapsed().as_millis()));
     ok
 }
@@ -3706,13 +3717,13 @@ fn poll_loop(app: AppHandle) {
                 let text: String = text.chars().take(4000).collect();
                 // Буфер сменился, пока читали, — новое разберём на следующем круге.
                 if !text.trim().is_empty() && saar_sys::clipboard_seq() == seq {
-                    let own = seq == OWN_CLIP.load(Ordering::Relaxed);
+                    let own = clip_is_own(seq);
                     selftest(format!("clip len={} own={own}", text.chars().count()));
                     let _ = app.emit("clip", serde_json::json!({ "text": text, "own": own }));
                 }
             } else if let Some(shot) = saar_sys::clipboard_image() {
                 if saar_sys::clipboard_seq() == seq {
-                    clip_image(&app, shot, seq == OWN_CLIP.load(Ordering::Relaxed));
+                    clip_image(&app, shot, clip_is_own(seq));
                 }
             }
         }

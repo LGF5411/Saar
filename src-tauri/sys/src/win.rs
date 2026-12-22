@@ -1,3 +1,4 @@
+use super::clip::{self, Clip};
 use super::who::{judge, Front, Full};
 use super::{App, Audio, AudioOut, Media, Power, Shot};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -9,12 +10,11 @@ use windows::Media::Control::{
 };
 use windows::Storage::Streams::DataReader;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{BOOL, CloseHandle, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{BOOL, CloseHandle, HGLOBAL, HWND, LPARAM, POINT, RECT};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
-    RegisterClipboardFormatW, SetClipboardData,
+    GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, RegisterClipboardFormatW,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, GetPixel, MonitorFromWindow, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -482,9 +482,7 @@ pub fn clipboard_seq() -> u32 {
 /// Текст из буфера обмена (если там текст).
 pub fn clipboard_text() -> Option<String> {
     unsafe {
-        if !crate::shelf::open_clipboard() {
-            return None;
-        }
+        let _clip = Clip::read()?;
         let mut text = None;
         if let Ok(handle) = GetClipboardData(CF_UNICODETEXT) {
             let global = HGLOBAL(handle.0);
@@ -498,7 +496,6 @@ pub fn clipboard_text() -> Option<String> {
                 let _ = GlobalUnlock(global);
             }
         }
-        let _ = CloseClipboard();
         text
     }
 }
@@ -520,9 +517,7 @@ pub fn clipboard_private() -> bool {
     }
     // Флажки-числа: 0 — «не запоминать». Прочитать не вышло — считаем, что нельзя.
     unsafe {
-        if !crate::shelf::open_clipboard() {
-            return true;
-        }
+        let Some(_clip) = Clip::read() else { return true };
         let read = |f: u32| -> Option<u32> {
             let handle = GetClipboardData(f).ok()?;
             let global = HGLOBAL(handle.0);
@@ -536,32 +531,14 @@ pub fn clipboard_private() -> bool {
         };
         let history = has_history.then(|| read(history_f).unwrap_or(0));
         let cloud = has_cloud.then(|| read(cloud_f).unwrap_or(0));
-        let _ = CloseClipboard();
         crate::clip_is_private(false, false, history, cloud)
     }
 }
 
 /// Положить текст в буфер обмена.
 pub fn set_clipboard_text(text: &str) -> bool {
-    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-    unsafe {
-        if !crate::shelf::take_clipboard() {
-            return false;
-        }
-        let mut ok = false;
-        if EmptyClipboard().is_ok() {
-            if let Ok(global) = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2) {
-                let ptr = GlobalLock(global) as *mut u16;
-                if !ptr.is_null() {
-                    std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
-                    let _ = GlobalUnlock(global);
-                    ok = SetClipboardData(CF_UNICODETEXT, HANDLE(global.0)).is_ok();
-                }
-            }
-        }
-        let _ = CloseClipboard();
-        ok
-    }
+    let wide: Vec<u8> = text.encode_utf16().chain(std::iter::once(0)).flat_map(u16::to_le_bytes).collect();
+    clip::put(CF_UNICODETEXT, &wide)
 }
 
 /* ---------- микрофон ---------- */
@@ -802,24 +779,7 @@ pub fn set_clipboard_image(shot: &Shot) -> bool {
             data[to + i * 4 + 3] = 255;
         }
     }
-    unsafe {
-        if !crate::shelf::take_clipboard() {
-            return false;
-        }
-        let mut ok = false;
-        if EmptyClipboard().is_ok() {
-            if let Ok(global) = GlobalAlloc(GMEM_MOVEABLE, data.len()) {
-                let ptr = GlobalLock(global) as *mut u8;
-                if !ptr.is_null() {
-                    std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
-                    let _ = GlobalUnlock(global);
-                    ok = SetClipboardData(CF_DIB, HANDLE(global.0)).is_ok();
-                }
-            }
-        }
-        let _ = CloseClipboard();
-        ok
-    }
+    clip::put(CF_DIB, &data)
 }
 
 /// Распознать текст на картинке встроенным в Windows распознавателем (языки — из настроек системы).
