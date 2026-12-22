@@ -255,7 +255,7 @@ img { display: block; }
 
 /* Главная: плитки погоды и компьютера, док приложений */
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.tile { min-height: 104px; padding: 13px 14px; border-radius: 22px; background: var(--fill); text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 4px; transition: background 0.15s ease, scale 0.2s ease; }
+.tile { min-height: 104px; padding: 13px 14px; border-radius: 22px; background: var(--fill); text-align: left; display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 4px; transition: background 0.15s ease, scale 0.2s ease; }
 .tile:hover { background: var(--fill-hover); }
 .tile:active { scale: 0.97; }
 .t-top { display: flex; align-items: center; gap: 9px; color: var(--system); }

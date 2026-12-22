@@ -1509,6 +1509,7 @@ function dayKey(d = new Date()) { const x = new Date(d.getTime() - 5 * 3600e3); 
 const hm = (secs) => { const m = Math.round((secs || 0) / 60); return m < 1 ? 'меньше минуты' : m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ' ' + (m % 60) + ' мин' : ''}`; };
 const hmShort = (secs) => { const m = Math.round((secs || 0) / 60); return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ' ' + (m % 60) + ' м' : ''}`; };
 const greet = (h = new Date().getHours()) => (h >= 5 && h < 12 ? 'Доброе утро' : h >= 12 && h < 17 ? 'Добрый день' : h >= 17 && h < 23 ? 'Добрый вечер' : 'Доброй ночи');
+const eveNow = (h = new Date().getHours()) => h >= 17 && h < 23;      // первый раз за день сел за ПК вечером — и планы на вечер
 const topOfMap = (map, n = 3) => Object.entries(map || {}).sort((a, b) => b[1] - a[1]).slice(0, n);
 function todayReminders() {
   const end = new Date(); end.setHours(23, 59, 59, 999);
@@ -1628,7 +1629,7 @@ function morningStory() {
   if (rems.length) lines.push(`напоминания: ${rems.map((r) => `${clock(new Date(r.at))} ${r.text}`).join('; ')}`);
   const y = dayOf(dayKey(new Date(Date.now() - 864e5)));
   if (y && y.pc >= 60) lines.push(`вчера за компьютером ${hm(y.pc)}${y.game >= 60 ? `, из них игры ${hm(y.game)}` : ''}`);
-  return `${greet()}! Помоги мне спланировать день. Сегодня ${date}.${lines.length ? '\n' + lines.map((l) => '— ' + l).join('\n') : ''}\nСпроси, что у меня сегодня главное, и давай вместе составим простой план.`;
+  return `${greet()}! Помоги мне спланировать ${eveNow() ? 'вечер' : 'день'}. Сегодня ${date}.${lines.length ? '\n' + lines.map((l) => '— ' + l).join('\n') : ''}\nСпроси, что у меня сегодня главное, и давай вместе составим простой план.`;
 }
 // Открыть Claude с готовым текстом (адрес claude.ai/new?q= только подставляет его в поле).
 function tellClaude(text, why) {
@@ -1705,8 +1706,8 @@ function pageHello(cur) {
     </div>
     <div class="tiles ${tiles.length === 3 ? 'three' : 'two'}">${tiles.join('')}</div>
     ${freeRow()}
-    <div class="buttons"><button class="cap claude grow" data-a="claude-plan" data-v="${cur.id}" title="Откроется чат с Claude: погода и напоминания уже в поле. Поправишь и отправишь сам">${bugIcon(22, 'hello')}Спланировать день с Claude</button>
-      <button class="cap" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего дня</button></div>`;
+    <div class="buttons"><button class="cap claude grow" data-a="claude-plan" data-v="${cur.id}" title="Откроется чат с Claude: погода и напоминания уже в поле. Поправишь и отправишь сам">${bugIcon(22, 'hello')}Спланировать ${eveNow() ? 'вечер' : 'день'} с Claude</button>
+      <button class="cap" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего ${eveNow() ? 'вечера' : 'дня'}</button></div>`;
 }
 function dayFoot() {
   if (S.dayOff) return '';
@@ -2564,7 +2565,7 @@ function watchStats(s) {
     if (!cond) told[key].since = 0; else if (!told[key].since) told[key].since = now;
     if (cond && now - told[key].since >= 19e3 && now - told[key].at > 15 * 60e3) { told[key].at = now; make(); }
   };
-  once('ram', s.ram >= 92, () => notify('ram', 'ram', `Память почти заполнена · ${s.ram}%`, `${s.ram_used_gb.toFixed(1)} из ${Math.round(s.ram_total_gb)} ГБ занято`));
+  once('ram', s.ram >= 92, () => notify('ram', 'ram', `Память почти заполнена · ${s.ram}%`, `${s.ram_used_gb.toFixed(1).replace('.', ',')} из ${Math.round(s.ram_total_gb)} ГБ занято`));
   once('gpu', s.gpu && s.gpu.temp >= 87, () => notify('gpu', 'temp', `Видеокарта нагрелась · ${s.gpu.temp}°`, s.gpu.name));
   once('cpu', s.cpu >= 97, () => notify('cpu', 'cpu', `Процессор загружен · ${s.cpu}%`, 'Уже больше 20 секунд'));
 }
@@ -3676,7 +3677,7 @@ function update(list = stack(), cur = topOf(list)) {
   if (s && S.mode === 'open') {
     set('cpu', s.cpu + '%'); width('cpubar', s.cpu / 100);
     set('ram', s.ram + '%'); width('rambar', s.ram / 100);
-    set('ramgb', `${s.ram_used_gb.toFixed(1)} из ${Math.round(s.ram_total_gb)} ГБ`);
+    set('ramgb', `${s.ram_used_gb.toFixed(1).replace('.', ',')} из ${Math.round(s.ram_total_gb)} ГБ`);
     if (s.gpu) {
       set('gpu', s.gpu.load + '%'); width('gpubar', s.gpu.load / 100);
       set('gpuinfo', `${s.gpu.temp}° · память ${s.gpu.vram}%`);
