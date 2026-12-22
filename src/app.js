@@ -637,10 +637,10 @@ function loadApps(force) {
 }
 // Набрал «ыеуфь» в русской раскладке — это «steam»; и наоборот.
 const swapLayout = (q) => [...q].map((ch) => { let i = LAY_RU.indexOf(ch); if (i >= 0) return LAY_EN[i]; i = LAY_EN.indexOf(ch); return i >= 0 ? LAY_RU[i] : ch; }).join('');
-function appMatches(raw) {
+function appMatches(raw, asTyped) {
   const q = raw.trim().toLowerCase();
   if (!S.apps || q.length < 2 || q.length > 40) return [];
-  const qs = [q, swapLayout(q)];
+  const qs = asTyped ? [q] : [q, swapLayout(q)];
   const score = (name) => {
     const n = name.toLowerCase(); let best = 9;
     qs.forEach((x) => {
@@ -731,12 +731,13 @@ function quickTry(raw, again) {
   if (NY.season() && /^(?:до\s+)?(?:нов(?:ый|ого)\s+год[а]?|нов(?:ий|ого)\s+р[іо]к[у]?|нг|салют|new\s+year)$/i.test(t)) return { kind: 'ny', ic: 'spark', text: NY.left() > 0 ? `До Нового года ${nyShort()}` : `С Новым ${NY.year()} годом!`, hint: 'Enter — отсчёт и салют' };
   const c = calcTry(t);
   if (c) return { kind: 'calc', ic: 'gauge', text: c.text, hint: c.value ? 'Enter — скопировать' : '', value: c.value };
-  const apps = appMatches(t);
-  if (apps.length) return { kind: 'app', ic: 'open', text: `Открыть ${apps[0].name}`, hint: 'Enter — открыть', app: apps[0], apps };
   if (again) return null;
-  // «дшму» — это «live» в русской раскладке, «uhjvrjcnm 30» — «громкость 30». Команды со своим текстом не угадываем: он мог быть набран верно.
+  const apps = appMatches(t), open = apps.length ? { kind: 'app', ic: 'open', text: `Открыть ${apps[0].name}`, hint: 'Enter — открыть', app: apps[0], apps } : null;
+  if (open && appMatches(t, true).length) return open;
+  // «дшму» — это «live» в русской раскладке, «uhjvrjcnm 30» — «громкость 30». Такая команда важнее программы, чьё имя тоже пришлось
+  // читать в другой раскладке: в Windows 11 есть «Live captions». Команды со своим текстом не угадываем: он мог быть набран верно.
   const other = quickTry(swapLayout(t.toLowerCase()), true);
-  return other && !other.q && !/^(?:calc|app|tr)$/.test(other.kind) ? other : null;
+  return other && !other.q && !/^(?:calc|tr)$/.test(other.kind) ? other : open;
 }
 function askShow() {
   const el = $('#ask'), box = $('[data-b="calc"]'), row = $('[data-b="apps"]');
