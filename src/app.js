@@ -1019,7 +1019,7 @@ function barHTML(mode, d) {
 function gameBar() {
   if (!S.game) return;
   const html = barHTML(S.barMode, { stats: S.stats, fps: S.fps, ping: S.ping, periph: S.periph, power: S.power });
-  if (html !== barText) { barText = html; gamebar.innerHTML = html; barBox(); }
+  if (html !== barText) { barText = html; gamebar.innerHTML = html; syncBar(); }
 }
 // Где строка стоит в окне: перевод с экрана и живой перевод свою же строку не читают (island_shapes в lib.rs).
 let boxSent = '0,0,0,0';
@@ -1027,13 +1027,17 @@ function barBox() {
   const r = gamebar.getBoundingClientRect(), box = [r.x, r.y, r.width, r.height].map(Math.round);      // спрятана — нули
   if (String(box) !== boxSent) { boxSent = String(box); invoke('set_bar_rect', { x: box[0], y: box[1], w: box[2], h: box[3] }); }
 }
-// Окно в игре переезжает в угол монитора с игрой, пока видна только строка; показал островок — он снова по центру.
-let barSent = '';
+window.addEventListener('resize', () => { barBox(); flow(); });
+// Окно в игре — в углу монитора с игрой и размером с саму строку (place в lib.rs); показал островок — оно снова прежнее.
+// Место берётся с запасом: из-за каждой лишней цифры окно не дёргаем.
+let barSent = '', barRoom = [0, 0];
 function syncBar() {
   const on = !!(S.game && S.mode === 'hidden'), side = barSide();
   gamebar.dataset.side = side; gamebar.dataset.mode = S.barMode;
-  const key = `${on}:${side}`;
-  if (key !== barSent) { barSent = key; invoke('game_bar', { on, side }); }
+  const w = gamebar.offsetWidth + 16, h = gamebar.offsetHeight + 8;
+  if (on && gamebar.offsetWidth && (w > barRoom[0] || w < barRoom[0] - 120 || h !== barRoom[1])) barRoom = [Math.ceil(w / 20) * 20 + 20, h];
+  const key = `${on}:${side}:${barRoom}`;
+  if (key !== barSent) { barSent = key; invoke('game_bar', { on, side, w: barRoom[0], h: barRoom[1] }); }
   barBox();
 }
 // Место для игры (exe) или общее. Совпало с тем, что и так было бы, — своё место не хранится.
@@ -2532,13 +2536,16 @@ function quietYield() {
   invoke('note', { text: `notice yield key=${cur.n.key} to=${live.kind}` });
   render();
 }
+let statsAt = 0;
 function watchStats(s) {
-  S.cpuHist.push(s.cpu); if (S.cpuHist.length > 60) S.cpuHist.shift();
-  S.gpuHist.push(s.gpu ? s.gpu.load : 0); if (S.gpuHist.length > 60) S.gpuHist.shift();
+  // Замеры приходят раз в 2 с, пока на них смотрят, и раз в 10 с, пока нет; точка графика — всегда 2 секунды.
+  const now = Date.now(), steps = Math.max(1, Math.min(60, Math.round((now - statsAt) / 2000)));
+  statsAt = now;
+  [[S.cpuHist, s.cpu], [S.gpuHist, s.gpu ? s.gpu.load : 0]].forEach(([hist, v]) => { for (let i = 0; i < steps; i++) hist.push(v); hist.splice(0, Math.max(0, hist.length - 60)); });
   const once = (key, cond, make) => {      // условие держится 20 с → одно сообщение в 15 минут
-    told[key] = told[key] || { n: 0, at: 0 };
-    told[key].n = cond ? told[key].n + 1 : 0;
-    if (told[key].n >= 10 && Date.now() - told[key].at > 15 * 60e3) { told[key].at = Date.now(); make(); }
+    told[key] = told[key] || { since: 0, at: 0 };
+    if (!cond) told[key].since = 0; else if (!told[key].since) told[key].since = now;
+    if (cond && now - told[key].since >= 19e3 && now - told[key].at > 15 * 60e3) { told[key].at = now; make(); }
   };
   once('ram', s.ram >= 92, () => notify('ram', 'ram', `Память почти заполнена · ${s.ram}%`, `${s.ram_used_gb.toFixed(1)} из ${Math.round(s.ram_total_gb)} ГБ занято`));
   once('gpu', s.gpu && s.gpu.temp >= 87, () => notify('gpu', 'temp', `Видеокарта нагрелась · ${s.gpu.temp}°`, s.gpu.name));
@@ -3749,6 +3756,7 @@ function layout(list = stack()) {
 }
 function setMode(mode) {
   if (mode === S.mode) return;
+  if ((mode === 'open') !== (S.mode === 'open')) invoke('stats_watch', { on: mode === 'open' });
   S.mode = mode;
   if (mode !== 'compact') { S.toast = null; S.drop = null; S.dropHover = null; }
   if (mode !== 'open') { S.page = null; typing(false); tipDone(); }
@@ -3761,7 +3769,9 @@ function setMode(mode) {
   Beat.wake();
   invoke('note', { text: `mode=${mode} kind=${S.kind}` });
 }
-Beat.rest(() => S.mode === 'hidden');      // островок спрятан — жучку не для кого моргать
+Beat.rest(() => S.mode === 'hidden' || S.unseen);      // островок спрятан — жучку не для кого моргать
+// Фильм или созвон на весь экран: окна нет на экране вовсе. Время, таймеры и сообщения идут, рисование стоит.
+listen('unseen', (e) => { S.unseen = !!e.payload; invoke('note', { text: 'unseen=' + S.unseen }); danceCheck(); flow(); Beat.wake(); });
 // Карточка свернулась и погасла — её содержимое (картинки буфера, миниатюры полки, бегущие полоски) больше не держим.
 let restTimer;
 function cardRest() {
@@ -4491,7 +4501,7 @@ showMood();
 // Общий ход страницы: дважды в секунду, пока на островке идут цифры или открыта карточка, иначе раз в секунду.
 const busyNow = () => S.mode === 'open' || S.toast || S.drop || S.rec || S.game || S.timers.length || (S.media && S.media.playing) || callNow() || nyHush();
 function pulse() {
-  setTimeout(pulse, S.mode !== 'hidden' && busyNow() ? 500 : 1000);
+  setTimeout(pulse, S.mode !== 'hidden' && !S.unseen && busyNow() ? 500 : 1000);
   tickTimers();
   tickReminders();
   showMood();

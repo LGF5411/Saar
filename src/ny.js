@@ -21,6 +21,7 @@ const Snow = (() => {
     if (cv.width === Math.ceil(innerWidth / C) && cv.height === Math.ceil(innerHeight / C)) return;
     cv.width = Math.ceil(innerWidth / C); cv.height = Math.ceil(innerHeight / C);
     cv.style.width = cv.width * C + 'px'; cv.style.height = cv.height * C + 'px';
+    drawn = '';      // новый размер — холст пуст
   }
   // Где у капсулы край: по бокам она скруглена, на самом скруглении снег не лежит.
   function pile(draw) {
@@ -91,7 +92,7 @@ const Snow = (() => {
   return {
     // Зовёт жидкий слой на каждом своём кадре: где сейчас капсула или карточка.
     follow(r, radius) {
-      const on = NY.on() && S.mode !== 'hidden';
+      const on = NY.on() && S.mode !== 'hidden' && !S.unseen;
       if (!on) { if (box) { box = null; flakes = []; lie = 0; want = false; drawn = ''; size(); render(); } return; }
       size();
       const mode = S.mode, was = kind;

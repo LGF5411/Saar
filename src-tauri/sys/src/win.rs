@@ -1,5 +1,5 @@
 use super::{App, Audio, AudioOut, Media, Power, Shot};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::{w, HSTRING, PCWSTR, PWSTR};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
@@ -59,7 +59,24 @@ fn session() -> Option<Session> {
 
 /// Что сейчас играет в системе (любой плеер, который сообщает об этом Windows).
 pub fn media() -> Option<Media> {
-    let s = session()?;
+    session().and_then(read_media)
+}
+
+/// То же для опроса раз в секунду: список плееров Windows открывается один раз, а не заново при каждом взгляде.
+#[derive(Default)]
+pub struct Player(Option<(Manager, Instant)>);
+
+impl Player {
+    pub fn now(&mut self) -> Option<Media> {
+        // Служба могла перезапуститься — раз в минуту взять список заново.
+        if self.0.as_ref().map_or(true, |(_, at)| at.elapsed() > Duration::from_secs(60)) {
+            self.0 = Manager::RequestAsync().ok().and_then(|ask| ask.get().ok()).map(|manager| (manager, Instant::now()));
+        }
+        read_media(self.0.as_ref()?.0.GetCurrentSession().ok()?)
+    }
+}
+
+fn read_media(s: Session) -> Option<Media> {
     let props = s.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
     let title = props.Title().ok()?.to_string();
     if title.is_empty() {

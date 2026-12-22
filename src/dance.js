@@ -8,7 +8,7 @@ const sea = document.getElementById('wave'), seaG = sea.getContext('2d');
 let seaBox = null, seaBars = null, seaBarsAt = 0, seaTurn = 0;
 
 function wantDance() {
-  return !!(S.media && S.media.playing && S.mode !== 'hidden' && S.kind === 'media' && Motion.on());
+  return !!(S.media && S.media.playing && S.mode !== 'hidden' && !S.unseen && S.kind === 'media' && Motion.on());
 }
 function danceCheck() {
   const want = wantDance();

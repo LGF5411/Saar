@@ -836,6 +836,10 @@ mod eye;
 #[cfg(windows)]
 pub use eye::{add_english_reading, read_langs, region_grab, window_alive, window_app, window_at, window_box, window_ours, Reader};
 #[cfg(windows)]
+mod calm;
+#[cfg(windows)]
+pub use calm::{main_monitor, own_processes, thrift, window_scale, FolderWatch, Speaker};
+#[cfg(windows)]
 mod wall;
 #[cfg(windows)]
 pub use wall::{adapters, phone_wall, phone_wall_open};
@@ -933,6 +937,11 @@ mod stub {
     use super::*;
     pub fn init_thread() {}
     pub fn media() -> Option<Media> { None }
+    #[derive(Default)]
+    pub struct Player;
+    impl Player {
+        pub fn now(&mut self) -> Option<Media> { None }
+    }
     pub fn media_art() -> Option<Vec<u8>> { None }
     pub fn media_control(_action: &str) {}
     pub fn media_seek(_ms: i64) -> bool { false }
@@ -1002,6 +1011,21 @@ mod stub {
     pub fn window_at(_x: i32, _y: i32) -> isize { 0 }
     pub fn window_box(_hwnd: isize) -> Option<[i32; 4]> { None }
     pub fn window_app(_hwnd: isize) -> Option<String> { None }
+    pub fn window_scale(_hwnd: isize) -> Option<f64> { None }
+    pub fn main_monitor() -> Option<[i32; 4]> { None }
+    pub fn own_processes(root: u32) -> Vec<u32> { vec![root] }
+    pub fn thrift(_pids: &[u32], _on: bool) -> u32 { 0 }
+    #[derive(Default)]
+    pub struct Speaker;
+    impl Speaker {
+        pub fn mic() -> Self { Speaker }
+        pub fn read(&mut self, _check: bool) -> Option<Audio> { None }
+    }
+    pub struct FolderWatch;
+    impl FolderWatch {
+        pub fn names(_dir: &std::path::Path) -> Option<Self> { None }
+        pub fn wait(&self, _ms: u32) -> bool { false }
+    }
     pub fn window_alive(_hwnd: isize) -> bool { false }
     pub fn window_ours(_hwnd: isize) -> bool { false }
     #[derive(Default)]
