@@ -1,0 +1,25 @@
+screen 1024x768
+warm: ready=True in 10 s
+animations on: True
+light: cores=4 screen=1024x768
+light: new покой: 102 МБ (выделено 145), процессор 0.46 %, переключений 69/с, dwm 0.26 %, процессов 7
+light:    page 47.1/59.3 МБ 0.1% · browser 24.7/33.8 МБ 0.16% · saar 10.9/14.6 МБ 0.1% · gpu 8/14.6 МБ 0% · NetworkService 6.7/11.7 МБ 0.1% · StorageService 2.8/7.5 МБ 0% · crash 2/3.4 МБ 0%
+light: new задремал: 37 МБ (выделено 146), процессор 0.52 %, переключений 85/с, dwm 0.1 %, процессов 7
+light:    page 14/59.8 МБ 0.1% · browser 11.8/33.9 МБ 0.21% · NetworkService 4.6/12.8 МБ 0% · saar 2.9/14.6 МБ 0.16% · gpu 2.9/14.6 МБ 0% · crash 0.5/3.3 МБ 0.05% · StorageService 0.3/7.5 МБ 0%
+light: new спрятан: 48 МБ (выделено 148), процессор 0.3 %, переключений 32/с, dwm 0.1 %, процессов 7
+light:    page 18.5/61 МБ 0.1% · browser 15.6/36.2 МБ 0.1% · gpu 4.7/14.1 МБ 0% · NetworkService 4.4/11.9 МБ 0% · saar 3/14.5 МБ 0.1% · crash 0.8/3.2 МБ 0% · StorageService 0.7/7.4 МБ 0%
+light: new карточка раскрыта: 62 МБ (выделено 156), процессор 0.2 %, переключений 999/с, dwm 1.35 %, процессов 7
+light:    page 31.5/68.1 МБ 0% · browser 15.2/34.9 МБ 0% · gpu 6.5/16.3 МБ 0.1% · NetworkService 4.2/11.5 МБ 0% · saar 3.2/14.4 МБ 0.1% · crash 0.8/3.2 МБ 0% · StorageService 0.7/7.4 МБ 0%
+light: new после карточки: 62 МБ (выделено 155), процессор 0.21 %, переключений 64/с, dwm 0.1 %, процессов 7
+light:    page 31.7/68.3 МБ 0.21% · browser 15.5/34.9 МБ 0% · gpu 5.3/14.9 МБ 0% · NetworkService 4.3/11.6 МБ 0% · saar 3.3/14.5 МБ 0% · crash 0.8/3.2 МБ 0% · StorageService 0.7/7.4 МБ 0%
+light: new Claude открыт: 330 МБ (выделено 468), процессор 0.79 %, переключений 282/с, dwm 0.31 %, процессов 11
+light:    page 112/131.9 МБ 0% · page 105.8/122.8 МБ 0% · page 32.6/69.2 МБ 0.16% · browser 31.3/47 МБ 0% · gpu 16.9/26.1 МБ 0.16% · page 12.9/22.4 МБ 0.16% · NetworkService 8.8/15.7 МБ 0% · saar 4.6/14.7 МБ 0.31% · AudioService 3/7.7 МБ 0% · StorageService 1.3/7.4 МБ 0% · crash 0.8/3.1 МБ 0%
+light: new Claude закрыт: 173 МБ (выделено 378), процессор 2.65 %, переключений 127/с, dwm 0 %, процессов 11
+light:    page 40.9/94.5 МБ 1.71% · page 32.7/69.1 МБ 0% · browser 31.7/47.1 МБ 0% · page 29.7/77 МБ 0.78% · gpu 12.3/21.2 МБ 0% · NetworkService 8/14.7 МБ 0.16% · page 7.8/21.6 МБ 0% · saar 4.6/14.7 МБ 0% · AudioService 3/7.7 МБ 0% · StorageService 1.3/7.4 МБ 0% · crash 0.8/3.1 МБ 0%
+light: let go: True
+light: new Claude закрыт минуту: 50 МБ (выделено 380), процессор 1.26 %, переключений 61/с, dwm 0.31 %, процессов 11
+light:    page 14.5/95.6 МБ 0.16% · browser 11.9/47.5 МБ 0.31% · page 8.9/69 МБ 0.47% · NetworkService 3.5/14.4 МБ 0% · gpu 3/21.2 МБ 0.16% · page 2.9/21.9 МБ 0% · saar 2.4/14.7 МБ 0.16% · page 2.2/77 МБ 0% · AudioService 0.8/7.7 МБ 0% · crash 0/3.1 МБ 0% · StorageService 0/7.4 МБ 0%
+light: new Claude закрыт давно: 54 МБ (выделено 183), процессор 0.31 %, переключений 57/с, dwm 0.1 %, процессов 8
+light:    browser 22.7/47.9 МБ 0.1% · page 15.5/68.5 МБ 0.21% · NetworkService 5.1/14.3 МБ 0% · gpu 4.3/19.4 МБ 0% · saar 3.7/14.7 МБ 0% · StorageService 1.2/7.5 МБ 0% · AudioService 1.2/7.7 МБ 0% · crash 0.7/3.2 МБ 0%
+light: new alive=True
+time: light 342 s
