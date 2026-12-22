@@ -3463,7 +3463,7 @@ function pageSettings() {
 
 function pageWeather() {
   const w = S.weather;
-  if (!w) return `<div class="row"><div class="art">${icon('cloud', 26)}</div><div class="grow"><div class="title">Погода</div><div class="sub">Нет данных — проверь интернет или город</div></div></div>
+  if (!w) return `<div class="row"><div class="art">${icon('cloud', 26)}</div><div class="grow"><div class="title">Погода</div><div class="sub">${weatherBusy ? 'Узнаю погоду…' : 'Нет данных — проверь интернет или город'}</div></div></div>
     <div class="buttons"><button class="cap grow" data-a="page" data-v="city">${icon('pin', 16)}Выбрать город</button></div>`;
   const [ic, word] = sky(w.code, w.day);
   const today = w.days[0] || { min: w.t, max: w.t };
