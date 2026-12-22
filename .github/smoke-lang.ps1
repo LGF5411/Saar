@@ -13,7 +13,7 @@ Remove-Item "$conf\first-run-done", "$conf\lang" -ErrorAction SilentlyContinue
 [M]::SetCursorPos(200, 700) | Out-Null
 $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 Start-Sleep 15; Shot "90-first-run"
-$said = Get-Content "$conf\lang" -ErrorAction SilentlyContinue; $auto = [bool](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Saar
+$said = Get-Content "$conf\lang" -ErrorAction SilentlyContinue; $auto = [bool]('HKCU', 'HKLM' | Where-Object { (Get-ItemProperty "${_}:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Saar })      # от администратора, как на GitHub, запись попадает в HKLM
 Told "first run: windows=$((Get-UICulture).Name) lang=$said marker=$(Test-Path "$conf\first-run-done") autostart=$auto alive=$(-not $p.HasExited)"
 Must 'first run' ($said -eq 'en' -and $auto -and (Test-Path "$conf\first-run-done"))
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
