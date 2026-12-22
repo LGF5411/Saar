@@ -48,6 +48,13 @@ function Shot($name) {
   $g.Dispose(); $bmp.Dispose(); $crop.Dispose()
 }
 function Click { [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+# Настоящее движение мыши (SetCursorPos окно, которое тянут, не замечает).
+function MoveTo($x, $y) { [M]::mouse_event(0x8001, [uint32][Math]::Round($x * 65535 / ($b.Width - 1)), [uint32][Math]::Round($y * 65535 / ($b.Height - 1)), 0, [UIntPtr]::Zero) }
+function Pull($x0, $y0, $x1, $y1) {
+  MoveTo $x0 $y0; Start-Sleep -Milliseconds 350; [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+  for ($i = 1; $i -le 6; $i++) { MoveTo ($x0 + ($x1 - $x0) * $i / 6) ($y0 + ($y1 - $y0) * $i / 6); Start-Sleep -Milliseconds 60 }
+  Start-Sleep -Milliseconds 250; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 400
+}
 # Нажать на кнопку островка по её имени: программа сама пишет в журнал, где какие кнопки (строка «ui: map»).
 # 0.30: пять вкладок по делам, остальные страницы — подвкладки внутри: нет страницы в карте — сначала её вкладка.
 $script:pageRoot = @{ weather = 'home'; city = 'home'; day = 'home'; ai = 'home'; add = 'home'; text = 'screen'; shelf = 'clip'; phone = 'clip'; control = 'pc'; game = 'pc'; scenes = 'pc'; ny = 'home'; free = 'game' }
@@ -77,10 +84,12 @@ function Pos($key) {
 }
 # Навести курсор на кнопку: капля под курсором не уходит — так нажатие не опаздывает к её 5 с (машина проверки медленная).
 function Hover($key) { $t = Pos $key; if ($t) { [M]::SetCursorPos($t[0], $t[1]) | Out-Null; Start-Sleep -Milliseconds 900 } else { "hover $key : not found" | Out-File -Append shots\info.txt } }
-function Hotkey($vk) {   # Ctrl+Alt+клавиша
-  [M]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [M]::keybd_event($vk, 0, 0, [UIntPtr]::Zero)
+function Hotkey($vk, [switch]$shift) {   # Ctrl+Alt+клавиша, с -shift — Ctrl+Alt+Shift+клавиша
+  $keys = @(0x11, 0x12) + $(if ($shift) { 0x10 }) + $vk
+  foreach ($k in $keys) { [M]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }
   Start-Sleep -Milliseconds 80
-  [M]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+  [array]::Reverse($keys)
+  foreach ($k in $keys) { [M]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
 }
 function Wheel($d) { [M]::mouse_event(0x0800, 0, 0, $d, [UIntPtr]::Zero) }
 # Ждать новую строку в журнале Saar (после отметки LogMark), не дольше $secs секунд.
@@ -239,7 +248,7 @@ Tap "page:home" 2
 Tap "page:settings" 3; Shot "30-settings"
 # 0.27.1: движение — как в Windows или своё («Движение» в «Настройках»); туда и обратно, в журнале motion on=…
 # Строка внизу длинной страницы: сначала прокрутить (карта кнопок перепишется после прокрутки).
-[M]::SetCursorPos([int]($b.Width / 2), 420) | Out-Null; Start-Sleep 1; Wheel -600; Start-Sleep 2
+[M]::SetCursorPos([int]($b.Width / 2), 420) | Out-Null; Start-Sleep 1; Wheel -1200; Start-Sleep 2
 LogMark; Tap "motion" 2; WaitLog 'motion on=' 6 | Out-Null; Shot "30b-motion"
 Tap "motion" 2
 Tap "page:home" 2
@@ -1021,5 +1030,7 @@ Remove-Item Env:SAAR_SCENE_TEST
 . "$PSScriptRoot\smoke-phone.ps1"
 # --- Часть 23: пометки на снимках и закреплённые снимки (0.34) ---
 . "$PSScriptRoot\smoke-mark.ps1"
+# --- Часть 25: живой перевод (0.36) ---
+. "$PSScriptRoot\smoke-live.ps1"
 $script:shotH = 420
 . "$PSScriptRoot\smoke-update.ps1"

@@ -1,0 +1,40 @@
+# Модель для перевода на самом ПК (английский → русский) — та же, что переводит страницы в Firefox (Mozilla, лицензия MPL-2.0).
+# Кладёт её без изменений в выпуск words-1, откуда её по нажатию берёт Saar: сервер Mozilla — для Firefox, гонять с него чужие
+# программы нехорошо. Берётся с официального склада Mozilla; размер и SHA-256 — те же, что закреплены в src-tauri/sys/src/model.rs.
+# Запускается вручную или отправкой ветки words; нужен один раз на модель.
+name: words
+on:
+  workflow_dispatch:
+  push:
+    branches: [words]
+permissions:
+  contents: write
+jobs:
+  words:
+    runs-on: ubuntu-latest
+    env:
+      FROM: https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-ru/student_base_AYqN3ysXRp2EGkEqeaA5Rg/exported
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Скачать у Mozilla и сверить
+        run: |
+          mkdir words && cd words
+          for f in model.enru.intgemm.alphas.bin.gz vocab.enru.spm.gz; do curl -fsSL --retry 3 "$FROM/$f" -o "$f"; done
+          sha256sum -c <<'EOF'
+          3c6e3ffd275c96a220ae28ddb55b8c2b86b44ffecc1eeb6c8195c1536de4ac74  model.enru.intgemm.alphas.bin.gz
+          07ed9055319f2adc50a16bc7e636fe1547ab745eb986e40b6384956dc1fc6cfd  vocab.enru.spm.gz
+          EOF
+          ls -l
+      # Пометка «предварительный» — чтобы кнопка «Обновить» в Saar не приняла это за новую версию.
+      - name: Выпуск words-1
+        run: |
+          cat > notes.md <<'EOF'
+          Это не версия Saar, а переводчик для неё: английский → русский прямо на компьютере, без интернета и дневного лимита.
+          Скачивать вручную не нужно — Saar берёт его сам, когда нажмёшь «Скачать».
+
+          Модель сделана Mozilla для Firefox и лежит здесь без изменений. Лицензия [MPL-2.0](https://github.com/mozilla/translations/blob/main/LICENSE), исходники: [mozilla/translations](https://github.com/mozilla/translations), [mozilla/firefox-translations-models](https://github.com/mozilla/firefox-translations-models).
+          EOF
+          gh release view words-1 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create words-1 -R "$GITHUB_REPOSITORY" --target main --prerelease --latest=false --title "Переводчик для Saar: английский → русский" --notes-file notes.md
+          gh release upload words-1 words/*.gz -R "$GITHUB_REPOSITORY" --clobber
+          gh release view words-1 -R "$GITHUB_REPOSITORY" --json isPrerelease,assets --jq '.isPrerelease, (.assets[] | "\(.name) \(.size)")'

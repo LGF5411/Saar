@@ -18,8 +18,10 @@ const HOTKEY_CLAUDE: &str = "ctrl+alt+space";
 /// Быстрая строка: как у лаунчеров в Windows (PowerToys Run, Raycast). Занята — остальное работает как раньше.
 const HOTKEY_QUICK: &str = "alt+space";
 static QUICK_HOTKEY: AtomicBool = AtomicBool::new(false);
-/// Перевод с экрана: так же устроены переводчики экрана (Ctrl+Alt+буква). Включается в «Настройках» (команда tr_hotkey).
+/// Перевод с экрана: так же устроены переводчики экрана (Ctrl+Alt+буква). Включается в «Настройках» (команда tr_hotkeys).
 const HOTKEY_TR: &str = "ctrl+alt+t";
+/// Живой перевод одной клавишей, не уходя из игры: включить там же, где в прошлый раз, и выключить (live_key).
+const HOTKEY_LIVE: &str = "ctrl+alt+shift+t";
 /// Окно, из которого вызвали быструю строку: после Enter или Esc фокус возвращается туда.
 static QUICK_PREV: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 /// Те же параметры браузера, что у окна островка (см. tauri.conf.json): окна с разными параметрами
@@ -45,6 +47,8 @@ static ASK_HINT_TEXT: AtomicBool = AtomicBool::new(false);
 struct Shared {
     /// Где сейчас нарисован островок: x, y, ширина, высота — в логических пикселях окна.
     rect: Mutex<[f64; 4]>,
+    /// Где в игре нарисована строка с FPS: клики проходят сквозь неё, поэтому в rect её нет.
+    bar_rect: Mutex<[f64; 4]>,
     /// Интерфейс попросил прислать всё состояние заново.
     resend: AtomicBool,
     /// Какое мини-окно сейчас показано: (id, название).
@@ -96,6 +100,11 @@ struct ShotAt {
 #[tauri::command]
 fn set_hit_rect(state: State<Shared>, x: f64, y: f64, w: f64, h: f64) {
     *state.rect.lock().unwrap() = [x, y, w, h];
+}
+
+#[tauri::command]
+fn set_bar_rect(state: State<Shared>, x: f64, y: f64, w: f64, h: f64) {
+    *state.bar_rect.lock().unwrap() = [x, y, w, h];
 }
 
 /// Раскрыли карточку: поднять островок над другими окнами «поверх всех» (видео в углу, виджеты) — иначе окно,
@@ -661,13 +670,18 @@ fn stamp() -> String {
     format!("{year:04}-{month:02}-{day:02} {:02}-{:02}-{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
+/// Что островок рисует на экране прямо сейчас (в пикселях экрана): капсула с кружками, карточка или строка в игре.
+fn island_shapes(app: &AppHandle) -> Vec<[f64; 4]> {
+    let Some(window) = app.get_webview_window("main").filter(|w| w.is_visible().unwrap_or(false)) else { return Vec::new() };
+    let (Ok(pos), Ok(k)) = (window.outer_position(), window.scale_factor()) else { return Vec::new() };
+    let state = app.state::<Shared>();
+    let shapes = [*state.rect.lock().unwrap(), *state.bar_rect.lock().unwrap()];
+    shapes.into_iter().filter(|r| r[2] > 0.0 && r[3] > 0.0).map(|[x, y, w, h]| [pos.x as f64 + x * k, pos.y as f64 + y * k, w * k, h * k]).collect()
+}
+
 /// Стоит ли сам островок в выделенном месте (r — в пикселях экрана от угла основного монитора).
 fn island_in(app: &AppHandle, r: [f64; 4]) -> bool {
-    let Some(window) = app.get_webview_window("main") else { return false };
-    let (Ok(pos), Ok(scale)) = (window.outer_position(), window.scale_factor()) else { return false };
-    let [x, y, w, h] = *app.state::<Shared>().rect.lock().unwrap();
-    let (left, top) = (pos.x as f64 + x * scale, pos.y as f64 + y * scale);
-    w > 0.0 && r[0] < left + w * scale && r[0] + r[2] > left && r[1] < top + h * scale && r[1] + r[3] > top
+    island_shapes(app).iter().any(|s| saar_sys::live::overlap(*s, r) > 0.0)
 }
 
 /// Снять выделенное место (full — весь экран). `island`, `overlay` — спрятать на это мгновение островок и окно выделения.
@@ -727,12 +741,12 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
             let _ = app.emit_to("snip", "snip-shot", ());
         }
         if let (true, Some(first)) = (matches!(mode, "text" | "tr"), &part) {
-            let mut read = snip_read(first);
+            let mut read = snip_read(first, tr);
             // Снимок пустой, одним цветом: снять ещё раз, спрятав всё своё, — вдруг кадр закрыло окно Saar.
             if read.0.is_empty() && first.flat().is_some() {
                 selftest(format!("snip flat {:?}, again", first.flat()));
                 if let Some(second) = snip_grab(app, mode, r, !recording, tr) {
-                    read = snip_read(&second);
+                    read = snip_read(&second, tr);
                     part = Some(second);
                 }
             }
@@ -810,7 +824,12 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
 }
 
 /// Текст на снимке и язык, на котором он распознан; текста нет — пусто. Мелкий снимок сначала увеличивается.
-fn snip_read(part: &saar_sys::Shot) -> (String, String) {
+/// Для перевода строки собираются в фразы, а текст поверх картинки читается так же внимательно, как в живом переводе.
+fn snip_read(part: &saar_sys::Shot, tr: bool) -> (String, String) {
+    if tr {
+        let seen = saar_sys::Reader::new().once(part);
+        return (saar_sys::live::bang(&live_text(&seen.lines)), seen.lang);
+    }
     let big = (part.w < 1400 && part.h < 900).then(|| part.doubled());
     match saar_sys::ocr_best(big.as_ref().unwrap_or(part)) {
         Some((text, lang)) if !text.trim().is_empty() => (text, lang),
@@ -1277,6 +1296,410 @@ fn pins_close(app: AppHandle) {
     }
     selftest(format!("pins closed {}", all.len()));
     pins_say(&app);
+}
+
+/* ---------- живой перевод ---------- */
+
+/// Номер слежения: начали новое или убрали — прежний поток видит чужой номер и заканчивает.
+static LIVE_JOB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static LIVE_ON: AtomicBool = AtomicBool::new(false);
+static LIVE_PAUSED: AtomicBool = AtomicBool::new(false);
+/// Окно стало другого размера, место угадано по долям, и текста там пока не видно: клавиша не выключает, а даёт обвести заново.
+static LIVE_GUESS: AtomicBool = AtomicBool::new(false);
+/// Последний текст: окно перевода открывается дольше, чем читается первая строка.
+static LIVE_LAST: Mutex<Option<LiveText>> = Mutex::new(None);
+/// С какой стороны от места стоит перевод: under · over · left · right · in.
+static LIVE_SIDE: Mutex<&str> = Mutex::new("under");
+
+/// Новый текст на месте, за которым следит живой перевод.
+#[derive(Clone, serde::Serialize)]
+struct LiveText {
+    n: u32,
+    text: String,
+    lang: String,
+    /// Высота строки в логических пикселях: перевод показываем таким же по размеру.
+    size: f64,
+}
+
+/// Следить за местом на экране (в пикселях основного монитора): сменился текст — показать его перевод рядом.
+fn live_start(app: &AppHandle, r: [f64; 4]) {
+    let job = LIVE_JOB.fetch_add(1, Ordering::Relaxed) + 1;
+    LIVE_ON.store(true, Ordering::Relaxed);
+    LIVE_PAUSED.store(false, Ordering::Relaxed);
+    LIVE_GUESS.store(false, Ordering::Relaxed);
+    *LIVE_LAST.lock().unwrap() = None;
+    let app = app.clone();
+    std::thread::spawn(move || live_run(app, job, r));
+}
+
+/// Слова для перевода со снимка: переносы собраны в фразы, опечатки распознавания исправлены.
+fn live_text(lines: &[saar_sys::live::Line]) -> String {
+    saar_sys::live::tidy(&saar_sys::live::join(lines))
+}
+
+fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
+    saar_sys::init_thread();
+    let ours = || LIVE_JOB.load(Ordering::Relaxed) == job;
+    let r = r.map(|v| v.round() as i32);
+    // Окно выделения только что спряталось: под серединой места теперь окно программы. За ним и следим: сдвинули его —
+    // место едет следом; закрыли другим окном, свернули — перевод ждёт, а не читает чужое.
+    std::thread::sleep(Duration::from_millis(160));
+    let mut owner = saar_sys::window_at(r[0] + r[2] / 2, r[1] + r[3] / 2);
+    let mut at = saar_sys::window_box(owner).unwrap_or_default();
+    // Место — от угла окна: в следующий раз в этой же программе хватит клавиши или Enter.
+    let mut place = saar_sys::live::Place { app: saar_sys::window_app(owner).unwrap_or_default(), win: [at[2], at[3]], at: [r[0] - at[0], r[1] - at[1], r[2], r[3]] };
+    live_remember(&app, &place);
+    let Some(window) = app.get_webview_window("live").or_else(|| overlay(&app, "live", "live.html")) else { return live_stop(app) };
+    let _ = window.set_ignore_cursor_events(true);
+    let scale = window.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
+    let started = std::time::Instant::now();
+    let (mut reader, mut watch) = (saar_sys::Reader::new(), saar_sys::live::Watch::default());
+    let (mut last, mut placed, mut spot) = (Vec::new(), None, None);
+    let mut waiting: Option<&str> = None;
+    // Какого размера стало окно и когда; что сейчас на экране и где (от угла окна), когда пропало.
+    let mut resized: Option<([i32; 2], std::time::Instant)> = None;
+    let mut said: Option<(String, saar_sys::live::Mark, Option<std::time::Instant>)> = None;
+    let (mut n, mut reads, mut black) = (0u32, 0u32, 0u32);
+    const BLACK: u32 = 20;      // столько раз подряд — около шести секунд
+    // Время суток — чтобы в проверке сличить с часами «фильма», через сколько после реплики виден перевод.
+    let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis() % 86_400_000);
+    selftest(format!("live on {r:?} owner={owner:#x} clock={clock}"));
+    let mut closed: Option<std::time::Instant> = None;
+    let _ = app.emit("live-on", serde_json::json!({ "app": place.app }));
+    while ours() {
+        if LIVE_PAUSED.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+        at = saar_sys::window_box(owner).unwrap_or(at);      // свёрнутое — нигде
+        if !place.fits([at[2], at[3]]) {
+            // Видео на весь экран, другое разрешение в игре: дождаться, пока окно устоится, и найти место заново.
+            let win = [at[2], at[3]];
+            if resized.map_or(true, |(size, _)| size != win) {
+                resized = Some((win, std::time::Instant::now()));
+                waiting = Some("size");
+                let _ = window.hide();
+            } else if resized.is_some_and(|(_, since)| since.elapsed().as_millis() > 350) {
+                let seen = said.take().filter(|(.., gone)| gone.map_or(true, |t| t.elapsed().as_secs() < 3)).map(|(text, mark, _)| (text, mark));
+                let (next, how) = live_refit(&app, &reader, at, &place, seen, &ours);
+                selftest(format!("live resized {}x{} {how} {:?}", at[2], at[3], next.at));
+                (place, resized, placed, last, watch) = (next, None, None, Vec::new(), Default::default());
+                LIVE_GUESS.store(how == "guess", Ordering::Relaxed);
+                if how != "guess" {
+                    live_remember(&app, &place);
+                }
+                let _ = app.emit("live-moved", how == "guess");
+            }
+            std::thread::sleep(Duration::from_millis(80));
+            continue;
+        }
+        resized = None;
+        let [px, py, w, h] = place.at;
+        let (x, y) = (at[0] + px, at[1] + py);
+        let under = saar_sys::window_at(x + w / 2, y + h / 2);
+        // Раскрытая карточка Saar легла на место: читать пришлось бы её же кнопки. Капсула и строка в игре малы — их просто закрасим.
+        let (region, own) = ([x as f64, y as f64, w as f64, h as f64], island_shapes(&app));
+        let card = own.iter().any(|s| s[3] > 90.0 * scale && saar_sys::live::overlap(*s, region) > region[2] * region[3] * 0.02);
+        if under != owner || card {
+            if under == owner || saar_sys::window_alive(owner) {
+                closed = None;
+            } else if under != 0 && !place.app.is_empty() && saar_sys::window_app(under).as_deref() == Some(place.app.as_str()) {
+                // Игра пересоздала окно (сменила разрешение, вышла из полного экрана) — следим за новым.
+                selftest(format!("live adopts owner={under:#x}"));
+                (owner, closed) = (under, None);
+                continue;
+            } else if closed.get_or_insert_with(std::time::Instant::now).elapsed().as_secs() >= 45 {
+                selftest("live owner closed");
+                live_stop(app);
+                return;
+            }
+            // Чего ждём: «over» — место закрыто чужим окном, «gone» — программу закрыли, пусто — это карточка самого Saar.
+            let why = if closed.is_some() { "gone" } else if card || saar_sys::window_ours(under) { "" } else { "over" };
+            if waiting != Some(why) {
+                waiting = Some(why);
+                if let Some((.., gone @ None)) = &mut said {
+                    *gone = Some(std::time::Instant::now());
+                }
+                let _ = window.hide();
+                let _ = app.emit("live-wait", why);
+                selftest(format!("live waits {why}"));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            continue;
+        }
+        if placed != Some((x, y)) || waiting.is_some() {
+            spot = live_place(&window, region);
+            placed = Some((x, y));
+            if waiting.take().is_some() {
+                let _ = window.show();
+                let _ = app.emit("live-wait", "");
+                selftest("live again");
+            }
+        }
+        if let Some(mut shot) = saar_sys::region_grab(x, y, w, h) {
+            // Своё не читаем: ни капсулу поверх места, ни сам перевод, если место во весь экран и встать ему больше негде.
+            for s in own.iter().chain(spot.iter()).filter(|s| saar_sys::live::overlap(**s, region) > 0.0) {
+                shot.blank(s[0] as i32 - x - 2, s[1] as i32 - y - 2, s[2] as i32 + 4, s[3] as i32 + 4);
+            }
+            let print = saar_sys::live::print_of(shot.w, shot.h, &shot.rgba);
+            // Чернота, и текста ещё не было: фильм с защитой или игра в полном экране не дают себя снимать — сказать один раз.
+            // Чёрная полоса под субтитры — не это: само кино над ней видно.
+            if n == 0 && black < BLACK {
+                black = if print.iter().all(|v| *v < 12) { black + 1 } else { 0 };
+                if black == BLACK && !live_dark(at) {
+                    black = 0;
+                } else if black == BLACK {
+                    let game = app.state::<Shared>().game.lock().unwrap().is_some();
+                    selftest(format!("live black game={game}"));
+                    let _ = app.emit("live-black", game);
+                }
+            }
+            // Картинка та же и дочитывать нечего — распознаватель отдыхает.
+            if watch.busy() || saar_sys::live::moved(&print, &last) {
+                last = print;
+                reads += 1;
+                let saar_sys::pick::Seen { lines, lang, clear } = reader.read(&shot);
+                let text = live_text(&lines);
+                match watch.read(started.elapsed().as_millis() as u64, &text, clear) {
+                    Some(saar_sys::live::Say::Text(text)) => {
+                        n += 1;
+                        let mut tall: Vec<f32> = lines.iter().map(|l| l.size()).collect();
+                        tall.sort_by(f32::total_cmp);
+                        let size = tall.get(tall.len() / 2).map_or(20.0, |h| *h as f64) / scale;
+                        said = saar_sys::live::Mark::of(&lines).map(|m| (text.clone(), m.shifted(px as f32, py as f32), None));
+                        if clear > 0.8 && LIVE_GUESS.swap(false, Ordering::Relaxed) {
+                            live_remember(&app, &place);      // угадали: текст здесь
+                        }
+                        selftest(format!("live text n={n} lang={lang} clear={clear:.2} ways={:?} size={size:.0} ms={} reads={reads}: {}", reader.ways(), started.elapsed().as_millis(), text.replace('\n', " / ")));
+                        let said = LiveText { n, text, lang, size };
+                        *LIVE_LAST.lock().unwrap() = Some(said.clone());
+                        let _ = app.emit("live-text", said);
+                    }
+                    Some(saar_sys::live::Say::Clear) => {
+                        selftest(format!("live clear ms={}", started.elapsed().as_millis()));
+                        if let Some((.., gone)) = &mut said {
+                            *gone = Some(std::time::Instant::now());
+                        }
+                        *LIVE_LAST.lock().unwrap() = None;
+                        let _ = app.emit("live-clear", ());
+                    }
+                    None => {}
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(if watch.busy() { 140 } else { 300 }));
+    }
+    selftest(format!("live off reads={reads} said={n} secs={}", started.elapsed().as_secs()));
+}
+
+/// Середина окна — сплошная чернота.
+fn live_dark([x, y, w, h]: [i32; 4]) -> bool {
+    saar_sys::region_grab(x + w / 4, y + h / 4, w / 2, h / 2).and_then(|shot| shot.flat()).is_some_and(|c| c.iter().all(|v| *v < 12))
+}
+
+/// Окно стало другого размера — где следить теперь. Прежняя реплика ещё на экране — там, где она («found»); в окне такого
+/// размера уже следили — там же («known»); иначе — в тех же долях окна («guess»).
+fn live_refit(app: &AppHandle, reader: &saar_sys::Reader, at: [i32; 4], place: &saar_sys::live::Place, said: Option<(String, saar_sys::live::Mark)>, ours: &dyn Fn() -> bool) -> (saar_sys::live::Place, &'static str) {
+    let win = [at[2], at[3]];
+    let known = saar_sys::live::recall(&live_places(app), &place.app, win).and_then(|(place, same)| same.then_some(place));
+    // Знакомое место может не подойти: в том же полном экране другой сайт. Поищем реплику, но недолго.
+    let (started, patience) = (std::time::Instant::now(), if known.is_some() { 900 } else { 3500 });
+    if let (Some((text, was)), Some((sw, sh))) = (said, screen_size(app)) {
+        let (x0, y0, x1, y1) = (at[0].max(0), at[1].max(0), (at[0] + at[2]).min(sw), (at[1] + at[3]).min(sh));
+        while ours() && x1 > x0 && y1 > y0 && started.elapsed().as_millis() < patience {
+            if let Some(mut shot) = saar_sys::region_grab(x0, y0, x1 - x0, y1 - y0) {
+                for s in island_shapes(app) {
+                    shot.blank(s[0] as i32 - x0, s[1] as i32 - y0, s[2] as i32, s[3] as i32);
+                }
+                if let Some(now) = reader.find(&shot, &text).map(|m| m.shifted((x0 - at[0]) as f32, (y0 - at[1]) as f32)) {
+                    return match known.filter(|k| k.holds(&now)) {
+                        Some(known) => (known, "known"),
+                        None => (place.carried(&was, &now, win), "found"),
+                    };
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    known.map_or_else(|| (place.scaled(win), "guess"), |known| (known, "known"))
+}
+
+/// Размер основного монитора в точках.
+fn screen_size(app: &AppHandle) -> Option<(i32, i32)> {
+    let size = *app.get_webview_window("main")?.primary_monitor().ok()??.size();
+    Some((size.width as i32, size.height as i32))
+}
+
+/// Где следили в прошлые разы: live.json в папке данных Saar, только на этом ПК.
+fn live_places(app: &AppHandle) -> Vec<saar_sys::live::Place> {
+    let path = app.path().app_data_dir().ok().map(|d| d.join("live.json"));
+    path.and_then(|p| std::fs::read(p).ok()).and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()
+}
+
+fn live_remember(app: &AppHandle, place: &saar_sys::live::Place) {
+    let Ok(dir) = app.path().app_data_dir() else { return };
+    let mut places = live_places(app);
+    if place.app.is_empty() || place.win[0] <= 0 {
+        return;
+    }
+    saar_sys::live::remember(&mut places, place.clone());
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("live.json"), serde_json::to_vec(&places).unwrap_or_default());
+}
+
+/// Прежнее место в окне, где работали перед Saar, в точках экрана. Второе — окно того же размера, что тогда.
+fn live_known(app: &AppHandle) -> Option<([i32; 4], bool)> {
+    let hwnd = SNIP_PREV.load(Ordering::Relaxed);
+    let [x, y, w, h] = saar_sys::window_box(hwnd).filter(|_| hwnd != 0)?;
+    let (place, same) = saar_sys::live::recall(&live_places(app), &saar_sys::window_app(hwnd)?, [w, h])?;
+    let (sw, sh) = screen_size(app)?;
+    let r = [x + place.at[0], y + place.at[1], place.at[2], place.at[3]];
+    // Окно за краем или на другом мониторе: выделяют только на основном.
+    (r[0] > -5 && r[1] > -5 && r[0] + r[2] < sw + 5 && r[1] + r[3] < sh + 5).then_some((r, same))
+}
+
+/// Поставить окно перевода рядом с местом (куда — решает live::spot). Ответ — где оно стоит.
+fn live_place(window: &WebviewWindow, r: [f64; 4]) -> Option<[f64; 4]> {
+    let monitor = window.primary_monitor().ok().flatten()?;
+    let (side, at) = saar_sys::live::spot((monitor.size().width as f64, monitor.size().height as f64), r, monitor.scale_factor());
+    pin_place(window, at);
+    *LIVE_SIDE.lock().unwrap() = side;
+    let _ = window.emit_to("live", "live-side", side);
+    selftest(format!("live place {side} {:.0},{:.0} {:.0}x{:.0}", at[0], at[1], at[2], at[3]));
+    Some(at)
+}
+
+/// Следить за местом, которое только что перевели (кнопка «Следить» у перевода).
+#[tauri::command(async)]
+fn live_here(app: AppHandle, x: f64, y: f64, w: f64, h: f64) {
+    if let Some(window) = app.get_webview_window("snip") {
+        let _ = window.hide();
+    }
+    snip_back();
+    live_start(&app, [x, y, w, h]);
+}
+
+/// Ctrl+Alt+Shift+T, не уходя из игры: идёт — выключить, не идёт — следить там же, где в прошлый раз. Места в таком окне ещё
+/// нет, переводчик не скачан или после смены окна текст не нашёлся — сначала выделить.
+fn live_key(app: &AppHandle) {
+    snip_front(app);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        saar_sys::init_thread();
+        let (on, paused, guess) = (LIVE_ON.load(Ordering::Relaxed), LIVE_PAUSED.load(Ordering::Relaxed), LIVE_GUESS.load(Ordering::Relaxed));
+        let known = live_known(&app).filter(|(_, same)| !on && *same && words_dir(&app).is_ok_and(|dir| EN_RU.ready(&dir)));
+        selftest(format!("live key on={on} paused={paused} guess={guess} known={known:?}"));
+        match known {
+            _ if on && (paused || !guess) => {
+                SNIP_PREV.store(0, Ordering::Relaxed);
+                if paused { live_pause(app, false) } else { live_stop(app) }
+            }
+            Some((r, _)) => live_here(app, r[0] as f64, r[1] as f64, r[2] as f64, r[3] as f64),
+            None => snip_start(app, "live".into()),
+        }
+    });
+}
+
+/// Прежнее место в этой программе — выделение предложит его пунктиром.
+#[tauri::command(async)]
+fn live_again(app: AppHandle) -> Option<[i32; 4]> {
+    live_known(&app).map(|(r, _)| r)
+}
+
+/// Что показать, пока страница перевода открывалась: первый текст уже мог прийти. key — работает ли клавиша «выключить».
+#[tauri::command]
+fn live_info(app: AppHandle) -> serde_json::Value {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let key = app.try_state::<tauri_plugin_global_shortcut::GlobalShortcut<tauri::Wry>>().is_some() && app.global_shortcut().is_registered(HOTKEY_LIVE);
+    serde_json::json!({ "last": *LIVE_LAST.lock().unwrap(), "side": *LIVE_SIDE.lock().unwrap(), "key": key })
+}
+
+/// Страница перевода готова показать первый текст.
+#[tauri::command(async)]
+fn live_show(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("live") {
+        let _ = window.show();
+        #[cfg(windows)]
+        if let Ok(hwnd) = window.hwnd() {
+            saar_sys::raise(hwnd.0 as isize);
+        }
+    }
+}
+
+#[tauri::command]
+fn live_pause(app: AppHandle, on: bool) {
+    LIVE_PAUSED.store(on, Ordering::Relaxed);
+    let _ = app.emit("live-paused", on);
+}
+
+/// Убрать живой перевод вместе с его окном: память нужна, только пока он идёт.
+#[tauri::command(async)]
+fn live_stop(app: AppHandle) {
+    LIVE_JOB.fetch_add(1, Ordering::Relaxed);
+    LIVE_ON.store(false, Ordering::Relaxed);
+    if let Some(window) = app.get_webview_window("live") {
+        let _ = window.destroy();
+    }
+    let _ = app.emit("live-off", ());
+}
+
+/* ---------- переводчик на самом ПК ---------- */
+
+/// Модель Mozilla (та же, что у Firefox): скачивается один раз и только по его нажатию, дальше перевод идёт без интернета.
+/// Сам движок работает в странице островка (src/tr/worker.js) — файлы модели он получает отсюда.
+static WORDS_BUSY: AtomicBool = AtomicBool::new(false);
+use saar_sys::model::EN_RU;
+
+fn words_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path().app_local_data_dir().map(|d| d.join("words")).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn words_state(app: AppHandle) -> serde_json::Value {
+    let ready = words_dir(&app).is_ok_and(|dir| EN_RU.ready(&dir));
+    serde_json::json!({ "ready": ready, "busy": WORDS_BUSY.load(Ordering::Relaxed), "size": EN_RU.size() })
+}
+
+/// Скачать модель. Как идёт — событие «words»: { state: "get" | "ready" | "error", pct, error }.
+#[tauri::command]
+fn words_get(app: AppHandle) {
+    if WORDS_BUSY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let mut shown = u64::MAX;
+        let got = words_dir(&app).and_then(|dir| {
+            let tell = |n: u64| {
+                let pct = (n * 100 / EN_RU.size()).min(100);
+                if pct != shown {
+                    shown = pct;
+                    let _ = app.emit("words", serde_json::json!({ "state": "get", "pct": pct }));
+                }
+            };
+            EN_RU.download(&dir, tell)
+        });
+        WORDS_BUSY.store(false, Ordering::Relaxed);
+        selftest(format!("words get {}", got.as_ref().map_or_else(|e| e.as_str(), |_| "ready")));
+        let _ = app.emit("words", match got {
+            Ok(()) => serde_json::json!({ "state": "ready" }),
+            Err(error) => serde_json::json!({ "state": "error", "error": error }),
+        });
+    });
+}
+
+/// Файл модели целиком, как есть (без перевода в текст: это десятки мегабайт).
+#[tauri::command(async)]
+fn words_piece(app: AppHandle, index: usize) -> Result<tauri::ipc::Response, String> {
+    EN_RU.piece(&words_dir(&app)?, index).map(tauri::ipc::Response::new)
+}
+
+/// Удалить скачанное (кнопка в «Настройках»).
+#[tauri::command(async)]
+fn words_remove(app: AppHandle) {
+    if let Ok(dir) = words_dir(&app) {
+        EN_RU.remove(&dir);
+    }
+    let _ = app.emit("words", serde_json::json!({ "state": "none" }));
 }
 
 /* ---------- запись экрана ---------- */
@@ -2340,24 +2763,26 @@ fn quick_hotkey() -> bool {
     QUICK_HOTKEY.load(Ordering::Relaxed)
 }
 
-/// Включить или выключить Ctrl+Alt+T (перевод с экрана). Ответ — работает ли клавиша сейчас:
-/// false — выключена или занята другой программой.
+/// Включить или выключить клавиши перевода: Ctrl+Alt+T (с экрана) и Ctrl+Alt+Shift+T (живой). Ответ — какие из них
+/// работают сейчас: false — выключена или занята другой программой.
 #[tauri::command]
-fn tr_hotkey(app: AppHandle, on: bool) -> bool {
+fn tr_hotkeys(app: AppHandle, on: bool) -> [bool; 2] {
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
     if app.try_state::<tauri_plugin_global_shortcut::GlobalShortcut<tauri::Wry>>().is_none() {
-        return false;
+        return [false; 2];
     }
     let keys = app.global_shortcut();
-    let now = keys.is_registered(HOTKEY_TR);
-    if on && !now {
-        let ok = keys.register(HOTKEY_TR);
-        selftest(format!("hotkey tr {}", if ok.is_ok() { "ok".to_string() } else { format!("busy {:?}", ok.err()) }));
-    } else if !on && now {
-        let _ = keys.unregister(HOTKEY_TR);
-        selftest("hotkey tr off".to_string());
-    }
-    keys.is_registered(HOTKEY_TR)
+    [(HOTKEY_TR, "tr"), (HOTKEY_LIVE, "live")].map(|(key, name)| {
+        let now = keys.is_registered(key);
+        if on && !now {
+            let ok = keys.register(key);
+            selftest(format!("hotkey {name} {}", if ok.is_ok() { "ok".to_string() } else { format!("busy {:?}", ok.err()) }));
+        } else if !on && now {
+            let _ = keys.unregister(key);
+            selftest(format!("hotkey {name} off"));
+        }
+        keys.is_registered(key)
+    })
 }
 
 /// Программы из «Пуска» для быстрой строки: название и id (запуск — shell:AppsFolder\<id>).
@@ -3243,14 +3668,15 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            set_hit_rect, island_up, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
+            set_hit_rect, set_bar_rect, island_up, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, app_sounds, set_app_sound, music_duck, music_back, windows_ducking, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
-            clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
+            clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkeys, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
-            mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close
+            mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
+            live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -3294,6 +3720,8 @@ pub fn run() {
                         quick_open(app);
                     } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyT) {
                         snip_start(app.clone(), "tr".into());
+                    } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT, Code::KeyT) {
+                        live_key(app);
                     } else if let Some(key) = [(Code::ArrowLeft, "left"), (Code::ArrowRight, "right"), (Code::ArrowUp, "up"), (Code::ArrowDown, "down")]
                         .into_iter()
                         .find(|(code, _)| shortcut.matches(Modifiers::CONTROL | Modifiers::SHIFT, *code))

@@ -80,8 +80,9 @@ WaitLog 'salute end' 30 | Out-Null; Start-Sleep 1
 Tap "open" 3; Tap "page:home" 2; Tap "page:ny" 3; Tap "ny-on" 3; Shot "170-ny-off"
 Tap "collapse" 3; $script:shotH = 140; Shot "170b-ny-off-capsule"; $script:shotH = 720
 Tap "open" 3; Tap "page:settings" 3
+[M]::SetCursorPos($cx, 420) | Out-Null; Start-Sleep 1; Wheel -600; Start-Sleep 2      # строка ниже края: страница длинная
 TapFirst "ny-on" 2; Shot "171-ny-on-again"
-[M]::SetCursorPos($cx, 420) | Out-Null; Start-Sleep 1; Wheel -600; Start-Sleep 1; Wheel -600; Start-Sleep 2; Tap "motion" 2; Tap "collapse" 2
+[M]::SetCursorPos($cx, 420) | Out-Null; Start-Sleep 1; Wheel -600; Start-Sleep 2; Tap "motion" 2; Tap "collapse" 2
 $log = @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $nyMark)
 "free+ny: $(($log | Where-Object { $_ -match '^free:|^salute|ui: (free|ny|motion) ' } | Select-Object -Last 60) -join ' | ')" | Out-File -Append -Encoding utf8 shots\info.txt
 "alive21b=$(-not $p.HasExited)" | Out-File -Append shots\info.txt

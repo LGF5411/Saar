@@ -6,9 +6,7 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager as Manager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
-use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
-use windows::Media::Ocr::OcrEngine;
-use windows::Storage::Streams::{DataReader, DataWriter};
+use windows::Storage::Streams::DataReader;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{BOOL, CloseHandle, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT};
 use windows::Win32::System::DataExchange::{
@@ -18,9 +16,8 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, GetPixel,
-    MonitorFromWindow, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, MONITORINFO,
-    MONITOR_DEFAULTTONEAREST, ROP_CODE, SRCCOPY,
+    DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, GetPixel, MonitorFromWindow, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    CAPTUREBLT, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
@@ -720,43 +717,8 @@ pub fn power_action(action: &str) {
 /* ---------- экран: снимок, цвет точки, картинка в буфер, текст с картинки ---------- */
 /// Снимок основного монитора (на нём живёт островок).
 pub fn screen_grab() -> Option<Shot> {
-    unsafe {
-        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-        if w <= 0 || h <= 0 {
-            return None;
-        }
-        let screen = GetDC(None);
-        let mem = CreateCompatibleDC(screen);
-        let bitmap = CreateCompatibleBitmap(screen, w, h);
-        let old = SelectObject(mem, bitmap);
-        let copied = BitBlt(mem, 0, 0, w, h, screen, 0, 0, ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0)).is_ok();
-        SelectObject(mem, old);
-        let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
-        let mut bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // сверху вниз
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let lines = if copied { GetDIBits(screen, bitmap, 0, h as u32, Some(rgba.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS) } else { 0 };
-        let _ = DeleteObject(bitmap);
-        let _ = DeleteDC(mem);
-        ReleaseDC(None, screen);
-        if lines == 0 {
-            return None;
-        }
-        for p in rgba.chunks_exact_mut(4) {
-            p.swap(0, 2); // BGRA → RGBA
-            p[3] = 255;
-        }
-        Some(Shot { w: w as u32, h: h as u32, rgba })
-    }
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    crate::eye::grab(0, 0, w, h, CAPTUREBLT.0)
 }
 
 /// Цвет точки экрана (координаты в пикселях экрана).
@@ -831,54 +793,17 @@ pub fn ocr(shot: &Shot) -> Option<String> {
 /// и взять самый правдоподобный результат (`crate::ocr_score`). Ответ — текст и язык («en-US», «ru»).
 /// Так английский текст у пользователя с русской Windows распознаётся английским распознаванием, а не наоборот.
 pub fn ocr_best(shot: &Shot) -> Option<(String, String)> {
-    let mut bgra = shot.rgba.clone();
-    for p in bgra.chunks_exact_mut(4) {
-        p.swap(0, 2);
-    }
-    let writer = DataWriter::new().ok()?;
-    writer.WriteBytes(&bgra).ok()?;
-    let buffer = writer.DetachBuffer().ok()?;
-    let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&buffer, BitmapPixelFormat::Bgra8, shot.w as i32, shot.h as i32).ok()?;
-    let mut engines: Vec<(OcrEngine, String)> = Vec::new();
-    let mut add = |engine: OcrEngine| {
-        let tag = engine.RecognizerLanguage().and_then(|l| l.LanguageTag()).map(|t| t.to_string()).unwrap_or_default();
-        if engines.len() < 4 && !engines.iter().any(|(_, t)| *t == tag) {
-            engines.push((engine, tag));
-        }
-    };
-    if let Ok(engine) = OcrEngine::TryCreateFromUserProfileLanguages() {
-        add(engine);
-    }
-    if let Ok(langs) = OcrEngine::AvailableRecognizerLanguages() {
-        for i in 0..langs.Size().unwrap_or(0) {
-            if let Some(engine) = langs.GetAt(i).ok().and_then(|lang| OcrEngine::TryCreateFromLanguage(&lang).ok()) {
-                add(engine);
-            }
-        }
-    }
+    let bitmap = crate::eye::bitmap_of(shot)?;
     let mut best: Option<(i64, String, String)> = None;
-    for (engine, tag) in engines {
-        let Some(text) = ocr_lines(&engine, &bitmap) else { continue };
-        let score = crate::ocr_score(&text);
+    for (engine, tag) in crate::eye::engines() {
+        let lines = crate::eye::lines_of(&engine, &bitmap, 1.0);
+        let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
+        let score = crate::pick::score(&tag, &text);
         if best.as_ref().map_or(true, |(top, _, _)| score > *top) {
             best = Some((score, text, tag));
         }
     }
-    best.map(|(_, text, tag)| (text, tag))
-}
-
-fn ocr_lines(engine: &OcrEngine, bitmap: &SoftwareBitmap) -> Option<String> {
-    let result = engine.RecognizeAsync(bitmap).ok()?.get().ok()?;
-    let lines = result.Lines().ok()?;
-    let mut out = Vec::new();
-    for i in 0..lines.Size().ok()? {
-        if let Ok(line) = lines.GetAt(i) {
-            if let Ok(text) = line.Text() {
-                out.push(text.to_string());
-            }
-        }
-    }
-    Some(out.join("\n"))
+    best.map(|(_, text, tag)| (crate::pick::native(&text), tag))
 }
 
 /* ---------- игровой режим ---------- */

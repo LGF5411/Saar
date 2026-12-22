@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- «Видео в браузере» для проверки живого перевода: настоящий проигрыватель с субтитрами. Щелчок по видео — на весь экран и обратно. -->
+<html lang="en"><head><meta charset="utf-8"><title>Saar video test</title>
+<style>
+  body { margin: 0; background: #f4f4f4; font: 15px Arial, sans-serif; color: #222; }
+  video { display: block; width: 760px; height: 428px; background: #000; }
+  p { margin: 70px 18px; }
+</style></head>
+<body>
+<video id="v" muted playsinline></video>
+<p>A quiet page with a video. The words below it should never be translated.</p>
+<script>
+const LINES = ['I never thought I would see this place again.', 'The bridge is gone. We have to find\nanother way before the sun goes down.', 'Who told you that?',
+  'Listen to me carefully. If something happens,\nrun and don\'t look back.', 'Bring me ten wolf pelts\nand I\'ll make it worth your while.', 'Have you seen my daughter?\nShe was here this morning.'];
+const EACH = 6, v = document.getElementById('v'), c = document.createElement('canvas'), g = c.getContext('2d');
+c.width = 640; c.height = 360;
+setInterval(() => {
+  const t = performance.now() / 1000;
+  g.fillStyle = '#4f6178'; g.fillRect(0, 0, 640, 360);
+  for (let i = 0; i < 9; i++) { g.fillStyle = `hsl(${i * 40} 60% ${40 + i * 5}%)`; g.beginPath(); g.ellipse((i * 97 + t * (12 + i * 4)) % 760 - 60, 40 + i * 36, 50 + i * 4, 34, 0, 0, 7); g.fill(); }
+}, 66);
+v.srcObject = c.captureStream(15);
+const track = v.addTextTrack('subtitles', 'English', 'en');
+track.mode = 'showing';
+for (let i = 0; i < 60; i++) track.addCue(new VTTCue(i * EACH + 1, (i + 1) * EACH + 0.4, LINES[i % LINES.length]));
+v.addEventListener('click', () => (document.fullscreenElement ? document.exitFullscreen() : v.requestFullscreen()));
+v.play();
+</script>
+</body></html>

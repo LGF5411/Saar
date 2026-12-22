@@ -179,12 +179,24 @@ pub fn download(release: &Release, dir: &Path, mut progress: impl FnMut(u64)) ->
     }
     let path = dir.join(&release.name);
     let part = dir.join(format!("{}.part", release.name));
+    save(&release.url, &part, "GitHub", &mut progress)?;
+    let checked = std::fs::read(&part).map_err(|e| format!("не прочитать скачанное: {e}")).and_then(|bytes| verify(release, &bytes));
+    if let Err(error) = checked {
+        let _ = std::fs::remove_file(&part);
+        return Err(error);
+    }
+    std::fs::rename(&part, &path).map_err(|e| format!("не переименовать установщик: {e}"))?;
+    Ok(path)
+}
+
+/// Скачать файл по https в `part`. `who` — чей это сайт, для слов об ошибке; не вышло — недокачанного не остаётся.
+pub(crate) fn save(url: &str, part: &Path, who: &str, progress: &mut dyn FnMut(u64)) -> Result<(), String> {
     let mut last = String::new();
     for revoke_best_effort in [false, true] {
         let mut child = curl_command(revoke_best_effort)
             .args(["--max-time", "900", "--retry", "2", "-o"])
-            .arg(&part)
-            .arg(&release.url)
+            .arg(part)
+            .arg(url)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -196,22 +208,16 @@ pub fn download(release: &Release, dir: &Path, mut progress: impl FnMut(u64)) ->
                 Ok(None) => {}
                 Err(e) => return Err(format!("curl: {e}")),
             }
-            progress(std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0));
+            progress(std::fs::metadata(part).map(|m| m.len()).unwrap_or(0));
             std::thread::sleep(Duration::from_millis(250));
         }
         let out = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
         if out.status.success() {
-            let bytes = std::fs::read(&part).map_err(|e| format!("не прочитать скачанное: {e}"))?;
-            progress(bytes.len() as u64);
-            if let Err(error) = verify(release, &bytes) {
-                let _ = std::fs::remove_file(&part);
-                return Err(error);
-            }
-            std::fs::rename(&part, &path).map_err(|e| format!("не переименовать установщик: {e}"))?;
-            return Ok(path);
+            progress(std::fs::metadata(part).map(|m| m.len()).unwrap_or(0));
+            return Ok(());
         }
-        let _ = std::fs::remove_file(&part);
-        last = curl_error("GitHub", out.status.code(), &out.stderr);
+        let _ = std::fs::remove_file(part);
+        last = curl_error(who, out.status.code(), &out.stderr);
         if out.status.code() != Some(35) {
             break;
         }

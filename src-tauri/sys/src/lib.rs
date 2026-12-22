@@ -426,6 +426,29 @@ impl Shot {
         Some(Shot { w: cw, h: ch, rgba })
     }
 
+    /// Закрасить прямоугольник средним цветом остальной картинки: сам островок поверх текста распознавать не надо.
+    pub fn blank(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        let (sw, sh) = (self.w as i32, self.h as i32);
+        let (x0, y0, x1, y1) = (x.clamp(0, sw), y.clamp(0, sh), (x + w).clamp(0, sw), (y + h).clamp(0, sh));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let at = |px: i32, py: i32| ((py * sw + px) * 4) as usize;
+        let (mut sum, mut n) = ([0u64; 3], 0u64);
+        for py in (0..sh).step_by(5) {
+            for px in (0..sw).step_by(5).filter(|px| !((x0..x1).contains(px) && (y0..y1).contains(&py))) {
+                (0..3).for_each(|i| sum[i] += self.rgba[at(px, py) + i] as u64);
+                n += 1;
+            }
+        }
+        let mean = sum.map(|s| (s / n.max(1)) as u8);
+        for py in y0..y1 {
+            for p in self.rgba[at(x0, py)..at(x1, py)].chunks_exact_mut(4) {
+                p[..3].copy_from_slice(&mean);
+            }
+        }
+    }
+
     /// Картинка одного цвета (чёрная, белая, пустой фон) — этот цвет. Отличаться может одна точка из пятисот:
     /// след рамки, курсор.
     pub fn flat(&self) -> Option<[u8; 3]> {
@@ -793,6 +816,25 @@ pub mod free;
 
 /// Телефон и ПК: страница Saar для телефона в домашнем Wi-Fi (сервер без Windows API, тесты и на Linux).
 pub mod phone;
+
+// Живой перевод: когда сменился текст на куске экрана, где в нём одна фраза и что напутал распознаватель.
+pub mod live;
+
+/// Снимок для распознавания: размер и буквы отдельно от пёстрого фона.
+pub mod look;
+
+/// Переводчик на самом ПК: файлы модели — скачать, проверить, отдать движку.
+pub mod model;
+
+/// Частые слова из словаря модели: похоже ли прочитанное на речь, и починка промахов распознавания.
+pub mod lexicon;
+
+/// Несколько прочтений одного места: лучшая строка на каждом и какими способами смотреть дальше.
+pub mod pick;
+#[cfg(windows)]
+mod eye;
+#[cfg(windows)]
+pub use eye::{region_grab, window_alive, window_app, window_at, window_box, window_ours, Reader};
 #[cfg(windows)]
 mod wall;
 #[cfg(windows)]
@@ -954,6 +996,20 @@ mod stub {
     pub fn set_clipboard_image(_shot: &Shot) -> bool { false }
     pub fn ocr(_shot: &Shot) -> Option<String> { None }
     pub fn ocr_best(_shot: &Shot) -> Option<(String, String)> { None }
+    pub fn region_grab(_x: i32, _y: i32, _w: i32, _h: i32) -> Option<Shot> { None }
+    pub fn window_at(_x: i32, _y: i32) -> isize { 0 }
+    pub fn window_box(_hwnd: isize) -> Option<[i32; 4]> { None }
+    pub fn window_app(_hwnd: isize) -> Option<String> { None }
+    pub fn window_alive(_hwnd: isize) -> bool { false }
+    pub fn window_ours(_hwnd: isize) -> bool { false }
+    #[derive(Default)]
+    pub struct Reader;
+    impl Reader {
+        pub fn new() -> Self { Reader }
+        pub fn read(&mut self, _shot: &Shot) -> pick::Seen { Default::default() }
+        pub fn ways(&self) -> &[usize] { &[] }
+        pub fn find(&self, _shot: &Shot, _said: &str) -> Option<live::Mark> { None }
+    }
     pub fn clipboard_files() -> Vec<String> { Vec::new() }
     pub fn set_clipboard_files(_paths: &[String]) -> bool { false }
     pub fn drag_files(_hwnd: isize, _paths: &[String]) -> Result<u32, String> { Err("только Windows".into()) }
