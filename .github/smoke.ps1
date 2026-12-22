@@ -48,6 +48,13 @@ function Shot($name) {
   $g.Dispose(); $bmp.Dispose(); $crop.Dispose()
 }
 function Click { [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+# Настоящее движение мыши (SetCursorPos окно, которое тянут, не замечает).
+function MoveTo($x, $y) { [M]::mouse_event(0x8001, [uint32][Math]::Round($x * 65535 / ($b.Width - 1)), [uint32][Math]::Round($y * 65535 / ($b.Height - 1)), 0, [UIntPtr]::Zero) }
+function Pull($x0, $y0, $x1, $y1) {
+  MoveTo $x0 $y0; Start-Sleep -Milliseconds 350; [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+  for ($i = 1; $i -le 6; $i++) { MoveTo ($x0 + ($x1 - $x0) * $i / 6) ($y0 + ($y1 - $y0) * $i / 6); Start-Sleep -Milliseconds 60 }
+  Start-Sleep -Milliseconds 250; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 400
+}
 # Нажать на кнопку островка по её имени: программа сама пишет в журнал, где какие кнопки (строка «ui: map»).
 # 0.30: пять вкладок по делам, остальные страницы — подвкладки внутри: нет страницы в карте — сначала её вкладка.
 $script:pageRoot = @{ weather = 'home'; city = 'home'; day = 'home'; ai = 'home'; add = 'home'; text = 'screen'; shelf = 'clip'; phone = 'clip'; control = 'pc'; game = 'pc'; scenes = 'pc'; ny = 'home'; free = 'game' }
@@ -1021,5 +1028,7 @@ Remove-Item Env:SAAR_SCENE_TEST
 . "$PSScriptRoot\smoke-phone.ps1"
 # --- Часть 23: пометки на снимках и закреплённые снимки (0.34) ---
 . "$PSScriptRoot\smoke-mark.ps1"
+# --- Часть 25: живой перевод (0.36) ---
+. "$PSScriptRoot\smoke-live.ps1"
 $script:shotH = 420
 . "$PSScriptRoot\smoke-update.ps1"

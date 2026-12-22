@@ -43,7 +43,8 @@ impl Model {
         self.download_from(FROM, dir, progress)
     }
 
-    fn download_from(&self, from: &str, dir: &Path, mut progress: impl FnMut(u64)) -> Result<(), String> {
+    /// То же из другого места (`from` кончается косой чертой) — для проверочных запусков.
+    pub fn download_from(&self, from: &str, dir: &Path, mut progress: impl FnMut(u64)) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("не создать папку для словаря: {e}"))?;
         let mut done = 0;
         for f in &self.files {

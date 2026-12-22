@@ -20,13 +20,6 @@ function Read-Pic($path) { if ($path -and (Test-Path -LiteralPath $path)) { ((& 
 function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 function Newest($like) { Get-ChildItem -LiteralPath $pics -Filter $like -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 }
 function PicSize($path) { if (-not $path) { return 'no file' }; $i = [System.Drawing.Image]::FromFile($path); "$($i.Width)x$($i.Height)"; $i.Dispose() }
-# Настоящее движение мыши (SetCursorPos окно, которое тянут, не замечает).
-function MoveTo($x, $y) { [M]::mouse_event(0x8001, [uint32][Math]::Round($x * 65535 / ($b.Width - 1)), [uint32][Math]::Round($y * 65535 / ($b.Height - 1)), 0, [UIntPtr]::Zero) }
-function Pull($x0, $y0, $x1, $y1) {
-  MoveTo $x0 $y0; Start-Sleep -Milliseconds 350; [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
-  for ($i = 1; $i -le 6; $i++) { MoveTo ($x0 + ($x1 - $x0) * $i / 6) ($y0 + ($y1 - $y0) * $i / 6); Start-Sleep -Milliseconds 60 }
-  Start-Sleep -Milliseconds 250; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 400
-}
 # Кнопка на панели пометок: где они, окно пишет в журнал само (строка «ui: mark map»).
 function Bar($key) {
   $line = LastLog 'ui: mark map '; $pt = if ($line) { ($line -replace '^ui: mark map ', '' | ConvertFrom-Json).$key }

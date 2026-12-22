@@ -60,6 +60,12 @@ fn letters(lines: &[Line]) -> i64 {
     lines.iter().map(|l| l.text.chars().filter(|c| c.is_alphabetic()).count() as i64).sum()
 }
 
+/// Одно из прочтений длиннее выбранного на том же месте: похоже, слово потерялось («… gone. have to» вместо «… gone. We have to»).
+fn lost(lines: &[Line], readings: &[Vec<Line>]) -> bool {
+    let count = |l: &Line| l.text.chars().filter(|c| c.is_alphanumeric()).count();
+    lines.iter().any(|mine| readings.iter().flatten().any(|other| over(mine, other) && count(other) > count(mine) + 1))
+}
+
 /// Доля букв, сложившихся в слова: 1 — прочитано чисто, 0 и меньше — каша или пусто.
 pub fn clear(lines: &[Line], worth: Worth) -> f32 {
     lines.iter().map(|l| worth(&l.text)).sum::<i64>() as f32 / letters(lines).max(1) as f32
@@ -93,7 +99,7 @@ impl Eyes {
         if plan.len() < self.ways {
             // Пусто бывает и между репликами, поэтому на пустое всеми способами смотрим через раз из шести.
             self.blank = if lines.is_empty() { self.blank + 1 } else { 0 };
-            if !(self.blank > 0 && self.blank % 6 == 0) && (lines.is_empty() || clear(&lines, worth) > 0.8) {
+            if !(self.blank > 0 && self.blank % 6 == 0) && (lines.is_empty() || (clear(&lines, worth) > 0.8 && !lost(&lines, &all))) {
                 self.left -= u32::from(!lines.is_empty());
                 return lines;
             }
@@ -107,6 +113,7 @@ impl Eyes {
     }
 
     /// Самый короткий набор способов, который на последних прочтениях видел почти столько же, сколько все вместе.
+    /// В нём всегда хотя бы два: они проверяют друг друга, а какой из них чаще прав — видно по их собственным очкам.
     fn learn(&mut self, all: Vec<Vec<Line>>, worth: Worth) {
         self.past.push_back(all);
         if self.past.len() > KEEP {
@@ -122,8 +129,13 @@ impl Eyes {
                 .sum()
         };
         let most = sees((1 << self.ways) - 1);
-        let good = (1u32..1 << self.ways).map(|set| (set.count_ones(), -sees(set), set)).filter(|(_, seen, _)| -seen * 100 >= most * 97).min();
-        let set = good.map_or((1 << self.ways) - 1, |(_, _, set)| set);
+        let alone: Vec<i64> = (0..self.ways).map(|i| sees(1 << i)).collect();
+        let good = (1u32..1 << self.ways)
+            .filter(|set| set.count_ones() as usize >= self.ways.min(2))
+            .map(|set| (set.count_ones(), -sees(set), -(0..self.ways).filter(|i| set >> i & 1 == 1).map(|i| alone[i]).sum::<i64>(), set))
+            .filter(|(_, seen, ..)| -seen * 100 >= most * 97)
+            .min();
+        let set = good.map_or((1 << self.ways) - 1, |(.., set)| set);
         self.now = (0..self.ways).filter(|i| set >> i & 1 == 1).collect();
         // Первые прочтения — все полные: по одному судить рано.
         self.left = if self.past.len() < 2 { 0 } else { TRUST };

@@ -1319,8 +1319,11 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
     // Окно выделения только что спряталось: под серединой места теперь окно программы. За ним и следим: сдвинули его —
     // место едет следом; закрыли другим окном, свернули — перевод ждёт, а не читает чужое.
     std::thread::sleep(Duration::from_millis(160));
-    let owner = saar_sys::window_at(r[0] as i32 + w / 2, r[1] as i32 + h / 2);
-    let home = saar_sys::window_corner(owner);
+    let mut owner = saar_sys::window_at(r[0] as i32 + w / 2, r[1] as i32 + h / 2);
+    let mut corner = saar_sys::window_corner(owner).unwrap_or_default();
+    // Место — от угла окна: в следующий раз в этой же программе хватит Enter.
+    let place = [r[0] as i32 - corner.0, r[1] as i32 - corner.1, w, h];
+    let program = saar_sys::window_app(owner).unwrap_or_default();
     let Some(window) = app.get_webview_window("live").or_else(|| overlay(&app, "live", "live.html")) else { return };
     let _ = window.set_ignore_cursor_events(true);
     let scale = window.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
@@ -1329,21 +1332,29 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
     let (mut last, mut placed, mut waiting) = (Vec::new(), None, false);
     let (mut n, mut reads, mut black) = (0u32, 0u32, 0u32);
     selftest(format!("live on {r:?} owner={owner:#x}"));
-    // Место запоминается от угла окна: в следующий раз в этой же программе хватит Enter.
-    let corner = home.unwrap_or_default();
-    let place = [r[0] as i32 - corner.0, r[1] as i32 - corner.1, w, h];
-    let _ = app.emit("live-on", serde_json::json!({ "app": saar_sys::window_app(owner).unwrap_or_default(), "place": place }));
+    let mut closed: Option<std::time::Instant> = None;
+    let _ = app.emit("live-on", serde_json::json!({ "app": program, "place": place }));
     while ours() {
         if LIVE_PAUSED.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(200));
             continue;
         }
-        let (dx, dy) = match (home, saar_sys::window_corner(owner)) {
-            (Some(a), Some(b)) => (b.0 - a.0, b.1 - a.1),
-            _ => (0, 0),
-        };
-        let (x, y) = (r[0] as i32 + dx, r[1] as i32 + dy);
-        if saar_sys::window_at(x + w / 2, y + h / 2) != owner {
+        corner = saar_sys::window_corner(owner).unwrap_or(corner);      // у свёрнутого угла нет
+        let (x, y) = (corner.0 + place[0], corner.1 + place[1]);
+        let under = saar_sys::window_at(x + w / 2, y + h / 2);
+        if under != owner {
+            if saar_sys::window_alive(owner) {
+                closed = None;
+            } else if under != 0 && !program.is_empty() && saar_sys::window_app(under).as_deref() == Some(program.as_str()) {
+                // Игра пересоздала окно (сменила разрешение, вышла из полного экрана) — следим за новым.
+                selftest(format!("live adopts owner={under:#x}"));
+                (owner, closed) = (under, None);
+                continue;
+            } else if closed.get_or_insert_with(std::time::Instant::now).elapsed().as_secs() >= 45 {
+                selftest("live owner closed");
+                live_stop(app);
+                return;
+            }
             if !waiting {
                 waiting = true;
                 let _ = window.hide();
@@ -1497,13 +1508,18 @@ fn words_get(app: AppHandle) {
     std::thread::spawn(move || {
         let mut shown = u64::MAX;
         let got = words_dir(&app).and_then(|dir| {
-            EN_RU.download(&dir, |n| {
+            let tell = |n: u64| {
                 let pct = (n * 100 / EN_RU.size()).min(100);
                 if pct != shown {
                     shown = pct;
                     let _ = app.emit("words", serde_json::json!({ "state": "get", "pct": pct }));
                 }
-            })
+            };
+            // Проверочный запуск может взять те же файлы прямо у Mozilla: размер и SHA-256 сверяются всё равно.
+            match std::env::var("SAAR_WORDS_FROM").ok().filter(|_| std::env::var_os("SAAR_SELFTEST").is_some()) {
+                Some(from) => EN_RU.download_from(&from, &dir, tell),
+                None => EN_RU.download(&dir, tell),
+            }
         });
         WORDS_BUSY.store(false, Ordering::Relaxed);
         selftest(format!("words get {}", got.as_ref().map_or_else(|e| e.as_str(), |_| "ready")));

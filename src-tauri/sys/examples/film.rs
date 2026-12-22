@@ -83,10 +83,11 @@ fn main() {
             if from + 2300 > last {
                 continue;
             }
-            let mine: Vec<&(u64, Option<String>)> = says.iter().filter(|(at, t)| *at >= *from && *at < to && t.is_some()).collect();
+            // Кадр помечен временем до снимка, а реплика — временем после показа: на стыке они расходятся на кадр.
+            let mine: Vec<&(u64, Option<String>)> = says.iter().filter(|(at, t)| *at + 160 >= *from && at.saturating_add(160) < to && t.is_some()).collect();
             let bad = |t: &str| 100.0 * distance(&t.replace('\n', " "), line) as f32 / line.chars().count() as f32;
             let end = mine.last().map_or(100.0, |(_, t)| bad(t.as_ref().unwrap()));
-            let delay = mine.iter().find(|(_, t)| bad(t.as_ref().unwrap()) <= end + 3.0).map(|(at, _)| at - from);
+            let delay = mine.iter().find(|(_, t)| bad(t.as_ref().unwrap()) <= end + 3.0).map(|(at, _)| at.saturating_sub(*from));
             println!("  {:>5} мс, показов {}, ошибок {end:3.0}%  {}", delay.map_or("—".into(), |d| d.to_string()), mine.len(), mine.iter().map(|(_, t)| t.clone().unwrap().replace('\n', " / ")).collect::<Vec<_>>().join("  →  "));
             sum_bad += end.min(100.0);
             sum_delay += delay.unwrap_or(0);

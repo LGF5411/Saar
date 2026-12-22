@@ -11,6 +11,15 @@ pub struct Line {
     pub h: f32,
 }
 
+/// Распознаватель сам выравнивает наклон, и у короткой строки он ему чудится: место строки он называет на картинке, повёрнутой
+/// вокруг середины на `angle` градусов. Вернуть точку на снимок — повернуть обратно (так делает и пример Microsoft).
+pub fn upright(x: f32, y: f32, size: (u32, u32), angle: f64) -> (f32, f32) {
+    let (cx, cy) = (size.0 as f32 / 2.0, size.1 as f32 / 2.0);
+    let (sin, cos) = (angle.to_radians().sin() as f32, angle.to_radians().cos() as f32);
+    let (dx, dy) = (x - cx, y - cy);
+    (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
+}
+
 /// Собрать строки в абзацы. Перенос посреди фразы — это одна фраза («…before I could say» + «a single word»):
 /// по частям она переводится криво. Пункты меню, реплики с тире и имя говорящего остаются отдельными строками.
 pub fn join(lines: &[Line]) -> String {
@@ -41,6 +50,19 @@ pub fn join(lines: &[Line]) -> String {
     }
     out
 }
+
+/// «We're out of time I» — это «time!»: восклицательный знак похож на палочку. В конце строки «I» бывает и настоящим
+/// («I never thought I» + «would see…»), а в конце всего текста — почти никогда.
+pub fn bang(text: &str) -> String {
+    let said = text.strip_suffix(" I").filter(|s| s.contains(' ') && s.split_whitespace().last().is_some_and(|w| w.ends_with(char::is_alphabetic) && !BEFORE_I.contains(&w.to_lowercase().as_str())));
+    said.map_or_else(|| text.to_string(), |said| format!("{said}!"))
+}
+
+/// После этих слов одинокое «I» в конце — и правда «я»: «So do I», «my friend and I», «…when I».
+const BEFORE_I: [&str; 40] = [
+    "am", "do", "did", "can", "will", "shall", "could", "should", "would", "have", "had", "was", "may", "might", "must", "and", "or", "nor", "but", "as", "than", "that", "what", "when", "where", "who", "why", "how",
+    "if", "because", "so", "like", "think", "is", "it's", "while", "until", "before", "after", "thing",
+];
 
 /// Частые опечатки распознавания в английском: «l» вместо «I» («l'm», «lt's»), «|». И точка в «Mr.», «Dr.»:
 /// переводчик принимает её за конец фразы. Текст с кириллицей не трогаем.
@@ -75,7 +97,29 @@ pub fn tidy(text: &str) -> String {
         };
         format!("{head}{better}{tail}")
     };
-    text.split('\n').map(|line| line.split(' ').map(fix).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
+    // Одинокий знак с края строки — обрывок рамки или фона, а не текст.
+    let scrap = |word: &str| word.chars().count() == 1 && ")(]}{\\/_~^`=°¦,.'\"".contains(word);
+    let clean = |line: &str| {
+        let mut words: Vec<String> = line.split(' ').map(fix).collect();
+        while words.len() > 1 && scrap(&words[0]) {
+            words.remove(0);
+        }
+        while words.len() > 1 && scrap(&words[words.len() - 1]) {
+            words.pop();
+        }
+        // «Hold the line I Reinforcements…» — тоже «line!»: после «I» слово с заглавной не стоит.
+        for i in (1..words.len().saturating_sub(1)).rev() {
+            let (before, after) = (&words[i - 1], &words[i + 1]);
+            let mut next = after.chars();
+            let new = next.next().is_some_and(char::is_uppercase) && next.next().is_some_and(char::is_lowercase);
+            if words[i] == "I" && new && before.starts_with(char::is_lowercase) && before.ends_with(char::is_alphanumeric) {
+                words[i - 1].push('!');
+                words.remove(i);
+            }
+        }
+        words.join(" ")
+    };
+    text.split('\n').map(clean).collect::<Vec<_>>().join("\n")
 }
 
 /// Буквы и цифры без регистра; похожие на вид (l, I, 1, |; O, 0) — одинаковые: распознаватель путает их от раза к разу.
@@ -227,6 +271,8 @@ pub struct Watch {
     /// С каких пор место читается хуже, чем уже показано; с каких пор новая реплика не читается чисто.
     worse_at: Option<u64>,
     poor_at: Option<u64>,
+    /// Реплика печатается по буквам: сколько ещё раз текст должен прочитаться тем же, чтобы поверить, что он допечатан.
+    typing: u8,
 }
 
 /// Текста нет дольше этого — реплика кончилась (один пустой кадр бывает и посреди неё).
@@ -240,9 +286,14 @@ const POOR_MS: u64 = 700;
 impl Watch {
     /// Прочитали место в момент `now` (мс), `clear` — насколько чисто. Что делать: показать новый текст, убрать прежний или ничего.
     pub fn read(&mut self, now: u64, text: &str, clear: f32) -> Option<Say> {
-        let text = text.trim();
+        let mut text = text.trim().to_string();
+        if self.typing == 0 && !grows(&self.seen, &text) {
+            text = bang(&text);
+        }
+        let text = text.as_str();
         if text.chars().filter(|c| c.is_alphabetic()).count() < 2 {
             self.seen.clear();
+            self.typing = 0;
             if self.shown.is_empty() {
                 return None;
             }
@@ -270,20 +321,23 @@ impl Watch {
         } else {
             self.worse_at = None;
         }
-        if kin == Kin::Whole || (kin == Kin::Near && clear > self.clear + 0.03) {
+        if kin == Kin::Whole || (kin == Kin::Near && clear > self.clear + 0.03 && !grows(&self.shown, text)) {
             return self.show(text, clear); // та же реплика, прочитанная лучше
         }
         // Новая реплика читается плохо — вдруг через миг прочитается чище.
         if clear < 0.6 && now - *self.poor_at.get_or_insert(now) < POOR_MS {
             return None;
         }
-        let settled = steady(&self.seen, text);
-        let typed = grows(&self.seen, text) || (!self.shown.is_empty() && grows(&self.shown, text));
+        let more = grows(&self.seen, text);
+        self.typing = if more { 2 } else { self.typing.saturating_sub(1) };
+        let settled = steady(&self.seen, text) && self.typing == 0;
+        let typed = more || self.typing > 0 || (!self.shown.is_empty() && grows(&self.shown, text));
         self.seen = text.to_string();
         let end = finished(text);
         // Появилась сразу целиком (субтитры) или уже не меняется — показываем; печатается по буквам — по законченным фразам.
         let ready = if settled || (!typed && end == text.len()) { text } else { &text[..end] };
-        if ready.is_empty() || steady(&self.shown, ready) {
+        // Начало уже показанного — не новость: реплика допечатывается, а показана дальше.
+        if ready.is_empty() || steady(&self.shown, ready) || (typed && grows(ready, &self.shown)) {
             return None;
         }
         let ready = ready.to_string();
@@ -298,7 +352,7 @@ impl Watch {
 
     /// Ждём, пока текст допечатается, — смотреть чаще.
     pub fn busy(&self) -> bool {
-        self.empty_at.is_some() || self.worse_at.is_some() || self.poor_at.is_some() || (!self.seen.is_empty() && !steady(&self.shown, &self.seen))
+        self.typing > 0 || self.empty_at.is_some() || self.worse_at.is_some() || self.poor_at.is_some() || (!self.seen.is_empty() && !steady(&self.shown, &self.seen))
     }
 }
 
@@ -423,6 +477,61 @@ mod tests {
         assert_eq!(said[0], "Hello, traveler.");
         assert_eq!(said[1], "Hello, traveler. I have waited for you a long time.");
         assert_eq!(said[2], full);
+    }
+
+    #[test]
+    fn typed_never_goes_back() {
+        let mut w = Watch::default();
+        let mut said = Vec::new();
+        // По кадрам, как у настоящей игры: одна буква второй фразы, заминка, перенос строки.
+        let frames = [
+            "The bridge is", "The bridge is gone", "The bridge is gone. W", "The bridge is gone. We ha", "The bridge is gone. We have to", "The bridge is gone. We have to",
+            "The bridge is gone. We have to find\na", "The bridge is gone. We have to find another", "The bridge is gone. We have to find another way before the sun goes",
+            "The bridge is gone. We have to find another way before the sun goes down.", "The bridge is gone. We have to find another way before the sun goes down.",
+        ];
+        for (i, text) in frames.iter().enumerate() {
+            if let Some(Say::Text(t)) = w.read(i as u64 * 150, text, if i == 2 { 0.94 } else { 1.0 }) {
+                said.push(t);
+            }
+        }
+        assert_eq!(said, ["The bridge is gone.", frames[9]]);
+        // «I» посреди печати — это «я», а не восклицательный знак.
+        let mut w = Watch::default();
+        let frames = ["I never", "I never thought", "I never thought I", "I never thought I would", "I never thought I would see it.", "I never thought I would see it."];
+        let said: Vec<_> = frames.iter().enumerate().filter_map(|(i, t)| w.read(i as u64 * 150, t, 1.0)).collect();
+        assert_eq!(said, [Say::Text(frames[4].into())]);
+    }
+
+    #[test]
+    fn stick_at_the_end_is_a_bang() {
+        assert_eq!(bang("We're out of time I"), "We're out of time!");
+        for keep in ["So do I", "My friend and I", "I", "Am I", "time! I", "Level 7 I"] {
+            assert_eq!(bang(keep), keep);
+        }
+        let mut w = Watch::default();
+        assert_eq!(w.read(0, "We're out of time I", 1.0), Some(Say::Text("We're out of time!".into())));
+        assert_eq!(w.read(300, "We're out of time!", 1.0), None);
+        assert_eq!(w.read(600, "We're out of time I", 1.0), None);
+        // Посреди текста — перед словом с заглавной.
+        assert_eq!(tidy("Hold the line I Reinforcements are on the way."), "Hold the line! Reinforcements are on the way.");
+        assert_eq!(tidy("What I did. Then I Would go, and I left"), "What I did. Then I Would go, and I left".replace("Then I Would", "Then! Would"));
+    }
+
+    #[test]
+    fn scraps_at_the_edges() {
+        assert_eq!(tidy(") It's not what you think it is."), "It's not what you think it is.");
+        assert_eq!(tidy("/ Bring me ten wolf pelts ° ("), "Bring me ten wolf pelts ° (".replace(" ° (", " ° ("));
+        assert_eq!(tidy("- Where is she?"), "- Where is she?");
+        assert_eq!(tidy("."), ".");
+    }
+
+    #[test]
+    fn tilted_line_back_in_place() {
+        // Строка слева вверху; распознавателю почудился наклон 4,3° — и он назвал место на 23 точки ниже.
+        let (x, y) = upright(62.2, 56.9, (740, 130), 4.3);
+        assert!((x - 63.4).abs() < 1.5 && (y - 33.9).abs() < 1.0, "{x} {y}");
+        assert_eq!(upright(10.0, 20.0, (300, 100), 0.0), (10.0, 20.0));
+        assert_eq!(upright(150.0, 50.0, (300, 100), 30.0), (150.0, 50.0));
     }
 
     #[test]

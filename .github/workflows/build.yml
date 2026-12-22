@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: "Проверка: full — полная, release — только установка и обновление (как при выпуске), ny — только раздачи и Новый год, phone — только телефон, mark — только пометки на снимках, mix — только звук по программам"
+        description: "Проверка: full — полная, release — только установка и обновление (как при выпуске), ny — только раздачи и Новый год, phone — только телефон, mark — только пометки на снимках, mix — только звук по программам, live — только живой перевод"
         default: full
       os:
         description: "Машина: windows-latest — база Windows 11, windows-2022 — та же база, что у Windows 10 (снимки — в ветке smoke-2022)"
@@ -50,6 +50,21 @@ jobs:
           if ($hash -ne $env:PM_SHA256) { throw "SHA-256 не совпал с закреплённым: $hash" }
           if ($asset.digest -and $asset.digest -ne "sha256:$hash") { throw "SHA-256 не сошёлся с GitHub: $($asset.digest)" }
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Intel Corporation') { throw "нет действительной подписи Intel: $($sig.Status)" }
+      # Перевод на самом ПК — движок Firefox (проект Bergamot, лицензия MPL-2.0) с официального npm. Версия и SHA-256 закреплены,
+      # как у PresentMon. Модель (31 МБ) в установщик не входит: её скачивает сам Saar, когда попросят.
+      - name: Движок перевода (Firefox, Bergamot)
+        shell: bash
+        env:
+          TR_URL: https://registry.npmjs.org/@browsermt/bergamot-translator/-/bergamot-translator-0.4.9.tgz
+          TR_SHA256: 9011be93222d839d7448ffdf00549d53ce8f541fd782ffc79779d1756397c41f
+        run: |
+          to="$PWD/src/tr"; mkdir -p "$to"; cd "$(mktemp -d)"
+          curl -fsSL --retry 3 "$TR_URL" -o tr.tgz
+          echo "$TR_SHA256  tr.tgz" | sha256sum -c
+          tar -xzf tr.tgz
+          cp package/worker/bergamot-translator-worker.js "$to/bergamot.js"
+          cp package/worker/bergamot-translator-worker.wasm "$to/bergamot.wasm"
+          ls -l "$to"
       # «Что нового» для выпуска — сообщение коммита без служебных строк; его показывает кнопка «Обновить» в Saar.
       - name: Что нового
         id: notes

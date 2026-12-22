@@ -1,6 +1,6 @@
 //! Живой перевод, часть Windows: снять кусок экрана, прочитать с него строки, узнать, чьё это окно.
 use crate::lexicon::Lexicon;
-use crate::live::Line;
+use crate::live::{upright, Line};
 use crate::look::{looked, resized, Look};
 use crate::pick::{Judge, Seen};
 use crate::Shot;
@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, ROP_CODE, SRCCOPY,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowRect, GetWindowThreadProcessId, IsIconic, WindowFromPoint, GA_ROOT};
+use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, WindowFromPoint, GA_ROOT};
 
 /// Снять кусок экрана (координаты — пиксели экрана). `extra` — добавка к способу копирования (CAPTUREBLT): живому переводу
 /// она не нужна — экран и так собран вместе с полупрозрачными окнами, а от неё при частых снимках мигает курсор.
@@ -78,6 +78,11 @@ pub fn window_app(hwnd: isize) -> Option<String> {
     crate::win::process_path(pid).map(|path| crate::app_name(&path))
 }
 
+/// Окно ещё есть (программу не закрыли).
+pub fn window_alive(hwnd: isize) -> bool {
+    unsafe { IsWindow(HWND(hwnd as _)).as_bool() }
+}
+
 /// Где окно: левый верхний угол. Свёрнутого и закрытого — нигде.
 pub fn window_corner(hwnd: isize) -> Option<(i32, i32)> {
     let mut r = RECT::default();
@@ -127,7 +132,10 @@ pub(crate) fn bitmap_of(shot: &Shot) -> Option<SoftwareBitmap> {
 
 /// Прочитать строки вместе с их местом; `k` — во сколько раз картинку увеличили перед чтением.
 pub(crate) fn lines_of(engine: &OcrEngine, bitmap: &SoftwareBitmap, k: f32) -> Vec<Line> {
-    let Ok(found) = engine.RecognizeAsync(bitmap).and_then(|r| r.get()).and_then(|r| r.Lines()) else { return Vec::new() };
+    let Ok(result) = engine.RecognizeAsync(bitmap).and_then(|r| r.get()) else { return Vec::new() };
+    let Ok(found) = result.Lines() else { return Vec::new() };
+    let angle = result.TextAngle().and_then(|a| a.Value()).unwrap_or(0.0);
+    let size = (bitmap.PixelWidth().unwrap_or(0) as u32, bitmap.PixelHeight().unwrap_or(0) as u32);
     let mut out = Vec::new();
     for line in found {
         let (Ok(text), Ok(words)) = (line.Text(), line.Words()) else { continue };
@@ -136,7 +144,9 @@ pub(crate) fn lines_of(engine: &OcrEngine, bitmap: &SoftwareBitmap, k: f32) -> V
             (left, top, right, bottom) = (left.min(r.X), top.min(r.Y), right.max(r.X + r.Width), bottom.max(r.Y + r.Height));
         }
         if right > left {
-            out.push(Line { text: text.to_string(), x: left / k, y: top / k, w: (right - left) / k, h: (bottom - top) / k });
+            let (w, h) = (right - left, bottom - top);
+            let (x, y) = upright(left + w / 2.0, top + h / 2.0, size, angle);
+            out.push(Line { text: text.to_string(), x: (x - w / 2.0) / k, y: (y - h / 2.0) / k, w: w / k, h: h / k });
         }
     }
     out
@@ -166,8 +176,12 @@ impl Reader {
             // Большое место крупнее не делаем: буквы в нём и так большие.
             let k = if shot.w >= 1400 || shot.h >= 900 { 1.0 } else { k };
             let bitmap = ready[way].get_or_insert_with(|| {
-                let seen = looked(shot, look);
-                bitmap_of(&if k == 1.0 { seen } else { resized(&seen, k) })
+                // Обычный снимок распознавателю понятнее, когда увеличен кубиками, а выделенные черты — плавно.
+                bitmap_of(&match look {
+                    Look::Plain if k == 2.0 => shot.doubled(),
+                    _ if k == 1.0 => looked(shot, look),
+                    _ => resized(&looked(shot, look), k),
+                })
             });
             bitmap.as_ref().map_or_else(Vec::new, |b| lines_of(&engines[lang], b, k))
         })

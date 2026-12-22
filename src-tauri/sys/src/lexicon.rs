@@ -123,7 +123,36 @@ impl Lexicon {
 
     /// Починить слова, которых нет в словаре, если понятно, что это было. Не понятно — оставить как есть.
     pub fn mend(&self, text: &str) -> String {
-        text.split('\n').map(|line| line.split(' ').map(|t| self.mend_word(t)).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
+        text.split('\n')
+            .map(|line| {
+                let mut words: Vec<String> = Vec::new();
+                for token in line.split(' ') {
+                    match words.last_mut() {
+                        Some(before) if self.tail(before, token) => before.extend(["'", token]),
+                        _ => words.push(self.mend_word(token)),
+                    }
+                }
+                words.join(" ")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// «don t», «it s», «you re»: апостроф не прочитался, а таких слов нет.
+    fn tail(&self, before: &str, token: &str) -> bool {
+        let head = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or("").to_ascii_lowercase();
+        let one = |list: &str| list.split(' ').any(|w| w == head);
+        !head.is_empty()
+            && match token.trim_end_matches(|c: char| ".,!?;:…\"”".contains(c)) {
+                "t" => self.known(&format!("{head}'t")).is_some(),
+                "s" => self.known(&head).is_some(),
+                "m" => head == "i",
+                "re" => one("you we they who what there"),
+                "ll" => one("i you he she it we they that who there what"),
+                "ve" => one("i you we they who would could should might must"),
+                "d" => one("i you he she it we they who that there"),
+                _ => false,
+            }
     }
 
     fn mend_word(&self, token: &str) -> String {
@@ -314,6 +343,8 @@ mod tests {
         assert_eq!(lex.mend("VVho told youthat?"), "Who told you that?");
         assert_eq!(lex.mend("I never thought] wouldsee this place again."), "I never thought I would see this place again.");
         assert_eq!(lex.mend("Nobody. I just figuredit out"), "Nobody. I just figured it out");
+        assert_eq!(lex.mend("run and don t look back. I m sure it s here, you ll see. We can t."), "run and don't look back. I'm sure it's here, you'll see. We can't.");
+        assert_eq!(lex.mend("ten t, section d and I d"), "ten t, section d and I'd");
         // Имена, названия и незнакомые слова не трогаем.
         for keep in ["Stormwind", "Geralt of Rivia", "manticore", "half-elf", "tome", "v0.35", "Level 12", "saar@home.com", "I'm late.", "—"] {
             assert_eq!(lex.mend(keep), keep);

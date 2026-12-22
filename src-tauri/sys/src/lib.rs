@@ -811,7 +811,7 @@ pub mod pick;
 #[cfg(windows)]
 mod eye;
 #[cfg(windows)]
-pub use eye::{region_grab, window_app, window_at, window_corner, Reader};
+pub use eye::{region_grab, window_alive, window_app, window_at, window_corner, Reader};
 #[cfg(windows)]
 mod wall;
 #[cfg(windows)]
@@ -977,6 +977,7 @@ mod stub {
     pub fn window_at(_x: i32, _y: i32) -> isize { 0 }
     pub fn window_corner(_hwnd: isize) -> Option<(i32, i32)> { None }
     pub fn window_app(_hwnd: isize) -> Option<String> { None }
+    pub fn window_alive(_hwnd: isize) -> bool { false }
     #[derive(Default)]
     pub struct Reader;
     impl Reader {

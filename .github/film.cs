@@ -1,5 +1,5 @@
 // «Фильм» для проверки живого перевода: пёстрая движущаяся картинка и субтитры поверх неё или реплика в игре, которая печатается по буквам.
-// film.exe subs|game [x y w h] — пишет в film.log, когда какая реплика появилась (миллисекунды от начала суток).
+// film.exe subs|youtube|thin|yellow|chat|game [x y w h] — пишет в film.log, когда какая реплика появилась (миллисекунды от начала суток).
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -14,6 +14,10 @@ class Film : Form {
         "Nobody. I just figured it out myself.",
         "Listen to me carefully. If something happens,\nrun and don't look back.",
         "We're out of time!",
+        "It's not what you think it is.",
+        "Bring me ten wolf pelts\nand I'll make it worth your while.",
+        "Have you seen my daughter? She was here this morning.",
+        "Hold the line! Reinforcements are on the way.",
     };
     readonly string mode;
     readonly DateTime start = DateTime.Now;
@@ -53,10 +57,34 @@ class Film : Form {
             using (var f = new Font("Georgia", 20f, FontStyle.Regular, GraphicsUnit.Point)) using (var b = new SolidBrush(Color.FromArgb(238, 226, 196))) g.DrawString(typed, f, b, new RectangleF(box.X + 24, box.Y + 20, box.Width - 48, box.Height - 40));
             return;
         }
+        if (mode == "youtube") {
+            // Белым по тёмной полупрозрачной плашке, каждая строка — своя.
+            using (var f = new Font("Arial", 28f, FontStyle.Regular, GraphicsUnit.Pixel)) {
+                string[] rows = line.Split('\n');
+                for (int i = 0; i < rows.Length; i++) {
+                    var size = g.MeasureString(rows[i], f); float x = (w - size.Width) / 2, y = h - 60 - (rows.Length - i) * size.Height;
+                    using (var b = new SolidBrush(Color.FromArgb(191, 8, 8, 8))) g.FillRectangle(b, x - 6, y, size.Width + 12, size.Height);
+                    g.DrawString(rows[i], f, Brushes.White, x, y);
+                }
+            }
+            return;
+        }
+        if (mode == "thin" || mode == "chat") {
+            // Белым с одной лишь тенью: старые фильмы, чат поверх игры.
+            using (var f = new Font(mode == "chat" ? "Segoe UI" : "Arial", mode == "chat" ? 17f : 32f, FontStyle.Regular, GraphicsUnit.Pixel)) {
+                string[] rows = line.Split('\n');
+                for (int i = 0; i < rows.Length; i++) {
+                    var size = g.MeasureString(rows[i], f); float x = mode == "chat" ? 40 : (w - size.Width) / 2, y = h - 50 - (rows.Length - i) * size.Height;
+                    g.DrawString(rows[i], f, Brushes.Black, x + 2, y + 2); g.DrawString(rows[i], f, Brushes.White, x, y);
+                }
+            }
+            return;
+        }
+        bool yellow = mode == "yellow";
         using (var path = new GraphicsPath()) using (var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Far }) {
             path.AddString(line, new FontFamily("Arial"), (int)FontStyle.Bold, 34f, new RectangleF(0, h - 150, w, 130), middle);
-            using (var edge = new Pen(Color.Black, 6) { LineJoin = LineJoin.Round }) g.DrawPath(edge, path);
-            g.FillPath(Brushes.White, path);
+            using (var edge = new Pen(Color.Black, yellow ? 4 : 6) { LineJoin = LineJoin.Round }) g.DrawPath(edge, path);
+            using (var fill = new SolidBrush(yellow ? Color.FromArgb(255, 226, 50) : Color.White)) g.FillPath(fill, path);
         }
     }
     [STAThread]

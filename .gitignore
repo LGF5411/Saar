@@ -5,6 +5,6 @@ package-lock.json
 # Счётчик кадров PresentMon скачивает сборка (build.yml) с официального GitHub Intel
 src-tauri/bin/
 
-# Движок перевода (Firefox, MPL-2.0) кладётся в выпуск только после решения — пока не в репозитории.
+# Движок перевода Firefox (Bergamot, MPL-2.0) скачивает сборка (build.yml) с официального npm
 src/tr/bergamot.js
 src/tr/bergamot.wasm
