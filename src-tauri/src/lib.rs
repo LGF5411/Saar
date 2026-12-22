@@ -1078,9 +1078,11 @@ fn pin_clip(app: AppHandle, state: State<Shared>, id: String) -> bool {
     let Some(shot) = clip_find(&state, &id) else { return false };
     let Some(monitor) = app.primary_monitor().ok().flatten() else { return false };
     let (mw, mh) = (monitor.size().width as f64, monitor.size().height as f64);
-    let k = (mw * 0.6 / shot.w as f64).min(mh * 0.6 / shot.h as f64).min(1.0);
+    // На своём месте — один к одному; снимок почти во весь экран так закрыл бы всё, он уменьшается.
+    let small = (shot.w as f64 * shot.h as f64) < mw * mh * 0.6;
+    let at = state.shot_at.lock().unwrap().filter(|a| small && a.size == (shot.w, shot.h) && unix_ms().saturating_sub(a.when) < 3 * 60_000);
+    let k = if at.is_some() { 1.0 } else { (mw * 0.6 / shot.w as f64).min(mh * 0.6 / shot.h as f64).min(1.0) };
     let (w, h) = (shot.w as f64 * k, shot.h as f64 * k);
-    let at = state.shot_at.lock().unwrap().filter(|a| a.size == (shot.w, shot.h) && k == 1.0 && unix_ms().saturating_sub(a.when) < 3 * 60_000);
     let (x, y) = at.map(|a| (a.at.0 as f64, a.at.1 as f64)).unwrap_or(((mw - w) / 2.0, (mh - h) / 2.0));
     let Some(png) = shot.png() else { return false };
     pin_new(&app, png, (shot.w, shot.h), [x, y, w, h])
