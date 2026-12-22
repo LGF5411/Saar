@@ -1,8 +1,8 @@
 // Поддельная Windows: настоящие страницы из src/ в Chromium, а вместо программы — window.W. Он отвечает на вызовы Rust (W.invoke),
 // запоминает их (W.calls — важные, W.all — все, W.notes — журнал) и сам шлёт события: W.emit('game', { on: true, exe: 'cs2.exe' }).
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
-const root = path.join(__dirname, '..', 'src'), model = process.env.SAAR_MODEL || '', shots = path.join(os.tmpdir(), 'saar-pages') + path.sep;
-const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
+const root = path.join(__dirname, '..', 'src'), model = process.env.SAAR_MODEL || '', shots = path.join(os.tmpdir(), 'saar-pages') + path.sep, site = path.join(os.tmpdir(), 'saar-site');
+const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg' };
 // ПК, у которого есть что исправить: монитор на 60 Гц из 165, медленная память, запись в фоне.
 const PC = { win11: true, windows: 'Windows 11 24H2 (26100.1742)', cpu: 'AMD Ryzen 5 5600X 6-Core Processor', laptop: false, name: 'B550M DS3H',
   ram: [1, 2].map(() => ({ gb: 8, kind: 'DDR4', part: 'CMK16GX4M2B3200C16', now: 2133, rated: 3200 })),
@@ -66,19 +66,19 @@ function pretend([world, saved, base]) {
 async function start(chromium, options) {
   fs.mkdirSync(shots, { recursive: true });
   const server = http.createServer((q, r) => {
-    const u = decodeURIComponent(q.url.split('?')[0]), file = u.startsWith('/model/') ? path.join(model, path.basename(u)) : path.join(root, u);
+    const u = decodeURIComponent(q.url.split('?')[0]), file = u.startsWith('/model/') ? path.join(model, path.basename(u)) : u.startsWith('/site/') ? path.join(site, u.slice(6)) : path.join(root, u);
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) { r.statusCode = 404; return r.end(); }
     r.setHeader('content-type', TYPES[path.extname(file)] || 'application/octet-stream'); fs.createReadStream(file).pipe(r);
   });
   await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
   const base = `http://127.0.0.1:${server.address().port}/`, browser = await chromium.launch(options);
   // Открыть страницу: чистый островок 760×740, интернета нет (что нужно — проверка подставит сама), случайных приветов тоже нет.
-  async function open(world = {}, { scale = 1, saved = {}, file = 'index.html', size = [760, 740] } = {}) {
+  async function open(world = {}, { scale = 1, saved = {}, file = 'index.html', size = [760, 740], bare = false } = {}) {
     const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, timezoneId: 'Europe/Kiev', locale: 'ru-RU', deviceScaleFactor: scale });
     const page = await ctx.newPage(); page.errors = []; page.asked = [];
     page.on('pageerror', (e) => page.errors.push(String(e)));
     await page.route(/^https:/, (r) => { page.asked.push(r.request().url()); return r.abort(); });
-    await page.addInitScript(pretend, [{ pc: JSON.parse(JSON.stringify(PC)), ...world }, saved, base]);
+    if (!bare) await page.addInitScript(pretend, [{ pc: JSON.parse(JSON.stringify(PC)), ...world }, saved, base]);      // bare — у страницы своя «Windows»
     await page.goto(base + file); await page.waitForTimeout(700);
     page.w = (fn, arg) => page.evaluate(fn, arg);
     page.text = (sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, sel);
@@ -89,4 +89,4 @@ async function start(chromium, options) {
   }
   return { open, stop: async () => { await browser.close(); server.close(); } };
 }
-module.exports = { start, PC, shots, hasModel: !!model && fs.existsSync(path.join(root, 'tr', 'bergamot.wasm')) };
+module.exports = { start, PC, shots, site, hasModel: !!model && fs.existsSync(path.join(root, 'tr', 'bergamot.wasm')) };
