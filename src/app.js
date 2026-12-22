@@ -30,7 +30,7 @@ const GROUPS = [
   ['sys', 'cpu', 'Система', [['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['scenes', 'wand', 'Сценарии']]],
 ];
 // Страницы без своей подвкладки подсвечивают ту, из которой в них попадают.
-const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home' };
+const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home', checkup: 'game', play: 'game', report: 'settings' };
 const groupOf = (page) => GROUPS.find((g) => g[3].some((x) => x[0] === (PAGE_AS[page] || page))) || null;
 const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, tel: 316, call: 132, live: 236 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
@@ -118,6 +118,9 @@ const S = {
   live: null, liveCopied: 0,      // живой перевод — src/live.js, реплики только в памяти
   tel: { state: '', link: '', why: '' }, telNear: [], telMore: false, telBusy: false, telMsg: '', telGot: [], telIn: null, telTexts: [], telTook: {},      // телефон — src/phone.js, всё только в памяти
   freeOn: store.get('freeOn', true), free: store.get('free', { at: 0, list: [], errors: {} }), freeSeen: store.get('freeSeen', []), freeGot: store.get('freeGot', {}), freeLook: store.get('freeLook', []),
+  // Советы для игр (coach.js): что нашла проверка ПК, что поменяно отсюда, разборы последних игр и о чём уже сказал.
+  coachOn: store.get('coachOn', true), ck: null, ckTrial: null, ckMsg: '', ckDone: store.get('ckDone', {}), ckSaid: store.get('ckSaid', []),
+  plays: store.get('plays', []), play: 0, playSaid: store.get('playSaid', {}), report: null, reportDone: false, ownMb: 0,
   nyMet: store.get('nyMet', 0), nySaw: store.get('nySaw', false),      // Новый год (ny.js): какой уже встретили, смотрел ли салют сам
 };
 
@@ -701,7 +704,7 @@ function quickTry(raw, again) {
     const v = Math.min(100, Number(m[1]));
     return { kind: 'vol', ic: 'volume', text: `Громкость: ${v}%`, hint: 'Enter — поставить', v };
   }
-  const mix = mixQuick(t) || liveQuick(t);
+  const mix = mixQuick(t) || liveQuick(t) || coachQuick(t);
   if (mix) return mix;
   if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(\d{1,2})\s*(?:мин\S*|хв\S*|m|min)?)?$/i))) {
     const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
@@ -784,7 +787,7 @@ function quickRun() {
   if (q.kind === 'askscreen') { done('askscreen'); setTimeout(() => invoke('snip_start', { mode: 'ask' }), 150); return true; }
   if (q.kind === 'claude') { if (el) el.value = ''; S.quick = null; tellClaude(q.q, 'quick'); return true; }
   // Открыла страницу — она остаётся, пока он не нажмёт Esc или другое окно (как сама строка).
-  if (q.kind === 'free' || q.kind === 'ny' || q.kind === 'phone') { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
+  if (['free', 'ny', 'phone', 'checkup', 'play', 'report'].includes(q.kind)) { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
   if (q.kind === 'app') { launchStart(q.app); return true; }
   return false;
 }
@@ -1085,6 +1088,8 @@ listen('fps', (e) => {
   if (S.mode === 'open' && S.page === 'game') render();
 });
 listen('ping', (e) => { S.ping = e.payload; gameBar(); });
+listen('played', (e) => playGot(e.payload));
+listen('rate-back', () => ckRateBack());
 // Разрешение Windows на счётчик кадров и сам счётчик (PresentMon рядом с программой).
 function loadPm() {
   invoke('perf_access').then((r) => { if (r) { S.pmAccess = r.access; S.pmTool = !!r.tool; render(); } }).catch(() => {});
@@ -1159,6 +1164,7 @@ function pageGame() {
     }).join('');
   return `
     ${freeTop()}
+    ${coachTop()}
     <div class="set">${icon('gamepad', 18)}<span class="grow">Игровой режим<small>в игре вместо капсулы строка с FPS и нагрузкой, сообщения молчат; показать островок — Ctrl+Shift+Пробел</small></span>${sw('game-toggle', S.gameOn, 'Игровой режим')}</div>
     ${S.gameOn ? barSettings() : ''}
     <div class="set">${icon('bolt', 18)}<span class="grow">Максимальная производительность<small>${S.perfFail ? 'в этой Windows такой схемы питания нет — включить не удалось' : S.sc.game ? 'схема питания Windows — включить сейчас вручную' : 'схема питания Windows на время игры; потом выключи — меньше шума и нагрева'}</small></span>${sw('perf-toggle', S.perf, 'Максимальная производительность')}</div>
@@ -1945,6 +1951,7 @@ function gameOffer(g) {
   const back = [...g.closed.filter((c) => c.path), ...old.filter((c) => !g.closed.some((x) => x.name === c.name))];
   if (!back.length) return;
   S.gameBack = back;
+  if (S.mode !== 'open') S.notices = S.notices.filter((n) => n.key !== 'play');      // разбор этой игры — строкой в этой же карточке
   const names = closedNames(back);
   notify('game-over', 'gamepad', `Игра закрыта · ${gameName(g.exe)}`, `Вернуть ${names}?`, 30 * 60e3, true,
     { plan: g.plan != null, left: closedNames(g.left) });
@@ -1959,6 +1966,7 @@ function pageGameOver(cur) {
       <div class="art">${icon('gamepad', 26)}</div>
       <div class="grow"><div class="title">${esc(cur.n.title)}</div><div class="sub wrap">закрыто перед игрой: ${esc(closedNames(back))}${left ? ` · осталось открытым: ${esc(left)} — похоже, спрашивает про сохранение` : ''}${cur.n.plan ? ' · схема питания уже как была' : ''}</div></div>
     </div>
+    ${playLine()}
     <div class="buttons">
       <button class="cap fill grow" data-a="game-back" data-v="${cur.id}">${icon('restart', 16)}Вернуть ${back.length === 1 ? esc(closedNames(back)) : 'программы'}</button>
       <button class="cap" data-a="dismiss" data-v="${cur.id}">Не надо</button>
@@ -2254,6 +2262,7 @@ const HINTS = [
   { id: 'wheel', used: 'wheel', ic: 'up', title: 'Колесо мыши над островком', text: 'Вниз — раскрыть, вверх — свернуть и спрятать, вбок — листать задачи' },
   { id: 'color', used: 'color', ic: 'pipette', title: 'Пипетка: цвет с экрана', text: 'На «Экране» — «Цвет»: наведи на любой пиксель, HEX сразу в буфере', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'color' }) },
   { id: 'mark', used: 'mark', ic: 'marker', title: 'Стрелка на снимке, пароль размыт', text: 'Сними область: рядом с островком будет «Пометить». Рисуй, подписывай, размывай — или закрепи снимок поверх окон', try: 'Попробовать', run: () => markArea() },
+  { id: 'checkup', used: 'checkup', ic: 'gauge', title: 'Проверка ПК для игр', text: 'Монитор на полной частоте? Память на своей скорости? Saar посмотрит за секунду, и что можно — исправит кнопкой', try: 'Проверить', run: () => { go('checkup'); setMode('open'); } },
   { id: 'phone', used: 'phone', ic: 'phone', title: 'Фото с телефона — без проводов', text: 'Наведи камеру телефона на код: фото, файлы и текст пойдут в обе стороны по домашнему Wi-Fi', try: 'Показать код', run: () => { go('phone'); setMode('open'); } },
   { id: 'qr', used: 'qr', ic: 'qr', title: 'Ссылку — на телефон', text: 'Скопируй ссылку — в капле рядом с островком будет QR-код: наведи камеру телефона' },
   { id: 'remind', used: 'remind', ic: 'bell', title: 'Напоминания словами', text: '«напомни в 18:00 позвонить» или «через 20 мин выключить плиту» — в строке Alt+Пробел', try: 'Написать', run: () => quickOpen('напомни ') },
@@ -2368,7 +2377,7 @@ const QUICK_HELP = [
   ['timer', 'таймер 25', 'таймер 25'], ['focus', 'фокус 50', 'фокус 50', 'сообщения ждут'], ['bell', 'напомни в 18:00 позвонить', 'напомни в 18:00 …'],
   ['gauge', '15% от 2400', '15% от 2400'], ['gauge', '100 usd в eur', '100 usd в eur'], ['translate', 'перевод good morning', 'перевод good morning'],
   ['crop', 'перевод', 'перевод', 'с экрана'], ['translate', 'живой перевод', 'живой перевод', 'субтитры'], ['spark', 'claude ', 'claude …', 'вопрос Claude'], ['crop', 'claude экран', 'claude экран'], ['marker', 'пометки', 'пометки', 'стрелка, размыть'],
-  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['volume', 'громкость хром 30', 'громкость хром 30', 'одной программе'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
+  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['volume', 'громкость хром 30', 'громкость хром 30', 'одной программе'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['gauge', 'проверка пк', 'проверка пк', 'для игр'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
 ];
 
 /* ---------- загрузки из браузера ---------- */
@@ -2997,7 +3006,7 @@ function signature(list, cur) {
     JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
-    mixSig(), duckSig(), liveSig(),
+    mixSig(), duckSig(), liveSig(), coachSig(),
     S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
     S.tel.state, S.tel.link, S.tel.why, S.telNear.map((n) => n.name + n.on), S.telMore, S.telBusy, S.telMsg, S.telGot.length, S.telIn && [S.telIn.id, S.telIn.n], S.telTexts, Object.keys(S.telTook).length,
   ]);
@@ -3166,6 +3175,9 @@ function compactHTML(cur) {
   } else if (cur.kind === 'notice' && cur.n.key === 'free') {
     const g = freeById(cur.n.game) || { store: 'epic', to: 0 };
     ic = `<span class="c-gift">${icon('gift')}</span>`; label = `${cur.n.last ? 'Скоро кончится' : 'Бесплатно'} <span>· ${esc(cur.n.title)}</span>`; val = `<span class="c-gift">${FREE_NAME[g.store]}</span>`;
+  } else if (cur.kind === 'notice' && cur.n.key === 'play') {
+    const p = S.plays[0] || {};
+    ic = icon('gamepad'); label = `Разбор <span>· ${esc(p.name || '')}</span>`; val = p.fps ? `<b>${p.fps} FPS</b>` : icon('info', 16);
   } else if (cur.kind === 'notice') {
     ic = icon(cur.n.ic); label = esc(cur.n.title); val = icon('info', 16);
   } else if (cur.kind === 'alarm') {
@@ -3235,6 +3247,8 @@ function pageAct(cur) {
   if (cur.kind === 'notice' && cur.n.key === 'game-over') return pageGameOver(cur);
   if (cur.kind === 'notice' && cur.n.key === 'hint') return pageHint(cur);
   if (cur.kind === 'notice' && cur.n.key === 'free') return pageFree();
+  if (cur.kind === 'notice' && cur.n.key === 'checkup') return pageCheckup();
+  if (cur.kind === 'notice' && cur.n.key === 'play') return pagePlay();
   if (cur.kind === 'notice' && cur.n.key === 'eve-first') {
     return `
       <div class="row"><div class="art">${icon('moon', 26)}</div><div class="grow"><div class="title">${esc(cur.n.title)}</div><div class="sub wrap">${esc(cur.n.text)} · ползунок «Яркость» — в «Управлении»</div></div></div>
@@ -3493,7 +3507,7 @@ function trKeys() {
 function pageSettings() {
   const key = (k) => `<kbd>${k}</kbd>`;
   return `
-    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}</small></span>${updButton(false)}${updBar()}</div>
+    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}${S.ownMb ? ` · занимает ${S.ownMb} МБ памяти${S.mini.id ? ' вместе с окном сайта' : ''}` : ''}</small></span>${updButton(false)}${updBar()}</div>
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок<small>или колесом мыши над островком: вверх — спрятать, вниз — раскрыть</small></span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
@@ -3508,9 +3522,11 @@ function pageSettings() {
     <div class="set">${icon('gift', 18)}<span class="grow">Раздачи игр: сказать, что стало бесплатно<small>${S.freeOn ? 'Epic и Steam · тихо, один раз про каждую · во время игры молчу' : 'выключено — магазины не спрашиваю'}</small></span><button class="cap small" data-a="page" data-v="free">${icon('chev', 14)}Открыть</button><button class="switch ${S.freeOn ? 'on' : ''}" data-a="free-on" role="switch" aria-checked="${S.freeOn}" aria-label="Раздачи игр"><i></i></button></div>
     ${nySet()}
     <div class="set">${icon('bell', 18)}<span class="grow">Сообщения из мессенджеров в островке<small>${esc(msgSub())}${S.msgMute.length ? ` · скрыто программ: ${S.msgMute.length}` : ''}</small></span>${S.msgMute.length ? '<button class="cap small" data-a="msg-unmute">Показывать все</button>' : ''}${S.msgOn && S.msgAccess === 'denied' ? `<button class="cap small" data-a="msg-settings">${icon('gear', 14)}Параметры</button>` : ''}<button class="switch ${S.msgOn ? 'on' : ''}" data-a="msg-on" role="switch" aria-checked="${S.msgOn}" aria-label="Сообщения из мессенджеров"><i></i></button></div>
+    ${coachSet()}
     <div class="set">${icon('wand', 18)}<span class="grow">Сценарии: игра, вечер, фокус, созвон<small>что Saar делает сам — включить и выключить по одному</small></span><button class="cap small" data-a="page" data-v="scenes">${icon('chev', 14)}Открыть</button></div>
     <div class="set">${bugIcon(20, 'curious')}<span class="grow">Подсказки жучка<small>не чаще раза в день — функция, которой ты ещё не пользовался; знакомое не повторяет</small></span><button class="switch ${S.hintsOn ? 'on' : ''}" data-a="hints" role="switch" aria-checked="${S.hintsOn}" aria-label="Подсказки жучка"><i></i></button></div>
     <div class="set">${icon('drop', 18)}<span class="grow">Движение: жидкие формы, пружина, танец под музыку<small>${motionSub()}</small></span><button class="switch ${Motion.on() ? 'on' : ''}" data-a="motion" role="switch" aria-checked="${Motion.on()}" aria-label="Движение островка"><i></i></button></div>
+    ${reportSet()}
     <div class="buttons"><span class="grow"></span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
 }
 
@@ -3612,13 +3628,14 @@ function cardHTML(list, cur, page) {
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl()
-    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : page === 'free' ? pageFree() : page === 'ny' ? pageNy() : page === 'phone' ? pagePhone() : pageHome();
+    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : page === 'free' ? pageFree() : page === 'ny' ? pageNy() : page === 'phone' ? pagePhone()
+    : page === 'checkup' ? pageCheckup() : page === 'play' ? pagePlay() : page === 'report' ? pageReport() : pageHome();
   // Вкладки сверху: пять дел с подписями и шестерёнка «Настроек»; под ними — подвкладки этого дела.
   const as = page === 'ny' ? page : PAGE_AS[page] || page, grp = groupOf(page);      // у «Нового года» горит своя кнопка справа
   const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
   const pageV = (v) => (v === 'weather' && !S.city && T ? 'city' : v);
   const nav = GROUPS.map(([g, ic, label, pages]) => `<button class="nt ${grp && grp[0] === g ? 'on' : ''}" data-a="page" data-v="${pageV(pages[0][0])}">${icon(ic, 21)}<span>${label}</span></button>`).join('')
-    + `<button class="nt gear ${page === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Настройки" title="Настройки">${icon('gear', 22)}${updDot ? '<i class="nt-dot" aria-label="Есть обновление"></i>' : ''}</button>`;
+    + `<button class="nt gear ${as === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Настройки" title="Настройки">${icon('gear', 22)}${updDot ? '<i class="nt-dot" aria-label="Есть обновление"></i>' : ''}</button>`;
   const count = (v) => { const n = v === 'clip' ? S.clips.length + S.clipImgs.length : v === 'shelf' ? S.shelf.length : 0; return n ? `<small>${n}</small>` : v === 'phone' && telOn() ? '<i class="teldot on"></i>' : ''; };
   const sub = grp && grp[3].length > 1 ? `<div class="subnav" data-g="${grp[0]}">${grp[3].map(([v, ic, label]) => `<button class="st ${as === v ? 'on' : ''}" data-a="page" data-v="${pageV(v)}">${icon(ic, 15)}<span>${label}</span>${count(v)}</button>`).join('')}${grp[0] === 'home' ? nyPill() : ''}</div>` : '';
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
@@ -3633,6 +3650,7 @@ function update(list = stack(), cur = topOf(list)) {
   const width = (key, p) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { el.style.width = `${clamp(p) * 100}%`; el.classList.toggle('hot', p >= 0.9); });
   set('now', clock(new Date()));
   if (S.rec) set('recft', fmt(Date.now() - S.rec.at));
+  if (S.ckTrial) set('ckleft', String(ckLeft()));
   if (callNow()) set('callt', fmt(Date.now() - (S.callAt || Date.now())));
   gameBar();
   if (!S.textDone) set('textstats', textStats());
@@ -3783,6 +3801,10 @@ function go(page, keep) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
   if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); loadPm(); }
+  if (page === 'checkup') used('checkup');
+  if (page === 'play') { used('play'); loadPm(); }
+  if (/^(?:game|checkup|play)$/.test(page) && Date.now() - ckAt > (page === 'checkup' ? 20e3 : 10 * 60e3)) ckLoad(page);
+  if (page === 'report') reportLoad();
   if (page === 'control') { mixOpen(); loadOuts(); invoke('peripherals_refresh'); loadRadios(); loadScreens(); }
   if (page === 'pc') loadClean();
   if (page === 'free') { used('free'); if (T && Date.now() - Math.max(S.free.at, freeAskAt) > 20 * 60e3) loadFree('page'); }
@@ -3793,10 +3815,10 @@ function go(page, keep) {
   if (page === 'shelf') { S.shelfMsg = S.dropping ? null : S.shelfMsg; setTimeout(() => shelfRefresh(), 0); }
   if (page !== 'shelf') S.shelfSel = [];
   S.remError = false;
-  if (page === 'settings') { readLoad(); invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); }); invoke('quick_hotkey').then((ok) => { S.quickHot = !!ok; render(); }).catch(() => {}); }
+  if (page === 'settings') { S.ownMb = 0; if (T) invoke('own_size').then((mb) => { S.ownMb = mb || 0; render(); }).catch(() => {}); readLoad(); invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); }); invoke('quick_hotkey').then((ok) => { S.quickHot = !!ok; render(); }).catch(() => {}); }
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
   // Перешёл мышью на страницу без полей — строка Alt+Пробел закончилась, и её «ушёл в другое окно» карточку уже не свернёт.
-  if (!keep && !['city', 'add', 'note', 'new', 'clip', 'text', 'home', 'ai'].includes(page)) { quickSession = false; typing(false); }
+  if (!keep && !['city', 'add', 'note', 'new', 'clip', 'text', 'home', 'ai', 'report'].includes(page)) { quickSession = false; typing(false); }
   S.clipQuery = ''; S.textDone = ''; S.confirm = null;
   S.copied = -1;
   render();
@@ -3818,6 +3840,7 @@ document.addEventListener('pointerdown', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'ask') askShow();
+  if (e.target.id === 'report') S.report = e.target.value;
   if (e.target.id === 'aiq') { S.aiq = e.target.value; store.set('aiq', S.aiq); }
   if (e.target.id === 'note') { const n = curNote(); n.text = e.target.value; saveNotes(); }
   if (e.target.id === 'clipq') { S.clipQuery = e.target.value; render(); }
@@ -3874,6 +3897,7 @@ function togglePin(item) {
 }
 const actions = {
   ...LIVE_ACTS,
+  ...COACH_ACTS,
   'rec-start': () => {
     if (S.rec || S.recBusy) return;
     if (!T) { S.rec = { at: Date.now(), audio: S.recAudio }; S.current = 'rec'; setMode('compact'); return; }
@@ -4511,6 +4535,7 @@ function pulse() {
   if (S.mode === 'open' && S.page === 'control' && Date.now() - S.radiosAt > 6000) loadRadios();
   if (S.updLater && !S.game) updNotice();
   freeTick();
+  ckTick();
   nyTick();
   telTick();
   render();
@@ -4529,6 +4554,8 @@ setInterval(loadWeather, 15 * 60e3);
   breakTest = !!(boot && boot.breakTest) || (!T && qs.has('rest'));
   sceneTest = !!(boot && boot.sceneTest) || (!T && qs.has('scene'));
   freeTest = !!(boot && boot.freeTest);
+  ckTest = !!(boot && boot.coachTest === 'demo') || (!T && qs.has('coach')); ckSoon = !!(boot && boot.coachTest === 'real');
+  if (ckTest) { S.plays = PLAY_DEMO(); S.ckDone = {}; S.ckSaid = []; S.playSaid = {}; }
   // Просмотр в браузере: ?ny=70 — до Нового года 70 секунд (на GitHub — SAAR_NY_TEST).
   const nySec = (boot && boot.nyTest) || (!T && +qs.get('ny')) || 0;
   if (nySec) { nyTest = true; NY.pretend(nySec); }
@@ -4559,6 +4586,7 @@ setInterval(loadWeather, 15 * 60e3);
   loadWeather();
   loadDays();
   freeStart();
+  ckStart();
   if (!T) telDemoStart();
   if (S.msgOn && T) msgEnable(true);
   // Первое включение за день: Saar запустился вместе с Windows — поздороваться (если сегодня ещё не здоровался).

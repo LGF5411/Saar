@@ -11,9 +11,11 @@ use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IMMDeviceEnumera
 use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX, PROCESS_MEMORY_COUNTERS_EX2};
 use windows::Win32::System::Threading::{
     OpenProcess, ProcessPowerThrottling, SetPriorityClass, SetProcessInformation, WaitForSingleObject, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
-    PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE, PROCESS_SET_INFORMATION,
+    PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SET_INFORMATION,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 
@@ -173,4 +175,27 @@ pub fn thrift(pids: &[u32], on: bool) -> u32 {
         }
     }
     done
+}
+
+/// Сколько у Saar процессов и сколько памяти они занимают вместе, МБ (своей, не общей с другими программами).
+pub fn own_usage() -> (u32, u32) {
+    let own = own_processes(std::process::id());
+    let bytes = own.iter().filter_map(|pid| memory_of(*pid)).sum::<usize>();
+    (own.len() as u32, (bytes >> 20) as u32)
+}
+
+fn memory_of(pid: u32) -> Option<usize> {
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        // Новая Windows отвечает точно, старая — чуть с запасом: сколько памяти процессу выделено.
+        let mut new = PROCESS_MEMORY_COUNTERS_EX2::default();
+        let mut old = PROCESS_MEMORY_COUNTERS_EX::default();
+        let found = if K32GetProcessMemoryInfo(process, &mut new as *mut _ as *mut PROCESS_MEMORY_COUNTERS, size_of_val(&new) as u32).as_bool() {
+            Some(new.PrivateWorkingSetSize)
+        } else {
+            K32GetProcessMemoryInfo(process, &mut old as *mut _ as *mut PROCESS_MEMORY_COUNTERS, size_of_val(&old) as u32).as_bool().then_some(old.PrivateUsage)
+        };
+        let _ = CloseHandle(process);
+        found
+    }
 }

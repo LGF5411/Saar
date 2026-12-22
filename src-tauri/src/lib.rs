@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, W
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 
+mod coach;
 mod rest;
 
 /// Горячая клавиша «спрятать / показать».
@@ -168,6 +169,7 @@ fn island_up(app: AppHandle) {
 
 /// Проверочный режим (для сборки на GitHub): SAAR_SELFTEST=путь — писать туда, что видит программа.
 fn selftest(line: impl AsRef<str>) {
+    coach::trail(line.as_ref());
     if let Ok(path) = std::env::var("SAAR_SELFTEST") {
         use std::io::Write;
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
@@ -191,6 +193,8 @@ fn boot() -> serde_json::Value {
         "sceneTest": std::env::var("SAAR_SCENE_TEST").is_ok(),
         // Проверка раздач на GitHub: спросить магазины сразу. Без этого в проверочном запуске раздачи молчат.
         "freeTest": std::env::var("SAAR_FREE_TEST").is_ok(),
+        // Советы для игр на GitHub: demo — пример ПК, у которого есть что исправить; real — проверить этот, не выжидая.
+        "coachTest": std::env::var("SAAR_COACH_TEST").unwrap_or_default(),
         // Проверка новогоднего отсчёта на GitHub: сделать вид, что до полуночи столько секунд (0 — как в жизни).
         "nyTest": std::env::var("SAAR_NY_TEST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
     })
@@ -2493,6 +2497,8 @@ struct FpsFeed {
 struct FpsRun {
     child: std::process::Child,
     target: String,
+    /// Процесс игры — ему кадры и пойдут в «Разбор игры».
+    game: u32,
     feed: Arc<Mutex<FpsFeed>>,
     started: Instant,
     /// Только кадры, без слежения до экрана: так PresentMon видит кадры там, где полное слежение
@@ -2504,7 +2510,7 @@ struct FpsRun {
 const FPS_LITE_AFTER: Duration = Duration::from_secs(8);
 
 /// Запустить PresentMon для игры: target — id процесса (или имя exe — только в проверочном запуске).
-fn fps_start(tool: &std::path::Path, target: &str, lite: bool) -> Result<FpsRun, String> {
+fn fps_start(tool: &std::path::Path, target: &str, game: u32, lite: bool) -> Result<FpsRun, String> {
     use std::io::BufRead;
     use std::process::Stdio;
     let mut cmd = std::process::Command::new(tool);
@@ -2546,11 +2552,20 @@ fn fps_start(tool: &std::path::Path, target: &str, lite: bool) -> Result<FpsRun,
             }
         });
     }
-    Ok(FpsRun { child, target: target.to_string(), feed, started: Instant::now(), lite })
+    Ok(FpsRun { child, target: target.to_string(), game, feed, started: Instant::now(), lite })
+}
+
+/// Счётчик останавливается (игру закрыли или свернули) — его кадры остаются для «Разбора игры».
+fn fps_keep(run: &FpsRun) {
+    let frames = run.feed.lock().unwrap().frames.as_mut().map(|f| f.take_tally());
+    if let Some(frames) = frames {
+        coach::play(run.game, |game| game.frames.add(&frames));
+    }
 }
 
 /// Остановить PresentMon. Сеанс ETW переживает убитый процесс — закрываем его отдельной командой.
 fn fps_stop(tool: &std::path::Path, mut run: FpsRun) {
+    fps_keep(&run);
     let _ = run.child.kill();
     let _ = run.child.wait();
     let mut cmd = std::process::Command::new(tool);
@@ -2625,7 +2640,7 @@ fn fps_loop(app: AppHandle) {
         if run.is_none() && Instant::now() >= retry_at {
             let target = want.clone().unwrap_or_default();
             match saar_sys::perf_access() {
-                "ok" => match fps_start(&tool, &target, lite_for.as_deref() == Some(target.as_str())) {
+                "ok" => match fps_start(&tool, &target, game.as_ref().map_or(0, |g| g.pid), lite_for.as_deref() == Some(target.as_str())) {
                     Ok(r) => {
                         selftest(format!("fps start target={target} lite={}", r.lite));
                         say(&app, &mut said, "wait", "");
@@ -2649,6 +2664,7 @@ fn fps_loop(app: AppHandle) {
             let notes = r.feed.lock().unwrap().notes.join(" / ");
             let denied = notes.to_lowercase().contains("access denied");
             selftest(format!("fps exited {status:?}: {notes}"));
+            fps_keep(r);
             run = None;
             said.clear();
             say(&app, &mut said, if denied { "denied" } else { "stopped" }, &notes.chars().take(300).collect::<String>());
@@ -2703,10 +2719,10 @@ fn ping_loop(app: AppHandle) {
     let mut logged = 0;
     let mut heard = 0;
     loop {
-        if app.state::<Shared>().game.lock().unwrap().is_none() {
+        let Some(pid) = app.state::<Shared>().game.lock().unwrap().as_ref().map(|g| g.pid) else {
             BELL.wait(&mut heard, Duration::from_secs(60));
             continue;
-        }
+        };
         std::thread::sleep(Duration::from_secs(2));
         let (ms, via) = match saar_sys::ping_ms([1, 1, 1, 1], 1000) {
             Some(ms) => (Some(ms), "icmp"),
@@ -2716,6 +2732,7 @@ fn ping_loop(app: AppHandle) {
             logged += 1;
             selftest(format!("ping ms={ms:?} via={via}"));
         }
+        coach::play(pid, |game| game.heard(ms));
         let _ = app.emit("ping", serde_json::json!({ "ms": ms, "via": via }));
     }
 }
@@ -3517,11 +3534,11 @@ fn poll_loop(app: AppHandle) {
     let mut last_mic: Option<(Vec<String>, Option<bool>)> = None;
     selftest(format!("probe mic={:?} muted={:?} clip_seq={}", saar_sys::mics_in_use(), saar_sys::mic_muted(), last_clip));
     let mut was_fullscreen = false;
-    let (mut stats_at, mut mic_at, mut sound_at, mut power_at, mut media_at, mut day_at, mut rest_at, mut thrift_at) =
-        (Every::default(), Every::default(), Every::default(), Every::default(), Every::default(), Every::default(), Every::default(), Every::default());
+    let [mut stats_at, mut mic_at, mut sound_at, mut power_at, mut media_at, mut day_at, mut rest_at, mut thrift_at, mut over_at]: [Every; 9] = Default::default();
     let (mut speaker, mut mic, mut player) = (saar_sys::Speaker::default(), saar_sys::Speaker::mic(), saar_sys::Player::default());
     let mut watched = false;
     let mut samples = 0;
+    let mut stats_last = Instant::now();
     let mut thrifty = false;
     // «День в цифрах»: что играет сейчас и память замеров.
     let mut now_track: Option<String> = None;
@@ -3538,7 +3555,8 @@ fn poll_loop(app: AppHandle) {
     let secs = Duration::from_secs;
     loop {
         let state = app.state::<Shared>();
-        let gaming = state.game.lock().unwrap().is_some();
+        let playing = state.game.lock().unwrap().as_ref().map(|g| g.pid);
+        let gaming = playing.is_some();
         std::thread::sleep(Duration::from_millis(if gaming { 1000 } else { 500 }));
         if state.resend.swap(false, Ordering::Relaxed) {
             last_audio = None;
@@ -3559,6 +3577,10 @@ fn poll_loop(app: AppHandle) {
                 selftest(format!("probe stats={stats:?}"));
             }
             let _ = app.emit("stats", &stats);
+            if let Some(pid) = playing {
+                coach::play(pid, |game| game.tick(&stats, stats_last.elapsed().as_secs_f64()));
+            }
+            stats_last = Instant::now();
         }
         watched = watching;
 
@@ -3669,6 +3691,10 @@ fn poll_loop(app: AppHandle) {
             rest::tick(&app, gaming);
         }
 
+        if over_at.due(secs(2)) {
+            coach::play_over(&app);
+        }
+
         // Играют — процессор игре: Saar и его страницы работают в экономном режиме, пока им самим нечего делать на экране.
         let want = gaming && state.bar.lock().unwrap().on && !LIVE_ON.load(Ordering::Relaxed) && state.recorder.lock().unwrap().is_none() && mini_current(&app).is_none();
         if want != thrifty || (want && thrift_at.due(secs(30))) {
@@ -3698,6 +3724,7 @@ fn full_screen(app: &AppHandle, on: bool) {
             let found = saar_sys::foreground_game();
             selftest(format!("game monitor={:?}", found.map(|g| g.1)));
             *state.game.lock().unwrap() = Some(GameNow { pid: found.map_or(0, |g| g.0), monitor: found.map(|g| g.1) });
+            coach::play_open(found.map_or(0, |g| g.0), &exe, found.map(|g| g.1));
             BELL.ring();
             bar_keys(app, true);
             let _ = window.set_always_on_top(true);
@@ -3904,7 +3931,8 @@ pub fn run() {
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
-            live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove, read_state, read_add
+            live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove, read_state, read_add,
+            coach::checkup, coach::checkup_set, coach::rate_try, coach::rate_keep, coach::own_size, coach::about
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -3924,6 +3952,8 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            std::sync::LazyLock::force(&coach::START);
+            coach::faults_watch(app.handle());
             // При самом первом запуске включить автозапуск; дальше решает галочка в трее.
             if let Ok(dir) = app.path().app_config_dir() {
                 let marker = dir.join("first-run-done");

@@ -83,6 +83,8 @@ pub struct Gpu {
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Stats {
     pub cpu: u8,
+    /// Самое занятое ядро: игра часто держится за одно, и общая загрузка его прячет.
+    pub core: u8,
     pub ram: u8,
     pub ram_used_gb: f32,
     pub ram_total_gb: f32,
@@ -137,6 +139,7 @@ impl Monitor {
         const GB: f32 = 1024.0 * 1024.0 * 1024.0;
         Stats {
             cpu: self.sys.global_cpu_usage().round().clamp(0.0, 100.0) as u8,
+            core: self.sys.cpus().iter().map(|c| c.cpu_usage()).fold(0.0, f32::max).round().clamp(0.0, 100.0) as u8,
             ram: ((used as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0) as u8,
             ram_used_gb: used as f32 / GB,
             ram_total_gb: total as f32 / GB,
@@ -811,6 +814,12 @@ pub mod fps;
 /// «День в цифрах»: время за ПК, в играх и с музыкой по дням (чистая логика, тесты и на Linux).
 pub mod day;
 
+/// Что плата знает о памяти (SMBIOS) — для «Проверки ПК» (чистая логика, тесты и на Linux).
+pub mod bios;
+
+/// «Разбор игры»: замеры за всю игру и во что она упиралась (чистая логика, тесты и на Linux).
+pub mod session;
+
 /// Раздачи: что сейчас отдают бесплатно Epic и Steam (разбор ответов — чистая логика, тесты и на Linux).
 pub mod free;
 
@@ -836,9 +845,13 @@ mod eye;
 #[cfg(windows)]
 pub use eye::{add_english_reading, read_langs, region_grab, window_alive, window_app, window_at, window_box, window_ours, Reader};
 #[cfg(windows)]
+mod checkup;
+#[cfg(windows)]
+pub use checkup::{checkup, checkup_set, on_hard_disk, rate_at, rate_back, rate_set, Checkup};
+#[cfg(windows)]
 mod calm;
 #[cfg(windows)]
-pub use calm::{main_monitor, own_processes, thrift, window_scale, FolderWatch, Speaker};
+pub use calm::{main_monitor, own_processes, own_usage, thrift, window_scale, FolderWatch, Speaker};
 #[cfg(windows)]
 mod wall;
 #[cfg(windows)]
@@ -1012,9 +1025,18 @@ mod stub {
     pub fn window_box(_hwnd: isize) -> Option<[i32; 4]> { None }
     pub fn window_app(_hwnd: isize) -> Option<String> { None }
     pub fn window_scale(_hwnd: isize) -> Option<f64> { None }
+    #[derive(Clone, Debug, Default, Serialize)]
+    pub struct Checkup;
+    pub fn checkup() -> Checkup { Checkup }
+    pub fn checkup_set(_what: &str, _on: bool) -> bool { false }
+    pub fn rate_set(_device: &str, _hz: u32, _keep: bool) -> bool { false }
+    pub fn rate_back(_device: &str) -> bool { false }
+    pub fn rate_at(_r: [i32; 4]) -> Option<u32> { None }
+    pub fn on_hard_disk(_path: &str) -> Option<bool> { None }
     pub fn main_monitor() -> Option<[i32; 4]> { None }
     pub fn own_processes(root: u32) -> Vec<u32> { vec![root] }
     pub fn thrift(_pids: &[u32], _on: bool) -> u32 { 0 }
+    pub fn own_usage() -> (u32, u32) { (0, 0) }
     #[derive(Default)]
     pub struct Speaker;
     impl Speaker {

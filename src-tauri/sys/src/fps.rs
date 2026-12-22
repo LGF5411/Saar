@@ -50,6 +50,9 @@ struct Cols {
     click: Option<usize>,
     display: Option<usize>,
     mode: Option<usize>,
+    /// Сколько из времени кадра работал процессор и сколько — видеокарта (для «Разбора игры»).
+    cpu: Option<usize>,
+    gpu: Option<usize>,
 }
 
 /// Кадры за последние 20 секунд и разбор новых строк.
@@ -60,6 +63,142 @@ pub struct FrameLog {
     clock: f64,
     mode: String,
     total: u64,
+    tally: Tally,
+}
+
+/// Все кадры игры вместе: сколько каких и чего они ждали. Складываются — игру сворачивали, а счёт один.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tally {
+    /// Сколько кадров какой длины, шаг 0,1 мс; в последней ячейке — все, что дольше.
+    bins: Vec<u32>,
+    frames: u64,
+    ms: f64,
+    /// Сумма длинных кадров из последней ячейки, мс.
+    long_ms: f64,
+    /// Кадры, о которых известно, кто их держал: видеокарта или процессор.
+    known: u64,
+    by_gpu: u64,
+    by_cpu: u64,
+    /// Кадры, показанные через рабочий стол Windows, а не напрямую, и все, о которых это известно.
+    composed: u64,
+    shown: u64,
+}
+
+/// Шаг и число ячеек: до 250 мс.
+const BIN_MS: f64 = 0.1;
+const BINS: usize = 2501;
+/// Дольше секунды — это пауза или загрузка, а не кадр.
+const PAUSE_MS: f64 = 1000.0;
+/// Кто был занят такую долю кадра, тот его и держал.
+const BUSY: f32 = 0.9;
+
+impl Tally {
+    fn push(&mut self, between: f32, cpu: Option<f32>, gpu: Option<f32>, mode: &str) {
+        let ms = between as f64;
+        if ms > PAUSE_MS {
+            return;
+        }
+        if self.bins.is_empty() {
+            self.bins = vec![0; BINS];
+        }
+        let bin = ((ms / BIN_MS) as usize).min(BINS - 1);
+        self.bins[bin] += 1;
+        if bin == BINS - 1 {
+            self.long_ms += ms;
+        }
+        self.frames += 1;
+        self.ms += ms;
+        if let Some(gpu) = gpu {
+            self.known += 1;
+            if gpu >= between * BUSY {
+                self.by_gpu += 1;
+            } else if cpu.is_some_and(|cpu| cpu >= between * BUSY) {
+                self.by_cpu += 1;
+            }
+        }
+        if !mode.is_empty() {
+            self.shown += 1;
+            self.composed += mode.starts_with("Composed") as u64;
+        }
+    }
+
+    pub fn add(&mut self, other: &Tally) {
+        if self.bins.is_empty() {
+            self.bins = other.bins.clone();
+        } else {
+            self.bins.iter_mut().zip(&other.bins).for_each(|(a, b)| *a += b);
+        }
+        self.frames += other.frames;
+        self.ms += other.ms;
+        self.long_ms += other.long_ms;
+        self.known += other.known;
+        self.by_gpu += other.by_gpu;
+        self.by_cpu += other.by_cpu;
+        self.composed += other.composed;
+        self.shown += other.shown;
+    }
+
+    pub fn frames(&self) -> u64 {
+        self.frames
+    }
+
+    pub fn fps(&self) -> f32 {
+        if self.ms > 0.0 { (1000.0 * self.frames as f64 / self.ms) as f32 } else { 0.0 }
+    }
+
+    /// «1 % low» за всю игру: средний FPS самого медленного 1 % кадров. Меньше тысячи кадров — рано судить.
+    pub fn low(&self) -> f32 {
+        if self.frames < 1000 {
+            return 0.0;
+        }
+        let want = self.frames.div_ceil(100);
+        let (mut left, mut ms) = (want, 0.0);
+        for (i, n) in self.bins.iter().enumerate().rev().filter(|(_, n)| **n > 0) {
+            let each = if i == BINS - 1 { self.long_ms / *n as f64 } else { (i as f64 + 0.5) * BIN_MS };
+            let take = left.min(*n as u64);
+            ms += each * take as f64;
+            left -= take;
+            if left == 0 {
+                break;
+            }
+        }
+        (1000.0 * want as f64 / ms) as f32
+    }
+
+    /// Какая доля кадров почти одинаковой длины (±8 % от обычной): ровный строй — это ограничитель или V-Sync.
+    fn steady(&self) -> f32 {
+        let (mut seen, mut mid) = (0u64, 0.0);
+        for (i, n) in self.bins.iter().enumerate() {
+            seen += *n as u64;
+            if seen * 2 >= self.frames.max(1) {
+                mid = (i as f64 + 0.5) * BIN_MS;
+                break;
+            }
+        }
+        let near = self.bins.iter().enumerate().filter(|(i, _)| ((*i as f64 + 0.5) * BIN_MS - mid).abs() <= (mid * 0.08).max(BIN_MS)).map(|(_, n)| *n as u64).sum::<u64>();
+        near as f32 / self.frames.max(1) as f32
+    }
+
+    /// Во что упиралась игра: gpu — видеокарта, cpu — процессор, cap — ограничитель или V-Sync, mix — по очереди;
+    /// пусто — по кадрам не видно.
+    pub fn limit(&self) -> &'static str {
+        if self.known < 1000 {
+            return "";
+        }
+        let share = |n: u64| n as f32 / self.known as f32;
+        match (share(self.by_gpu), share(self.by_cpu)) {
+            (gpu, _) if gpu >= 0.5 => "gpu",
+            _ if self.steady() >= 0.7 => "cap",
+            (_, cpu) if cpu >= 0.5 => "cpu",
+            (gpu, cpu) if gpu + cpu >= 0.5 => "mix",
+            _ => "",
+        }
+    }
+
+    /// Большую часть времени игра шла через рабочий стол — так бывает в окне.
+    pub fn composed(&self) -> bool {
+        self.shown > 0 && self.composed * 2 > self.shown
+    }
 }
 
 const KEEP_MS: f64 = 20_000.0;
@@ -108,8 +247,15 @@ impl FrameLog {
             click: find(&["clicktophotonlatency"]),
             display: find(&["displaylatency"]).or_else(|| find(&["untildisplayed"])),
             mode: find(&["presentmode"]),
+            cpu: find(&["cpubusy"]),
+            gpu: find(&["gpubusy"]),
         };
-        Some(FrameLog { cols, frames: VecDeque::new(), clock: 0.0, mode: String::new(), total: 0 })
+        Some(FrameLog { cols, frames: VecDeque::new(), clock: 0.0, mode: String::new(), total: 0, tally: Tally::default() })
+    }
+
+    /// Все кадры с начала (или с прошлого раза) — для «Разбора игры».
+    pub fn take_tally(&mut self) -> Tally {
+        std::mem::take(&mut self.tally)
     }
 
     /// Строка данных — один кадр. Битые строки пропускаются.
@@ -138,6 +284,9 @@ impl FrameLog {
                 self.mode = mode.to_string();
             }
         }
+        // Здесь ноль — тоже ответ: видеокарта в этом кадре не работала.
+        let busy = |col: Option<usize>| cells.get(col?)?.trim().parse::<f32>().ok().filter(|v| v.is_finite());
+        self.tally.push(between, busy(self.cols.cpu), busy(self.cols.gpu), &self.mode);
         self.frames.push_back(frame);
         self.total += 1;
         while self.frames.front().is_some_and(|f| f.t < t - KEEP_MS) {
@@ -280,6 +429,68 @@ mod tests {
         assert_eq!(log.now().latency_ms, Some(15.0));
     }
 
+    /// Кадр, в котором процессор и видеокарта работали столько-то мс.
+    fn row_busy(t: f64, between: f32, cpu: f32, gpu: f32) -> String {
+        let r = row(t, between, None, Some(10.0));
+        let mut cells: Vec<String> = r.split(',').map(String::from).collect();
+        cells[17] = format!("{cpu:.4}");
+        cells[21] = format!("{gpu:.4}");
+        cells.join(",")
+    }
+
+    fn played(frames: u32, each: impl Fn(u32) -> (f32, f32, f32)) -> Tally {
+        let mut log = FrameLog::from_header(PM26).unwrap();
+        let mut t = 0.0;
+        for i in 0..frames {
+            let (between, cpu, gpu) = each(i);
+            t += between as f64;
+            log.push(&row_busy(t, between, cpu, gpu));
+        }
+        log.take_tally()
+    }
+
+    #[test]
+    fn whole_game_says_who_held_the_frames() {
+        // Время кадра гуляет, как в настоящей игре: от 8 до 14 мс.
+        let wave = |i: u32| 11.0 + 3.0 * (i as f32 * 0.05).sin();
+        let gpu = played(5000, |i| (wave(i), 4.0, wave(i) * 0.97));
+        assert_eq!(gpu.limit(), "gpu");
+        let cpu = played(5000, |i| (wave(i), wave(i) * 0.98, 5.0));
+        assert_eq!(cpu.limit(), "cpu");
+        // Ограничитель на 60: процессор и видеокарта отдыхают.
+        let cap = played(5000, |i| (16.667 + if i % 9 == 0 { 0.6 } else { 0.0 }, 5.0, 7.0));
+        assert_eq!(cap.limit(), "cap");
+        assert!((cap.fps() - 59.8).abs() < 0.5, "{}", cap.fps());
+        // Ограничитель внутри игры: процессор «занят» ожиданием, но кадры ровные.
+        assert_eq!(played(5000, |_| (2.5, 2.45, 1.4)).limit(), "cap");
+        let mix = played(5000, |i| if i % 2 == 0 { (wave(i), 4.0, wave(i) * 0.95) } else { (wave(i), wave(i) * 0.95, 5.0) });
+        assert_eq!(mix.limit(), "gpu", "половина кадров — уже видеокарта");
+        let third = played(6000, |i| match i % 3 { 0 => (wave(i), 4.0, wave(i) * 0.95), 1 => (wave(i), wave(i) * 0.95, 5.0), _ => (wave(i), 5.0, 5.0) });
+        assert_eq!(third.limit(), "mix");
+        assert_eq!(played(300, |i| (wave(i), 4.0, wave(i))).limit(), "", "300 кадров — рано судить");
+    }
+
+    #[test]
+    fn whole_game_low_and_pauses() {
+        let mut game = played(20_000, |i| (if i % 100 == 7 { 40.0 } else { 8.0 }, 4.0, 7.9));
+        assert!((game.low() - 25.0).abs() < 0.2, "{}", game.low());
+        let fps = game.fps();
+        // Загрузка на три секунды — не кадр: среднее не меняется.
+        let more = played(20_000, |i| (if i == 5 { 3000.0 } else if i % 100 == 7 { 40.0 } else { 8.0 }, 4.0, 7.9));
+        assert_eq!(more.frames(), 19_999);
+        assert!((more.fps() - fps).abs() < 0.1);
+        // Свернули и вернулись: счёт складывается.
+        game.add(&more);
+        assert_eq!(game.frames(), 39_999);
+        assert!((game.low() - 25.0).abs() < 0.2);
+        let mut empty = Tally::default();
+        assert_eq!((empty.fps(), empty.low(), empty.limit(), empty.composed()), (0.0, 0.0, "", false));
+        empty.add(&more);
+        assert_eq!(empty, more);
+        // Кадры длиннее 250 мс — в последней ячейке, но со своей длиной.
+        assert!((played(1000, |i| (if i < 10 { 500.0 } else { 10.0 }, 1.0, 1.0)).low() - 2.0).abs() < 0.01);
+    }
+
     #[test]
     fn frames_only_mode() {
         // --no_track_display --no_track_gpu --no_track_input: только кадры, без режима показа и задержек.
@@ -293,6 +504,7 @@ mod tests {
         let now = log.now();
         assert!((now.fps - 64.0).abs() < 0.5, "{now:?}");
         assert_eq!((now.latency_ms, now.mode.as_str(), now.total), (None, "", 200));
+        assert_eq!(log.take_tally().limit(), "", "без видеокарты в отчёте судить не о чем");
     }
 
     #[test]
@@ -307,6 +519,7 @@ mod tests {
         let now = log.now();
         assert!((now.fps - 144.0).abs() < 1.0, "{now:?}");
         assert_eq!((now.latency.as_str(), now.latency_ms), ("display", Some(18.5)));
+        assert!(log.take_tally().composed(), "игра шла через рабочий стол");
     }
 
     #[test]

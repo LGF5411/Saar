@@ -1037,3 +1037,29 @@ button.telrow:active { scale: 0.98; }
 .lv:first-child b { font-size: 16px; color: var(--text); }
 .lv svg { position: absolute; right: 14px; top: 13px; color: var(--system); }
 .lv-list + .set { margin-top: 10px; }
+
+/* ---------- советы для игр: «Проверка ПК», «Разбор игры», «Отчёт для Claude» ---------- */
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.duo .devrow { margin-top: 8px; }
+.duo .devrow small { color: var(--muted); white-space: nowrap; }
+.duo .devrow.has svg:first-child, .duo .devrow.has small { color: var(--timer); }
+.set.ck { min-height: 52px; padding: 7px 2px; --tone: var(--system); }
+.set.ck > svg { color: var(--tone); }
+.set.ck[data-sure="3"] { --tone: var(--timer); }
+.set.ck.done { --tone: var(--media); }
+.set.ck .grow small { white-space: normal; }
+.set.ck > .cap { flex: none; }
+.ck-list { margin-top: 8px; }
+.ck-list:empty { display: none; }
+.art.ok { color: var(--media); }
+.ck-good { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
+.ck-good span { display: inline-flex; align-items: center; gap: 5px; }
+.ck-good svg { color: var(--media); }
+.row + .tiles.three { margin-top: 14px; }
+.pl-load { margin-top: 12px; }
+.pl-load .da-n { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+.pl-load .da { grid-template-columns: 176px 1fr 52px; min-height: 26px; }
+.da-bar.hot i { background: var(--timer); }
+.t-mid small { margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.chips .cap.small small { margin-left: 7px; color: var(--muted); }
+.field.area.report { height: 264px; font: 12px/1.5 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; }
