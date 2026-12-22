@@ -30,7 +30,7 @@ function liveEvent(name, p) {
   }
   render();
 }
-const liveSig = () => (S.live ? [S.live.state, S.live.app, S.live.zoom, S.live.said.length, S.live.said[0] && S.live.said[0].n + S.live.said[0].src.length, S.liveCopied] : 0);
+const liveSig = () => (S.live ? [S.live.state, S.live.app, S.live.zoom, S.live.said.length, S.live.said[0] && S.live.said[0].n + S.live.said[0].src.length, S.liveCopied] : 0) + JSON.stringify(S.words || 0);
 const liveSay = () => ({ on: 'Слежу за текстом', paused: 'Перевод на паузе', wait: 'Жду: окно закрыто другим', black: 'Это место не снимается' })[S.live.state];
 
 function liveCapsule() {
@@ -56,7 +56,29 @@ function pageLive() {
       <button class="cap" data-a="live-zoom" data-v="1" aria-label="Крупнее" title="Перевод на экране крупнее">A+</button>
     </div>`;
 }
+/* Строка на странице «Экран»: начать слежение или вернуться к идущему. */
+function liveRow() {
+  const L = S.live;
+  return `<div class="recrow"><span class="rr-ic calm">${icon('translate', 20)}</span>
+      <span class="grow"><b>Живой перевод</b><small>${L ? `${liveSay()}${L.app ? ' · ' + esc(L.app) : ''}` : 'субтитры и реплики в играх, сразу по-русски рядом с ними'}</small></span>
+      ${L ? `<button class="cap" data-a="live-open">${icon('open', 16)}Открыть</button>` : `<button class="cap" data-a="live-move">${icon('crop', 16)}Выделить</button>`}</div>`;
+}
+/* Строка в «Настройках»: переводчик на самом ПК — скачать, увидеть, сколько занимает, удалить. */
+function wordsSet() {
+  const w = S.words || {}, what = 'английский → русский без интернета и дневного лимита';
+  const sub = w.busy ? `скачиваю: ${w.pct || 0} %` : w.error ? `не скачался: ${esc(w.error)}` : w.ready ? `${what} · 31 МБ на диске` : `${what} · из Firefox, открытый`;
+  const button = w.busy ? '' : w.ready ? `<button class="cap small" data-a="words-remove">${icon('trash', 14)}Удалить</button>` : `<button class="cap small" data-a="words-get">${icon('download', 14)}Скачать · 31 МБ</button>`;
+  return `<div class="set">${icon('globe', 18)}<span class="grow">Переводчик на самом ПК<small>${sub}</small></span>${button}</div>`;
+}
+function wordsEvent(p) {
+  S.words = p.state === 'get' ? { busy: true, pct: p.pct } : p.state === 'ready' ? { ready: true } : p.state === 'error' ? { error: p.error } : {};
+  if (p.state === 'none') wordsStop();
+  render();
+}
 const LIVE_ACTS = {
+  'live-open': () => { S.current = 'live'; S.page = null; render(); },
+  'words-get': () => { S.words = { busy: true, pct: 0 }; render(); invoke('words_get'); },
+  'words-remove': () => invoke('words_remove'),
   'live-pause': () => invoke('live_pause', { on: S.live && S.live.state !== 'paused' }),
   'live-stop': () => { invoke('live_stop'); setMode('compact'); },
   'live-move': () => { setMode('compact'); setTimeout(() => invoke('snip_start', { mode: 'live' }), 150); },
