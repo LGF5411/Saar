@@ -8,3 +8,6 @@ src-tauri/bin/
 # Движок перевода Firefox (Bergamot, MPL-2.0) скачивает сборка (build.yml) с официального npm
 src/tr/bergamot.js
 src/tr/bergamot.wasm
+
+# Снимки проверок страниц
+/*.png
