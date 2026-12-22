@@ -78,11 +78,36 @@ struct Shared {
     toast_access: Mutex<String>,
     /// Страница для телефона: открытый сервер.
     phone: Mutex<Option<saar_sys::phone::Phone>>,
+    /// Последний свой снимок области или экрана: размер, место (пиксели от угла основного монитора) и когда снят (мс).
+    shot_at: Mutex<Option<ShotAt>>,
+    /// Снимок, на котором сейчас рисуют пометки, и его место на экране, если снят только что.
+    mark: Mutex<Option<(saar_sys::Shot, Option<(i32, i32)>)>>,
+    /// Закреплённые поверх окон снимки: имя окна и картинка.
+    pins: Mutex<Vec<Pin>>,
+}
+
+#[derive(Clone, Copy)]
+struct ShotAt {
+    size: (u32, u32),
+    at: (i32, i32),
+    when: u64,
 }
 
 #[tauri::command]
 fn set_hit_rect(state: State<Shared>, x: f64, y: f64, w: f64, h: f64) {
     *state.rect.lock().unwrap() = [x, y, w, h];
+}
+
+/// Раскрыли карточку: поднять островок над другими окнами «поверх всех» (видео в углу, виджеты) — иначе окно,
+/// открытое позже, закроет карточку и заберёт нажатия.
+#[tauri::command]
+fn island_up(app: AppHandle) {
+    #[cfg(windows)]
+    if let Some(hwnd) = app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
+        saar_sys::raise(hwnd.0 as isize);
+    }
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 /// Проверочный режим (для сборки на GitHub): SAAR_SELFTEST=путь — писать туда, что видит программа.
@@ -398,6 +423,18 @@ fn snip_window(app: &AppHandle) -> Option<WebviewWindow> {
         .ok()
 }
 
+/// Запомнить окно, где работают сейчас, — свои окна не в счёт.
+fn snip_front(app: &AppHandle) {
+    let prev = saar_sys::foreground_window();
+    #[cfg(windows)]
+    let own = app.webview_windows().values().any(|w| w.hwnd().map(|h| h.0 as isize == prev).unwrap_or(false));
+    #[cfg(not(windows))]
+    let own = !app.webview_windows().is_empty() && prev == 0;
+    if !own {
+        SNIP_PREV.store(prev, Ordering::Relaxed);
+    }
+}
+
 /// Вернуть фокус окну, где работали до выделения.
 fn snip_back() {
     let prev = SNIP_PREV.swap(0, Ordering::Relaxed);
@@ -410,17 +447,7 @@ fn snip_back() {
 #[tauri::command]
 fn snip_start(app: AppHandle, mode: String) {
     *app.state::<Shared>().snip.lock().unwrap() = mode.clone();
-    let prev = saar_sys::foreground_window();
-    #[cfg(windows)]
-    let own = [app.get_webview_window("main"), app.get_webview_window("snip")]
-        .iter()
-        .flatten()
-        .any(|w| w.hwnd().map(|h| h.0 as isize == prev).unwrap_or(false));
-    #[cfg(not(windows))]
-    let own = false;
-    if !own {
-        SNIP_PREV.store(prev, Ordering::Relaxed);
-    }
+    snip_front(&app);
     if mode == "ask" {
         // После снимка фокус получит окно Claude, а не прежнее окно.
         ASK_CLAUDE.store(mini_current(&app).map(|c| c.0 == "claude").unwrap_or(false), Ordering::Relaxed);
@@ -743,6 +770,8 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
                     }
                     saar_sys::set_clipboard_image(&part);
                     own_clip();
+                    let at = if mode == "full" { (0, 0) } else { (r[0].max(0.0) as i32, r[1].max(0.0) as i32) };
+                    *app.state::<Shared>().shot_at.lock().unwrap() = Some(ShotAt { size: (part.w, part.h), at, when: unix_ms() });
                     if std::env::var("SAAR_SELFTEST").is_ok() {
                         selftest(format!("ocr probe chars={:?} qr={:?}", saar_sys::ocr(&part).map(|t| t.chars().count()), part.qr().is_some()));
                     }
@@ -898,6 +927,264 @@ fn clip_image_text(state: State<Shared>, id: String) -> Option<String> {
     let (text, lang) = saar_sys::ocr_best(&source)?;
     selftest(format!("clip image text lang={lang} chars={}", text.chars().count()));
     Some(text)
+}
+
+/* ---------- пометки на снимке и закреплённые снимки ---------- */
+
+/// Закреплённый снимок: окно, картинка (в PNG — раз в десять меньше памяти, чем точками) и её настоящий размер.
+struct Pin {
+    label: String,
+    png: Vec<u8>,
+    size: (f64, f64),
+}
+
+/// Поля окна закреплённого снимка — для тени, в логических пикселях (столько же в pin.html).
+const PIN_PAD: f64 = 20.0;
+/// Каждый закреплённый снимок — своё окно: больше восьми не даём.
+const PINS_MAX: usize = 8;
+static PIN_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Окно поверх всех: прозрачное, без рамки, на панели задач его нет. Само фокус не берёт: закреплённый снимок
+/// не должен перебивать того, кто печатает; окну с пометками фокус даёт mark_show.
+fn overlay(app: &AppHandle, label: &str, page: &str) -> Option<WebviewWindow> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title("Saar")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .visible(false)
+        .focused(false)
+        .additional_browser_args(BROWSER_ARGS)
+        .build()
+        .map_err(|error| selftest(format!("{label} build error: {error}")))
+        .ok()
+}
+
+/// Окно с пометками — на весь основной монитор.
+fn mark_fill(window: &WebviewWindow) {
+    if let Ok(Some(monitor)) = window.primary_monitor() {
+        let _ = window.set_position(*monitor.position());
+        let _ = window.set_size(*monitor.size());
+    }
+}
+
+/// Рисовать на картинке из истории буфера. Снял её только что сам Saar — она встанет туда же, где была на экране.
+#[tauri::command]
+fn mark_open(app: AppHandle, state: State<Shared>, id: String) -> bool {
+    let Some(shot) = clip_find(&state, &id) else { return false };
+    let fresh = |a: &ShotAt| a.size == (shot.w, shot.h) && unix_ms().saturating_sub(a.when) < 3 * 60_000;
+    let at = state.shot_at.lock().unwrap().filter(fresh).map(|a| a.at);
+    selftest(format!("mark open {}x{} at={at:?}", shot.w, shot.h));
+    *state.mark.lock().unwrap() = Some((shot, at));
+    snip_front(&app);
+    std::thread::spawn(move || match app.get_webview_window("mark") {
+        Some(window) => {
+            let _ = window.emit("mark-load", ());
+        }
+        None => {
+            if let Some(window) = overlay(&app, "mark", "mark.html") {
+                mark_fill(&window);
+            }
+        }
+    });
+    true
+}
+
+#[tauri::command]
+fn mark_info(state: State<Shared>) -> Option<serde_json::Value> {
+    state.mark.lock().unwrap().as_ref().map(|(_, at)| serde_json::json!({ "x": at.map(|a| a.0), "y": at.map(|a| a.1) }))
+}
+
+#[tauri::command(async)]
+fn mark_image(state: State<Shared>) -> tauri::ipc::Response {
+    let shot = state.mark.lock().unwrap().as_ref().map(|(shot, _)| shot.clone());
+    tauri::ipc::Response::new(shot.and_then(|s| s.png()).unwrap_or_default())
+}
+
+/// Страница нарисовала снимок — показать окно на весь основной монитор.
+#[tauri::command(async)]
+fn mark_show(app: AppHandle) {
+    let Some(window) = app.get_webview_window("mark") else { return };
+    mark_fill(&window);
+    let _ = window.show();
+    let _ = window.set_focus();
+    selftest(format!("mark shown {:?}", window.outer_size().ok()));
+}
+
+/// Закрыть пометки и вернуть фокус окну, где работали.
+fn mark_end(app: &AppHandle) {
+    app.state::<Shared>().mark.lock().unwrap().take();
+    if let Some(window) = app.get_webview_window("mark") {
+        let _ = window.destroy();
+    }
+    snip_back();
+}
+
+#[tauri::command(async)]
+fn mark_cancel(app: AppHandle) {
+    mark_end(&app);
+    selftest("mark cancel");
+}
+
+fn raw_png<'a>(request: &'a tauri::ipc::Request<'_>) -> Option<&'a Vec<u8>> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(png) => Some(png),
+        _ => None,
+    }
+}
+
+/// Готово: картинка с пометками — в буфер и в «Изображения\Saar», рядом с самим снимком.
+#[tauri::command(async)]
+fn mark_done(app: AppHandle, request: tauri::ipc::Request) -> bool {
+    let Some((png, shot)) = raw_png(&request).and_then(|png| Some((png, saar_sys::Shot::from_png(png)?))) else { return false };
+    let mut out = SnipResult { kind: "mark".into(), ok: false, text: String::new(), path: String::new(), w: shot.w, h: shot.h, lang: String::new(), black: false };
+    if let Ok(dir) = app.path().picture_dir() {
+        let dir = dir.join("Saar");
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join(format!("Saar {} с пометками.png", stamp()));
+        if std::fs::write(&file, png).is_ok() {
+            out.path = file.to_string_lossy().to_string();
+        }
+    }
+    let copied = saar_sys::set_clipboard_image(&shot);
+    own_clip();
+    out.ok = copied || !out.path.is_empty();
+    selftest(format!("mark done {}x{} copied={copied} path={}", shot.w, shot.h, out.path));
+    mark_end(&app);
+    let _ = app.emit("snip", out);
+    true
+}
+
+/// Закрепить поверх окон прямо там, где снимок сейчас на экране (заголовок x-place: x,y,ширина,высота в пикселях).
+#[tauri::command(async)]
+fn mark_pin(app: AppHandle, request: tauri::ipc::Request) -> bool {
+    let Some(png) = raw_png(&request) else { return false };
+    let Some(shot) = saar_sys::Shot::from_png(png) else { return false };
+    let place: Vec<f64> = request.headers().get("x-place").and_then(|v| v.to_str().ok()).unwrap_or("").split(',').filter_map(|v| v.parse().ok()).collect();
+    let &[x, y, w, h] = place.as_slice() else { return false };
+    let ok = pin_new(&app, png.clone(), (shot.w, shot.h), [x, y, w, h]);
+    if ok {
+        mark_end(&app);
+    }
+    ok
+}
+
+/// Закрепить картинку из истории буфера: только что снятую — на её месте, остальные — посередине экрана.
+#[tauri::command(async)]
+fn pin_clip(app: AppHandle, state: State<Shared>, id: String) -> bool {
+    let Some(shot) = clip_find(&state, &id) else { return false };
+    let Some(monitor) = app.primary_monitor().ok().flatten() else { return false };
+    let (mw, mh) = (monitor.size().width as f64, monitor.size().height as f64);
+    // На своём месте — один к одному; снимок почти во весь экран так закрыл бы всё, он уменьшается.
+    let small = (shot.w as f64 * shot.h as f64) < mw * mh * 0.6;
+    let at = state.shot_at.lock().unwrap().filter(|a| small && a.size == (shot.w, shot.h) && unix_ms().saturating_sub(a.when) < 3 * 60_000);
+    let k = if at.is_some() { 1.0 } else { (mw * 0.6 / shot.w as f64).min(mh * 0.6 / shot.h as f64).min(1.0) };
+    let (w, h) = (shot.w as f64 * k, shot.h as f64 * k);
+    let (x, y) = at.map(|a| (a.at.0 as f64, a.at.1 as f64)).unwrap_or(((mw - w) / 2.0, (mh - h) / 2.0));
+    let Some(png) = shot.png() else { return false };
+    pin_new(&app, png, (shot.w, shot.h), [x, y, w, h])
+}
+
+fn pin_new(app: &AppHandle, png: Vec<u8>, size: (u32, u32), r: [f64; 4]) -> bool {
+    let state = app.state::<Shared>();
+    let label = format!("pin-{}", PIN_N.fetch_add(1, Ordering::Relaxed) + 1);
+    {
+        let mut pins = state.pins.lock().unwrap();
+        if pins.len() >= PINS_MAX {
+            return false;
+        }
+        pins.push(Pin { label: label.clone(), png, size: (size.0 as f64, size.1 as f64) });
+    }
+    let Some(window) = overlay(app, &label, "pin.html") else {
+        state.pins.lock().unwrap().retain(|p| p.label != label);
+        return false;
+    };
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let (pad, o) = (PIN_PAD * monitor.scale_factor(), monitor.position());
+        pin_place(&window, [o.x as f64 + r[0] - pad, o.y as f64 + r[1] - pad, r[2] + 2.0 * pad, r[3] + 2.0 * pad]);
+    }
+    selftest(format!("{label} new {r:?}"));
+    pins_say(app);
+    true
+}
+
+fn pin_place(window: &WebviewWindow, r: [f64; 4]) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        saar_sys::place_window(hwnd.0 as isize, r[0].round() as i32, r[1].round() as i32, r[2].round() as i32, r[3].round() as i32);
+    }
+    #[cfg(not(windows))]
+    let _ = (window, r);
+}
+
+/// Сколько закреплено — островку.
+fn pins_say(app: &AppHandle) {
+    let n = app.state::<Shared>().pins.lock().unwrap().len();
+    let _ = app.emit_to("main", "pins", n);
+}
+
+#[tauri::command(async)]
+fn pin_image(window: WebviewWindow, state: State<Shared>) -> tauri::ipc::Response {
+    let png = state.pins.lock().unwrap().iter().find(|p| p.label == window.label()).map(|p| p.png.clone());
+    tauri::ipc::Response::new(png.unwrap_or_default())
+}
+
+#[tauri::command(async)]
+fn pin_show(window: WebviewWindow) {
+    let _ = window.show();
+    selftest(format!("{} shown pos={:?} size={:?}", window.label(), window.outer_position().ok(), window.outer_size().ok()));
+}
+
+#[tauri::command]
+fn pin_drag(window: WebviewWindow) {
+    let _ = window.start_dragging();
+}
+
+/// Колесо над закреплённым снимком: больше или меньше, точка под курсором остаётся на месте (fx, fy — доли картинки).
+#[tauri::command]
+fn pin_zoom(window: WebviewWindow, state: State<Shared>, up: bool, fx: f64, fy: f64) {
+    let Some((sw, sh)) = state.pins.lock().unwrap().iter().find(|p| p.label == window.label()).map(|p| p.size) else { return };
+    let (Ok(pos), Ok(size), Ok(scale)) = (window.outer_position(), window.outer_size(), window.scale_factor()) else { return };
+    let pad = PIN_PAD * scale;
+    let w = size.width as f64 - 2.0 * pad;
+    // От 64 точек по короткой стороне до четырёх настоящих размеров.
+    let (least, most) = ((64.0 * scale / sw.min(sh)).min(1.0), 4.0);
+    let k = (w / sw * if up { 1.12 } else { 1.0 / 1.12 }).clamp(least, most);
+    let (nw, nh) = (sw * k, sh * k);
+    let (x, y) = (pos.x as f64 + pad + (w - nw) * fx.clamp(0.0, 1.0), pos.y as f64 + pad + (size.height as f64 - 2.0 * pad - nh) * fy.clamp(0.0, 1.0));
+    pin_place(&window, [x - pad, y - pad, nw + 2.0 * pad, nh + 2.0 * pad]);
+    selftest(format!("{} zoom {k:.2} at {x:.0},{y:.0} size {nw:.0}x{nh:.0}", window.label()));
+}
+
+#[tauri::command(async)]
+fn pin_copy(window: WebviewWindow, state: State<Shared>) -> bool {
+    let png = state.pins.lock().unwrap().iter().find(|p| p.label == window.label()).map(|p| p.png.clone());
+    let ok = png.and_then(|b| saar_sys::Shot::from_png(&b)).is_some_and(|s| saar_sys::set_clipboard_image(&s));
+    own_clip();
+    ok
+}
+
+#[tauri::command(async)]
+fn pin_close(app: AppHandle, window: WebviewWindow) {
+    app.state::<Shared>().pins.lock().unwrap().retain(|p| p.label != window.label());
+    selftest(format!("{} closed", window.label()));
+    let _ = window.destroy();
+    pins_say(&app);
+}
+
+#[tauri::command(async)]
+fn pins_close(app: AppHandle) {
+    let all = std::mem::take(&mut *app.state::<Shared>().pins.lock().unwrap());
+    for pin in &all {
+        if let Some(window) = app.get_webview_window(&pin.label) {
+            let _ = window.destroy();
+        }
+    }
+    selftest(format!("pins closed {}", all.len()));
+    pins_say(&app);
 }
 
 /* ---------- запись экрана ---------- */
@@ -2864,13 +3151,14 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
+            set_hit_rect, island_up, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
-            screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant
+            screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
+            mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

@@ -563,6 +563,7 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 /* ---------- быстрый расчёт под строкой поиска ---------- */
 .calc { display: none; width: 100%; align-items: center; gap: 10px; margin: -4px 0 12px; padding: 0 16px; height: 44px; border-radius: 22px; background: color-mix(in srgb, var(--system) 14%, transparent); color: var(--system); text-align: left; }
 .calc.on { display: flex; animation: surface 0.4s var(--spring) both; }
+.calc.on.still { animation: none; }
 .calc b { flex: 1; color: var(--text); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calc span { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 
@@ -737,6 +738,7 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .recrow { margin-top: 12px; min-height: 64px; padding: 10px 10px 10px 16px; border-radius: 24px; background: var(--fill); display: flex; align-items: center; gap: 14px; }
 .recrow.on { background: color-mix(in srgb, #ff453a 16%, transparent); }
 .recrow .rr-ic { width: 26px; display: flex; justify-content: center; color: #ff6b61; flex: none; }
+.recrow .rr-ic.calm { color: var(--system); }
 .recrow .grow { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .recrow b { font-weight: 600; font-size: 13.5px; }
 .recrow small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }

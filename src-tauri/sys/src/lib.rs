@@ -565,6 +565,28 @@ impl Shot {
         Some(out)
     }
 
+    /// Картинка из PNG (её прислало окно пометок). Больше 64 Мпикс — не берём: это уже не снимок экрана.
+    pub fn from_png(b: &[u8]) -> Option<Shot> {
+        let mut decoder = png::Decoder::new(b);
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
+        let mut reader = decoder.read_info().ok()?;
+        let (w, h) = (reader.info().width, reader.info().height);
+        if w == 0 || h == 0 || w as u64 * h as u64 > 64_000_000 {
+            return None;
+        }
+        let mut raw = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut raw).ok()?;
+        raw.truncate(info.buffer_size());
+        let rgba = match info.color_type {
+            png::ColorType::Rgba => raw,
+            png::ColorType::Rgb => raw.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+            png::ColorType::GrayscaleAlpha => raw.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+            png::ColorType::Grayscale => raw.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
+            png::ColorType::Indexed => return None,      // EXPAND уже развернул палитру в цвета
+        };
+        (rgba.len() == w as usize * h as usize * 4).then_some(Shot { w, h, rgba })
+    }
+
     /// Прочитать QR-код с картинки.
     pub fn qr(&self) -> Option<String> {
         let w = self.w as usize;
@@ -770,6 +792,7 @@ mod stub {
     pub fn foreground_window() -> isize { 0 }
     pub fn activate_window(_hwnd: isize) {}
     pub fn raise(_hwnd: isize) {}
+    pub fn place_window(_hwnd: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
     pub fn set_clipboard_text(_text: &str) -> bool { false }
     pub fn mics_in_use() -> Vec<String> { Vec::new() }
     pub fn mic_muted() -> Option<bool> { None }
@@ -886,6 +909,14 @@ mod tests {
         }
         b.extend_from_slice(pixels);
         b
+    }
+
+    #[test]
+    fn png_there_and_back() {
+        let shot = super::Shot { w: 3, h: 2, rgba: (0..24).map(|i| if i % 4 == 3 { 255 } else { i * 9 }).collect() };
+        let back = super::Shot::from_png(&shot.png().unwrap()).unwrap();
+        assert!(back.w == 3 && back.h == 2 && back.rgba == shot.rgba);
+        assert!(super::Shot::from_png(b"not a png").is_none() && super::Shot::from_png(&[]).is_none());
     }
 
     #[test]
