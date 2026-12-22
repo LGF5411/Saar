@@ -2,6 +2,13 @@
    выдуманными данными. Ничего не сохраняет и никуда не ходит: сеть и хранилище тоже подставные. */
 const DEMO_EN = document.documentElement.lang === 'en';
 
+// «Жидкий» слой — SVG-фильтр, область которого идёт за формами. Safari её не пересчитывает, и от островка остаются куски:
+// вне Chrome и Edge те же чёрные формы и тени рисуются без фильтра, только не сливаются.
+if (!/Chrome\//.test(navigator.userAgent)) {
+  document.head.append(Object.assign(document.createElement('style'), { textContent: `#goo, #goo[data-mode] { filter: none !important; transition: none !important; }
+    #goo i { box-shadow: 0 5px 24px rgba(0, 0, 0, 0.2); } #goo[data-mode="open"] i { box-shadow: 0 5px 16px rgba(0, 0, 0, 0.32); }` }));
+}
+
 // Часы истории: на странице идёт свой день, и островок живёт по нему.
 const Clock = (() => {
   const Real = Date; let shift = 0;

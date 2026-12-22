@@ -2,14 +2,14 @@
 // ничего не шире экрана, кнопки не мельче 44, ошибок нет, движение включено и при «меньше движения» в системе.
 const pw=require('playwright'),fs=require('fs'),serve=require('./serve.js'),BR=process.env.BR;
 (async()=>{const root=__dirname+'/../site',out=__dirname+'/../out/'+BR;fs.mkdirSync(out,{recursive:true});
-const [s,base]=await serve(root),br=await pw[BR].launch();let bad=0;
+const [s,base]=await serve(root);let br=await pw[BR].launch(),bad=0;
 console.log(BR,br.version());
 const PC=BR==='firefox'?'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15',IP='Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1',AN='Mozilla/5.0 (Android 16; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0';
 const phone=BR==='firefox'?{userAgent:AN,hasTouch:true}:{userAgent:IP,isMobile:true,hasTouch:true,deviceScaleFactor:2};
 const views=[['1440x900',{viewport:{width:1440,height:900},userAgent:PC}],['820x1100',{viewport:{width:820,height:1100},userAgent:PC}],['390x844',{viewport:{width:390,height:844},...phone}],['390x664',{viewport:{width:390,height:664},...phone}]];
-const langs=process.argv[2]?[process.argv[2]]:['ru','en'],only=process.argv[3];
-await Promise.all(langs.map(async lang=>{for(const [name,opt] of views){if(only&&!only.split(',').includes(name))continue;
- const c=await br.newContext({...opt,locale:lang==='en'?'en-US':'ru-RU',timezoneId:'Europe/Kiev'}),p=await c.newPage(),errs=[];
+const langs=(process.env.LANGS||'ru').split(','),only=process.argv[3];
+await Promise.all(langs.map(async lang=>{for(const [name,opt] of views){if(only&&!only.split(',').includes(name))continue;try{
+ const c=await br.newContext({...opt,locale:lang==='en'?'en-US':'ru-RU',timezoneId:BR==='firefox'?'Europe/Kyiv':'Europe/Kiev'}),p=await c.newPage(),errs=[];
  p.on('pageerror',e=>errs.push(String(e).slice(0,200)));p.on('console',m=>m.type()==='error'&&!/ERR_|CORS|Failed to load/.test(m.text())&&errs.push(m.text().slice(0,200)));
  await p.route(/^https:/,r=>r.abort());await p.goto(base);await p.waitForTimeout(1600);
  const say=(t)=>{bad++;console.log(`✗ ${lang} ${name}: ${t}`)};
@@ -44,5 +44,5 @@ await Promise.all(langs.map(async lang=>{for(const [name,opt] of views){if(only&
   for(let i=0;i<t.length;i++){if(L[i].some(b=>b.r>innerWidth+1))out.push('за краем: '+t[i].textContent.trim().slice(0,40));for(let j=i+1;j<t.length;j++){if(t[i].contains(t[j])||t[j].contains(t[i]))continue;if(L[i].some(a=>L[j].some(b=>a.l<b.r-1&&b.l<a.r-1&&a.t<b.b-1&&b.t<a.b-1)))out.push('налезает: '+t[i].textContent.trim().slice(0,30)+' × '+t[j].textContent.trim().slice(0,30))}}
   const w=document.documentElement.scrollWidth-innerWidth;if(w>0)out.push('шире экрана на '+w);return out.slice(0,6)});
  low.forEach(say);if(errs.length)say('ошибки: '+[...new Set(errs)].slice(0,3).join(' | '));
- console.log(`${lang} ${name} готово, движений ${anim}`);await c.close();}}));
+ console.log(`${lang} ${name} готово, движений ${anim}`);await c.close();}catch(e){bad++;console.log(`✗ ${lang} ${name}: упало: ${String(e).slice(0,160)}`);br=await pw[BR].launch();}}}));
 await br.close();s.close();console.log(bad?`${bad} замечаний`:'всё чисто');})();
