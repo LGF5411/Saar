@@ -35,7 +35,7 @@ const liveSay = () => ({ on: 'Слежу за текстом', paused: 'Пере
 
 function liveCapsule() {
   const L = S.live;
-  return [icon(L.state === 'paused' ? 'pause' : 'translate'), `${L.state === 'on' ? 'Перевожу' : liveSay()}${L.app && L.state !== 'over' && L.state !== 'gone' ? ` <span>· ${esc(L.app)}</span>` : ''}`, L.state === 'on' ? '<i class="lv-eye"></i>' : ''];
+  return [icon(L.state === 'paused' ? 'pause' : 'translate'), `${L.state === 'on' ? 'Перевожу' : liveSay()}${L.app && (L.state === 'on' || L.state === 'paused') ? ` <span>· ${esc(L.app)}</span>` : ''}`, L.state === 'on' ? '<i class="lv-eye"></i>' : ''];
 }
 function pageLive() {
   const L = S.live, paused = L.state === 'paused', last = L.said[0];
