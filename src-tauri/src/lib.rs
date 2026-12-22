@@ -1360,6 +1360,7 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
     let mut resized: Option<([i32; 2], std::time::Instant)> = None;
     let mut said: Option<(String, saar_sys::live::Mark, Option<std::time::Instant>)> = None;
     let (mut n, mut reads, mut black) = (0u32, 0u32, 0u32);
+    const BLACK: u32 = 20;      // столько раз подряд — около шести секунд
     // Время суток — чтобы в проверке сличить с часами «фильма», через сколько после реплики виден перевод.
     let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis() % 86_400_000);
     selftest(format!("live on {r:?} owner={owner:#x} clock={clock}"));
@@ -1392,6 +1393,7 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
             std::thread::sleep(Duration::from_millis(80));
             continue;
         }
+        resized = None;
         let [px, py, w, h] = place.at;
         let (x, y) = (at[0] + px, at[1] + py);
         let under = saar_sys::window_at(x + w / 2, y + h / 2);
@@ -1440,17 +1442,24 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
                 shot.blank(s[0] as i32 - x - 2, s[1] as i32 - y - 2, s[2] as i32 + 4, s[3] as i32 + 4);
             }
             let print = saar_sys::live::print_of(shot.w, shot.h, &shot.rgba);
+            // Чернота, и текста ещё не было: фильм с защитой или игра в полном экране не дают себя снимать — сказать один раз.
+            // Чёрная полоса под субтитры — не это: само кино над ней видно.
+            if n == 0 && black < BLACK {
+                black = if print.iter().all(|v| *v < 12) { black + 1 } else { 0 };
+                if black == BLACK && !live_dark(at) {
+                    black = 0;
+                } else if black == BLACK {
+                    let game = app.state::<Shared>().game.lock().unwrap().is_some();
+                    selftest(format!("live black game={game}"));
+                    let _ = app.emit("live-black", game);
+                }
+            }
             // Картинка та же и дочитывать нечего — распознаватель отдыхает.
             if watch.busy() || saar_sys::live::moved(&print, &last) {
                 last = print;
                 reads += 1;
                 let saar_sys::pick::Seen { lines, lang, clear } = reader.read(&shot);
                 let text = live_text(&lines);
-                // Фильм с защитой, банк: программа не даёт себя снимать — сказать один раз.
-                black = if lines.is_empty() && shot.flat().is_some_and(|c| c.iter().all(|v| *v < 12)) { black + 1 } else { 0 };
-                if black == 8 {
-                    let _ = app.emit("live-black", app.state::<Shared>().game.lock().unwrap().is_some());
-                }
                 match watch.read(started.elapsed().as_millis() as u64, &text, clear) {
                     Some(saar_sys::live::Say::Text(text)) => {
                         n += 1;
@@ -1483,24 +1492,36 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
     selftest(format!("live off reads={reads} said={n} secs={}", started.elapsed().as_secs()));
 }
 
-/// Окно стало другого размера — где следить теперь. В окне такого размера уже следили — там же («known»); прежняя реплика
-/// ещё на экране — там, где она теперь («found»); иначе — в тех же долях окна («guess»).
+/// Середина окна — сплошная чернота.
+fn live_dark([x, y, w, h]: [i32; 4]) -> bool {
+    saar_sys::region_grab(x + w / 4, y + h / 4, w / 2, h / 2).and_then(|shot| shot.flat()).is_some_and(|c| c.iter().all(|v| *v < 12))
+}
+
+/// Окно стало другого размера — где следить теперь. Прежняя реплика ещё на экране — там, где она («found»); в окне такого
+/// размера уже следили — там же («known»); иначе — в тех же долях окна («guess»).
 fn live_refit(app: &AppHandle, reader: &saar_sys::Reader, at: [i32; 4], place: &saar_sys::live::Place, said: Option<(String, saar_sys::live::Mark)>, ours: &dyn Fn() -> bool) -> (saar_sys::live::Place, &'static str) {
     let win = [at[2], at[3]];
-    if let Some((known, true)) = saar_sys::live::recall(&live_places(app), &place.app, win) {
-        return (known, "known");
-    }
-    let started = std::time::Instant::now();
+    let known = saar_sys::live::recall(&live_places(app), &place.app, win).and_then(|(place, same)| same.then_some(place));
+    // Знакомое место может не подойти: в том же полном экране другой сайт. Поищем реплику, но недолго.
+    let (started, patience) = (std::time::Instant::now(), if known.is_some() { 900 } else { 3500 });
     if let (Some((text, was)), Some((sw, sh))) = (said, screen_size(app)) {
         let (x0, y0, x1, y1) = (at[0].max(0), at[1].max(0), (at[0] + at[2]).min(sw), (at[1] + at[3]).min(sh));
-        while ours() && x1 > x0 && y1 > y0 && started.elapsed().as_millis() < 3500 {
-            if let Some(now) = saar_sys::region_grab(x0, y0, x1 - x0, y1 - y0).and_then(|shot| reader.find(&shot, &text)) {
-                return (place.carried(&was, &now.shifted((x0 - at[0]) as f32, (y0 - at[1]) as f32), win), "found");
+        while ours() && x1 > x0 && y1 > y0 && started.elapsed().as_millis() < patience {
+            if let Some(mut shot) = saar_sys::region_grab(x0, y0, x1 - x0, y1 - y0) {
+                for s in island_shapes(app) {
+                    shot.blank(s[0] as i32 - x0, s[1] as i32 - y0, s[2] as i32, s[3] as i32);
+                }
+                if let Some(now) = reader.find(&shot, &text).map(|m| m.shifted((x0 - at[0]) as f32, (y0 - at[1]) as f32)) {
+                    return match known.filter(|k| k.holds(&now)) {
+                        Some(known) => (known, "known"),
+                        None => (place.carried(&was, &now, win), "found"),
+                    };
+                }
             }
             std::thread::sleep(Duration::from_millis(100));
         }
     }
-    (place.scaled(win), "guess")
+    known.map_or_else(|| (place.scaled(win), "guess"), |known| (known, "known"))
 }
 
 /// Размер основного монитора в точках.

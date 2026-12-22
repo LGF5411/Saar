@@ -84,7 +84,7 @@ if (T) {
   T.event.listen('live-on', hello);      // «Другое место»: окно уже открыто
   invoke('live_info').then((i) => { if (!i) return; key = !!i.key; document.body.dataset.side = i.side; if (job) return; if (i.last) next(i.last); else hello(); });
   T.event.listen('live-moved', (e) => moved(e.payload));
-  T.event.listen('live-black', (e) => show(e.payload ? 'Игра в полном экране не даёт себя снимать: включи в её настройках «окно без рамки»' : 'Это видео не даёт себя снимать, поэтому перевести его не выйдет', 16, true));
+  T.event.listen('live-black', (e) => note('Вижу здесь только чёрный экран\n' + (e.payload ? 'Если игра уже идёт, включи в её настройках «окно без рамки»' : 'Субтитры уже идут, а перевода нет? Значит, это видео не даёт себя снимать'), 9000));
 }
 </script>
 </body>

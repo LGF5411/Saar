@@ -1,6 +1,7 @@
 // «Фильм» для проверки живого перевода: пёстрая движущаяся картинка и субтитры поверх неё или реплика в игре, которая печатается по буквам.
-// film.exe subs|youtube|thin|yellow|chat|game|grow [x y w h] — пишет в film.log, когда какая реплика появилась (миллисекунды от начала суток).
+// film.exe subs|youtube|thin|yellow|chat|game|grow|black [x y w h] — пишет в film.log, когда какая реплика появилась (миллисекунды от начала суток).
 // grow: пока рядом лежит файл grow.txt, окно больше, а субтитры крупнее и в другом месте — как видео, развёрнутое на весь экран.
+// black: фильм с защитой — вместо кино чернота, и только субтитры поверх неё видны, с четырнадцатой секунды.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -43,13 +44,13 @@ class Film : Form {
     protected override void OnPaint(PaintEventArgs e) {
         var g = e.Graphics; float t = (float)(DateTime.Now - start).TotalSeconds; int w = ClientSize.Width, h = ClientSize.Height;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var sky = new LinearGradientBrush(ClientRectangle, Color.FromArgb(120, 150, 190), Color.FromArgb(70, 60, 50), 90f)) g.FillRectangle(sky, ClientRectangle);
-        for (int i = 0; i + 3 < spots.Length; i += 4) {
+        using (var sky = new LinearGradientBrush(ClientRectangle, Color.FromArgb(120, 150, 190), Color.FromArgb(70, 60, 50), 90f)) g.FillRectangle(mode == "black" ? Brushes.Black : (Brush)sky, ClientRectangle);
+        for (int i = 0; i + 3 < spots.Length && mode != "black"; i += 4) {
             float x = (spots[i] * w * 1.4f + t * (20 + 60 * spots[i + 1])) % (w * 1.4f) - w * 0.2f, y = spots[i + 2] * h, r = 30 + spots[i + 3] * 120;
             using (var b = new SolidBrush(Color.FromArgb(60 + (int)(190 * spots[i]), 60 + (int)(190 * spots[i + 1]), 60 + (int)(190 * spots[i + 3])))) g.FillEllipse(b, x, y - r / 2, r * 1.6f, r);
         }
         // Реплика — 2,6 с, пауза — 0,5 с; в игре реплика ещё и печатается: 28 букв в секунду.
-        float each = mode == "game" ? 5.2f : mode == "grow" ? 6.5f : 3.1f, pause = 0.5f, from = t - 1.5f;
+        float each = mode == "game" ? 5.2f : mode == "grow" ? 6.5f : 3.1f, pause = 0.5f, from = t - (mode == "black" ? 14f : 1.5f);
         if (from < 0) return;
         int n = (int)(from / each); float into = from - n * each;
         if (into > each - pause) return;

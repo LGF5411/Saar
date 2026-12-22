@@ -478,6 +478,11 @@ impl Place {
         self.win[0].abs_diff(win[0]) < 9 && self.win[1].abs_diff(win[1]) < 9
     }
 
+    /// Реплика лежит в этом месте почти целиком.
+    pub fn holds(&self, m: &Mark) -> bool {
+        overlap(self.at.map(f64::from), [m.x, m.y, m.w, m.h].map(f64::from)) >= 0.9 * (m.w * m.h) as f64
+    }
+
     /// Место в тех же долях окна другого размера.
     pub fn scaled(&self, win: [i32; 2]) -> Place {
         let by = |i: usize| (self.at[i] as i64 * win[i % 2] as i64 / self.win[i % 2].max(1) as i64) as i32;
@@ -603,7 +608,10 @@ mod tests {
         let place = Place { app: "Chrome".into(), win: [1000, 700], at: [260, 480, 500, 80] };
         assert_eq!(place.carried(&was, &now, [1920, 1200]), Place { app: "Chrome".into(), win: [1920, 1200], at: [460, 840, 1000, 248] });
         // У нижнего края окна запас обрезается.
-        assert_eq!(place.carried(&was, &now, [1920, 1080]).at, [460, 840, 1000, 240]);
+        let full = place.carried(&was, &now, [1920, 1080]);
+        assert_eq!(full.at, [460, 840, 1000, 240]);
+        // В том же полном экране другой сайт: его субтитры стоят выше — знакомое место не подходит.
+        assert!(full.holds(&now) && !full.holds(&now.shifted(0.0, -90.0)));
     }
 
     #[test]

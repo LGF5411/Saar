@@ -89,9 +89,13 @@ LogMark; Remove-Item "$root\grow.txt"; Say "the window shrank: $(WaitLog 'live r
 "--- film grow" | Out-File -Append -Encoding utf8 shots\film.txt; Get-Content film.log -Encoding utf8 | Out-File -Append -Encoding utf8 shots\film.txt
 LogMark; Stop-Process -Id $film.Id -Force; Film 'subs' '0 0 900 560'
 Say "another size: $(WaitLog 'live resized' 12) $(LastLog 'live resized')"; Say "reads there: $(WaitLog 'ui: live shown' 14)"; LogMark; Hotkey 0x54 -shift; WaitLog 'live off' 6 | Out-Null
+# Угаданное место запомнилось: в окне этого размера хватит клавиши. Вместо кино чернота — подсказать; субтитры поверх неё — перевести.
+Stop-Process -Id $film.Id -Force; Film 'black' '0 0 900 560'; [M]::SetCursorPos(450, 200) | Out-Null; Click; Start-Sleep 1; [M]::SetCursorPos(60, 700) | Out-Null
+LogMark; Hotkey 0x54 -shift; Say "a black picture: $(WaitLog 'live black' 12) $(LastLog 'live on ')"; Start-Sleep 1; Full "231f-live-black"
+Say "subtitles over black: $(WaitLog 'ui: live shown' 14)"; LogMark; Hotkey 0x54 -shift; WaitLog 'live off' 6 | Out-Null
 
 # --- Перевод с экрана: рядом с ним «Следить»; переводит сам ПК ---
-Film 'youtube'; Start-Sleep 2; Hotkey 0x54; Start-Sleep 3; LogMark; Pull 20 460 980 590
+Stop-Process -Id $film.Id -Force; Film 'youtube'; Start-Sleep 2; Hotkey 0x54; Start-Sleep 3; LogMark; Pull 20 460 980 590
 WaitLog 'snip tr (shown|no text|failed)' 25 | Out-Null; Start-Sleep 1; Full "232-tr-follow"
 Keys "{ESC}" 1
 Tap "open" 3; Tap "page:settings" 3; Shot "233-words-settings"

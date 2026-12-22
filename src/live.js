@@ -31,7 +31,7 @@ function liveEvent(name, p) {
   render();
 }
 const liveSig = () => (S.live ? [S.live.state, S.live.game, S.live.app, S.live.zoom, S.live.said.length, S.live.said[0] && S.live.said[0].n + S.live.said[0].src.length, S.liveCopied] : 0) + JSON.stringify(S.words || 0);
-const liveSay = () => ({ on: 'Слежу за текстом', paused: 'Перевод на паузе', over: 'Жду: окно перекрыто', gone: 'Окно закрылось, жду его', black: 'Это место не снимается' })[S.live.state];
+const liveSay = () => ({ on: 'Слежу за текстом', paused: 'Перевод на паузе', over: 'Жду: окно перекрыто', gone: 'Окно закрылось, жду его', black: 'Вижу только чёрный экран' })[S.live.state];
 
 function liveCapsule() {
   const L = S.live;
@@ -40,7 +40,7 @@ function liveCapsule() {
 function pageLive() {
   const L = S.live, paused = L.state === 'paused', last = L.said[0];
   const row = (s) => `<button class="lv" data-a="live-copy" data-v="${s.n}" title="Скопировать"><b>${esc(s.out || (s.why ? 'Не перевелось: ' + s.why : '…'))}</b><small>${esc(s.src.replace(/\n/g, ' '))}</small>${S.liveCopied === s.n ? icon('check', 15) : ''}</button>`;
-  const sub = L.state === 'black' ? (L.game ? 'Включи в настройках игры «окно без рамки»: в полном экране она не даёт себя снимать' : 'Фильмы с защитой и банки не дают себя снимать, перевести их не выйдет')
+  const sub = L.state === 'black' ? (L.game ? 'Если игра уже идёт, включи в её настройках «окно без рамки»: в полном экране она не даёт себя снимать' : 'Если субтитры уже идут, а перевода нет, это видео не даёт себя снимать')
     : `${L.app ? esc(L.app) + '<span class="dot"></span>' : ''}${L.said.length ? liveWord(L.said.length) : 'как появится текст, покажу перевод рядом с ним'}`;
   return `
     <div class="row">
