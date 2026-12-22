@@ -11,7 +11,7 @@ const EN = {
   skip: 'Skip to installation', frame: 'Live Saar island, try it', getShort: 'Download', hours: 'Hours of the day', links: 'Links',
   h1: 'Saar, an island on your screen',
   lead: 'A small black capsule at the top edge of Windows. It shows music and weather, translates what you copy, arranges your windows, and leaves the screen when a game starts.',
-  get: 'Download for Windows', under: 'Free, <b data-size>4.5 MB</b>. Windows 10 and 11', hint: 'Here it is, live. Click it',
+  get: 'Download for Windows', under: 'Free, <b data-size>4.8 MB</b>. Windows 10 and 11', hint: 'Here it is, live. Click it',
   'h-morning': 'Says good morning', 'p-morning': 'Weather, reminders, yesterday in numbers. Once, when you sit down at the computer. Then it folds up and waits.',
   'h-copy': 'Copy anything', 'p-copy': 'Buttons pop up next to it: another language gets “Translate”, a link gets a QR code for your phone, a price is shown in your currency. Try it on this phrase:', copyIt: 'Copy',
   'h-quick': 'One word puts your windows in place', 'p-quick': 'Alt + Space opens the bar: apps, files, math, timers. And “study” starts everything you study with and puts the windows back exactly where they stood.', 'again-quick': 'Type “study” again', w3: 'ferry<br>[ˈferi]',
@@ -31,8 +31,8 @@ const RU = Object.fromEntries($$('[data-t]').map((el) => [el.dataset.t, el.inner
 Object.assign(RU, { frame: 'Живой островок Saar, можно нажимать', hours: 'Часы дня', links: 'Ссылки' });
 const TEXT = {
   ru: {
-    title: 'Островок Saar', mb: '4,5 МБ', phrase: 'The ferry leaves at half past six. Bring a warm jacket.', phraseLang: 'en', line: 'The bridge is out. We take the tunnel.',
-    copied: 'Скопировано', toPc: 'Скопировать ссылку для компьютера', toPcUnder: 'Saar живёт на Windows 10 и 11. Открой эту страницу там', linkCopied: 'Ссылка скопирована. Отправь её себе', linkFail: 'Не вышло скопировать. Адрес страницы — в строке браузера', notWin: 'Сейчас ты не на Windows, а Saar живёт только там',
+    title: 'Островок Saar', mb: '4,8 МБ', phrase: 'The ferry leaves at half past six. Bring a warm jacket.', phraseLang: 'en', line: 'The bridge is out. We take the tunnel.',
+    copied: 'Скопировано', toPc: 'Скопировать ссылку', toPcUnder: 'Saar живёт на Windows 10 и 11: открой ссылку на компьютере', linkCopied: 'Ссылка скопирована. Отправь её себе', linkFail: 'Не вышло скопировать. Адрес страницы — в строке браузера', notWin: 'Сейчас ты не на Windows, а Saar живёт только там',
     ver: (v, d) => `Версия ${v}${d ? ` от ${d}` : ''}, для 64-битных Windows 10 и 11`, more: 'Больше движения', less: 'Меньше движения',
     list: [['crop', 'Экран', 'Снимок со стрелками и подписями, текст с картинки, запись экрана со звуком'], ['tray', 'Полка', 'Подержит файлы, пока ищешь, куда их перетащить'], ['phone', 'Телефон рядом', 'Фото и файлы по Wi-Fi через QR-код, без приложения и облака'],
       ['volume', 'Громкость по программам', 'Браузер тише, игра громче, не открывая микшер'], ['timer', 'Таймеры и напоминания', 'Напиши «напомни через 20 минут чай»'], ['gift', 'Игры, которые стали бесплатными', 'Скажет один раз, когда в Epic или Steam раздают игру насовсем'],
@@ -49,8 +49,8 @@ const TEXT = {
       ['Будет на Mac или телефоне?', 'Нет. Такой островок поверх всего можно сделать только на Windows. С телефоном Saar умеет обмениваться файлами.']],
   },
   en: {
-    title: 'Saar island', mb: '4.5 MB', phrase: 'El ferry sale a las seis y media. Trae una chaqueta abrigada.', phraseLang: 'es', line: 'El puente está cortado. Vamos por el túnel.',
-    copied: 'Copied', toPc: 'Copy the link for your PC', toPcUnder: 'Saar lives on Windows 10 and 11. Open this page there', linkCopied: 'Link copied. Send it to yourself', linkFail: 'Couldn’t copy. The address is in your browser’s bar', notWin: 'You are not on Windows now, and Saar only lives there',
+    title: 'Saar island', mb: '4.8 MB', phrase: 'El ferry sale a las seis y media. Trae una chaqueta abrigada.', phraseLang: 'es', line: 'El puente está cortado. Vamos por el túnel.',
+    copied: 'Copied', toPc: 'Copy the link', toPcUnder: 'Saar lives on Windows 10 and 11: open the link on your PC', linkCopied: 'Link copied. Send it to yourself', linkFail: 'Couldn’t copy. The address is in your browser’s bar', notWin: 'You are not on Windows now, and Saar only lives there',
     ver: (v, d) => `Version ${v}${d ? `, ${d}` : ''}, for 64-bit Windows 10 and 11`, more: 'More motion', less: 'Less motion',
     list: [['crop', 'Screen', 'Screenshots with arrows and labels, text from a picture, screen recording with sound'], ['tray', 'Shelf', 'Holds files while you look for the place to drop them'], ['phone', 'Phone nearby', 'Photos and files over Wi-Fi with a QR code, no app and no cloud'],
       ['volume', 'Volume per app', 'Browser quieter, game louder, without opening the mixer'], ['timer', 'Timers and reminders', 'Type “remind me in 20 min tea”'], ['gift', 'Games that became free', 'Tells you once when Epic or Steam gives a game away for good'],
@@ -126,11 +126,11 @@ fetch(API).then((r) => (r.ok ? r.json() : null)).then((r) => {
 /* ---------- небо по часам ---------- */
 const names = ['sky1', 'sky2', 'sky3', 'sea1', 'sea2', 'sun', 'glow', 'far', 'crown', 'crown2', 'soil', 'soil2', 'rock', 'near', 'cloud'];
 const HOURS = {
-  morning: { c: '9fd3ee cbe8f3 ffe3bd a3d2dc 2b7389 fff0c4 fff6da 8dbccb 2b5c56 21493f 46685a 38564c 6f8a8c 3f5d66 ffffff', n: { mid: 48, sx: 38, sy: 67, mx: 72, my: 118, stars: 0, beam: 0, dim: 0 } },
+  morning: { c: '9fd3ee cbe8f3 ffe3bd a3d2dc 286f85 fff0c4 fff6da 8dbccb 2b5c56 21493f 46685a 38564c 6f8a8c 3f5d66 ffffff', n: { mid: 48, sx: 38, sy: 67, mx: 72, my: 118, stars: 0, beam: 0, dim: 0 } },
   copy: { c: '66bdea b3e1f5 e8f7f4 86cadc 17708e fff6cf ffffff 83bacb 2f6a58 23523f 557a5c 43644d 7d989a 3f6470 ffffff', n: { mid: 48, sx: 40, sy: 33, mx: 72, my: 118, stars: 0, beam: 0, dim: 0 } },
   quick: { c: '3aa3e4 8bcff1 d5f0f8 57b6d6 126c93 fff9dc ffffff 74b1c9 2f705a 235640 5d8560 496d50 86a1a2 3e6673 ffffff', n: { mid: 48, sx: 50, sy: 3.4, mx: 72, my: 118, stars: 0, beam: 0, dim: 0 } },
   call: { c: '57b0e2 b4dcea ffe0a9 82b9c2 236d88 fff0b8 fff3cf 87b2bb 316754 254f3e 5f7e57 4b6648 85999a 3f6069 fff8ea', n: { mid: 48, sx: 78, sy: 38, mx: 72, my: 118, stars: 0, beam: 0, dim: 0 } },
-  game: { c: '21466f 48667f ff9b63 c98063 12314b ffb07a ffcfa3 35566c 17343c 10272f 263f42 1c3136 33505a 0f2733 7f8ea0', n: { mid: 62, sx: 79, sy: 75, mx: 66, my: 112, stars: 0.35, beam: 0, dim: 0.7 } },
+  game: { c: '21466f 3f5f79 ff9b63 c98063 12314b ffb07a ffcfa3 35566c 17343c 10272f 263f42 1c3136 33505a 0f2733 7f8ea0', n: { mid: 64, sx: 79, sy: 75, mx: 66, my: 112, stars: 0.35, beam: 0, dim: 0.7 } },
   night: { c: '18325c 1f4270 33618f 285274 0b1c30 ffb07a d6e8f6 1f4164 0e2431 091a24 16303a 0f222b 233e4a 0b1d29 355479', n: { mid: 48, sx: 84, sy: 118, mx: 73, my: 20, stars: 1, beam: 0.75, dim: 1 } },
 };
 const rgb = (hex) => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -151,6 +151,8 @@ function measure() {
   vh = innerHeight; vw = innerWidth;
   for (const s of scenes) { s.h = s.words.offsetHeight; s.el.style.setProperty('--h', s.h + 'px'); s.el.style.setProperty('--wh', s.h + 'px'); }
   for (const s of scenes) s.top = s.el.offsetTop;
+  const line = 126 - $('.sea').offsetHeight / vh * 100;      // где горизонт, в % высоты (26vh — запас неба над морем)
+  Object.assign(HOURS.game.n, { sy: line + 1, mid: line - 9 });      // закат: солнце ровно на горизонте, рыжее небо — ниже слов
   painted = ''; paint(); place();
 }
 function paint() {
@@ -202,12 +204,13 @@ function place() {
     frame.style.transform = `translateX(${to.toFixed(1)}px) scale(${s.toFixed(3)})`;
     return;
   }
-  let s = Math.min(1, (vw - 14) / (open ? w : w + 8));
+  let s = Math.min(1, (vw - 14) / (open ? w : w + 8)), side = 0;
   if (open) {
     if (vw >= 1100) s = Math.min(s, (vh - 58) / 660, (vw - 2 * (Math.min(vw * 0.25, 480) + vw * 0.042 + 22)) / w);
-    else { const t = scenes.find((q) => q.id === at), rest = vh - parseFloat(getComputedStyle($('.sea'), '::before').height) - t.h - (vw <= 720 ? 74 : vh * 0.05); if (at !== 'now') s = Math.min(s, Math.max(0.44, (rest - 20) / h)); }
+    else if (vh < 560) { s = Math.min(vw * 0.36 / w, (vh - 20) / h); side = vw / 2 - w * s / 2 - 12; }
+    else if (at !== 'now') s = Math.min(s, Math.max(0.36, (parseFloat(getComputedStyle(scenes.find((q) => q.id === at).words).top) - 20) / h));      // карточка — над словами
   }
-  frame.style.transform = `scale(${s.toFixed(3)})`;
+  frame.style.transform = `translateX(${side.toFixed(1)}px) scale(${s.toFixed(3)})`;
   frame.style.clipPath = w ? `inset(0 ${Math.max(0, 760 - x - w - pad)}px ${Math.max(0, 740 - h - pad)}px ${Math.max(0, x - pad)}px round ${open ? 40 : 30}px)` : 'inset(0 0 100% 0)';
 }
 addEventListener('message', (e) => {

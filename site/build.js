@@ -11,7 +11,10 @@ for (const dir of ['font', 'img']) if (fs.existsSync(path.join(__dirname, dir)))
 for (const lang of ['', 'en']) {
   const html = fs.readFileSync(path.join(src, lang, 'index.html'), 'utf8'), up = lang ? '../' : '';
   const used = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => path.normalize(path.join(lang, m[1])));
-  for (const f of new Set(used)) copy(path.join(src, f), path.join(out, 'demo', f));
+  for (const f of new Set(used)) {
+    copy(path.join(src, f), path.join(out, 'demo', f));
+    if (f.endsWith('.js')) { const to = path.join(out, 'demo', f); fs.writeFileSync(to, fs.readFileSync(to, 'utf8').replace(/^[ \t]*\/\/.*\n/gm, '')); }      // рабочие заметки посетителю ни к чему
+  }
   const page = html.replace('<link rel="stylesheet"', `<script src="${up}windows.js"></script>\n<link rel="stylesheet"`).replace('</body>', `<script src="${up}story.js"></script>\n</body>`);
   fs.mkdirSync(path.join(out, 'demo', lang), { recursive: true });
   fs.writeFileSync(path.join(out, 'demo', lang, 'index.html'), page);
