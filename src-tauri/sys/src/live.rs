@@ -1,0 +1,369 @@
+//! Живой перевод: текст с куска экрана — когда он сменился, что в нём одна фраза, а что — опечатки распознавания.
+//! Снимок, распознавание и сам перевод — снаружи; здесь только решения, поэтому всё проверяется тестами без Windows.
+
+/// Строка, как её прочитал распознаватель: текст и место на снимке.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Собрать строки в абзацы. Перенос посреди фразы — это одна фраза («…before I could say» + «a single word»):
+/// по частям она переводится криво. Пункты меню, реплики с тире и имя говорящего остаются отдельными строками.
+pub fn join(lines: &[Line]) -> String {
+    let wide = lines.iter().map(|l| l.w).fold(0.0, f32::max);
+    let mut out = String::new();
+    let mut prev: Option<&Line> = None;
+    for line in lines.iter().filter(|l| !l.text.trim().is_empty()) {
+        let text = line.text.trim();
+        if let Some(prev) = prev {
+            let tall = prev.h.max(line.h).max(1.0);
+            let near = line.y - (prev.y + prev.h) < 0.9 * tall && line.y > prev.y;
+            let alike = prev.h.min(line.h) / tall > 0.62;
+            let full = prev.w > 0.55 * wide;
+            let own = text.starts_with(['-', '–', '—', '•', '*', '[', '♪', '>', '·']);
+            if near && alike && full && !own {
+                let cut = out.ends_with('-') && out.chars().rev().nth(1).is_some_and(char::is_alphabetic) && text.starts_with(char::is_lowercase);
+                if cut {
+                    out.pop(); // слово, разорванное переносом: exam- + ple
+                } else {
+                    out.push(' ');
+                }
+            } else {
+                out.push('\n');
+            }
+        }
+        out.push_str(text);
+        prev = Some(line);
+    }
+    out
+}
+
+/// Частые опечатки распознавания в английском: «l» вместо «I» («l'm», «lt's»), «|». И точка в «Mr.», «Dr.»:
+/// переводчик принимает её за конец фразы. Текст с кириллицей не трогаем.
+pub fn tidy(text: &str) -> String {
+    if text.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)) {
+        return text.to_string();
+    }
+    let fix = |word: &str| -> String {
+        // Знаки по краям слова остаются как были.
+        let start = word.find(|c: char| c.is_alphanumeric() || c == '|').unwrap_or(word.len());
+        let end = word.rfind(|c: char| c.is_alphanumeric() || c == '|').map(|i| i + word[i..].chars().next().map_or(1, char::len_utf8)).unwrap_or(start);
+        let (head, core, tail) = (&word[..start], &word[start..end], &word[end..]);
+        let plain = core.replace('’', "'");
+        let better = match plain.as_str() {
+            "l" | "|" => "I",
+            "l'm" | "|'m" => "I'm",
+            "l'll" | "|'ll" | "I'11" | "l'11" => "I'll",
+            "l've" | "|'ve" => "I've",
+            "l'd" | "|'d" => "I'd",
+            "lt" => "It",
+            "lt's" => "It's",
+            "lts" => "Its",
+            "lf" => "If",
+            "ls" => "Is",
+            "lsn't" => "Isn't",
+            "ln" => "In",
+            "Mr" | "Mrs" | "Ms" | "Dr" | "St" | "Prof" | "Sgt" | "Lt" | "Capt" | "vs" if tail.starts_with('.') => {
+                return format!("{head}{core}{}", &tail[1..]);
+            }
+            "p.m" | "a.m" if tail.starts_with('.') => return format!("{head}{}{}", plain.replace('.', ""), &tail[1..]),
+            _ => return word.to_string(),
+        };
+        format!("{head}{better}{tail}")
+    };
+    text.split('\n').map(|line| line.split(' ').map(fix).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
+}
+
+/// Буквы и цифры без регистра; похожие на вид (l, I, 1, |; O, 0) — одинаковые: распознаватель путает их от раза к разу.
+fn plain(text: &str) -> Vec<char> {
+    text.chars()
+        .filter(|c| c.is_alphanumeric() || *c == '|')
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'l' | '1' | '|' => 'i',
+            '0' => 'o',
+            c => c,
+        })
+        .collect()
+}
+
+/// Сколько правок между строками, но не больше `most` (дальше считать незачем).
+fn edits(a: &[char], b: &[char], most: usize) -> usize {
+    if a.len().abs_diff(b.len()) > most {
+        return most + 1;
+    }
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut last = row[0];
+        row[0] = i + 1;
+        let mut least = row[0];
+        for (j, cb) in b.iter().enumerate() {
+            let next = (last + usize::from(ca != cb)).min(row[j] + 1).min(row[j + 1] + 1);
+            last = std::mem::replace(&mut row[j + 1], next);
+            least = least.min(next);
+        }
+        if least > most {
+            return most + 1;
+        }
+    }
+    row[b.len()]
+}
+
+/// Тот же ли это текст, только прочитанный чуть иначе. Числа должны совпасть: «осталось 40» и «осталось 39» — разное.
+pub fn same(a: &str, b: &str) -> bool {
+    let digits = |t: &str| t.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let (pa, pb) = (plain(a), plain(b));
+    if pa == pb {
+        return true;
+    }
+    if digits(a) != digits(b) {
+        return false;
+    }
+    let most = pa.len().max(pb.len()) / 14;
+    most > 0 && edits(&pa, &pb, most) <= most
+}
+
+/// Продолжает ли `next` то, что уже было (в играх реплика печатается по буквам).
+fn grows(old: &str, next: &str) -> bool {
+    let (a, b) = (plain(old), plain(next));
+    !a.is_empty() && b.len() > a.len() && edits(&a, &b[..a.len()], a.len() / 14 + 1) <= a.len() / 14 + 1
+}
+
+/// Тот же текст или его чуть подросшее продолжение: «Come clo» → «Come closer» — ещё печатается, а не прочитано иначе.
+fn steady(old: &str, next: &str) -> bool {
+    same(old, next) && !(plain(next).len() > plain(old).len() + 1 && grows(old, next))
+}
+
+/// Где кончается последняя законченная фраза (в байтах), если она есть.
+fn finished(text: &str) -> usize {
+    let mut end = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if matches!(c, '.' | '!' | '?' | '…' | '。' | '！' | '？') {
+            // Кавычки и скобки после точки — ещё эта же фраза; за ней пробел или конец.
+            let mut stop = i + c.len_utf8();
+            while let Some((j, n)) = chars.peek().copied() {
+                if matches!(n, '.' | '!' | '?' | '…' | '"' | '”' | '’' | '\'' | '»' | ')' | ']') {
+                    stop = j + n.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            if chars.peek().map_or(true, |(_, n)| n.is_whitespace()) || matches!(c, '。' | '！' | '？') {
+                end = stop;
+            }
+        }
+    }
+    end
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Say {
+    /// Показать перевод этого текста.
+    Text(String),
+    /// Текст с экрана ушёл — убрать перевод.
+    Clear,
+}
+
+/// Следит за местом: что уже показано и что появляется.
+#[derive(Default)]
+pub struct Watch {
+    shown: String,
+    seen: String,
+    empty_at: Option<u64>,
+}
+
+/// Текста нет дольше этого — реплика кончилась (один пустой кадр бывает и посреди неё).
+const GONE_MS: u64 = 600;
+
+impl Watch {
+    /// Прочитали место в момент `now` (мс). Что делать: показать новый текст, убрать прежний или ничего.
+    pub fn read(&mut self, now: u64, text: &str) -> Option<Say> {
+        let text = text.trim();
+        if text.chars().filter(|c| c.is_alphabetic()).count() < 2 {
+            self.seen.clear();
+            if self.shown.is_empty() {
+                return None;
+            }
+            if now - *self.empty_at.get_or_insert(now) < GONE_MS {
+                return None;
+            }
+            self.shown.clear();
+            self.empty_at = None;
+            return Some(Say::Clear);
+        }
+        self.empty_at = None;
+        if !self.shown.is_empty() && steady(&self.shown, text) {
+            self.seen = text.to_string();
+            return None;
+        }
+        let settled = steady(&self.seen, text);
+        let typed = grows(&self.seen, text) || (!self.shown.is_empty() && grows(&self.shown, text));
+        self.seen = text.to_string();
+        let end = finished(text);
+        // Появилась сразу целиком (субтитры) или уже не меняется — показываем; печатается по буквам — по законченным фразам.
+        let ready = if settled || (!typed && end == text.len()) { text } else { &text[..end] };
+        if ready.is_empty() || steady(&self.shown, ready) {
+            return None;
+        }
+        self.shown = ready.to_string();
+        Some(Say::Text(self.shown.clone()))
+    }
+
+    /// Ждём, пока текст допечатается, — смотреть чаще.
+    pub fn busy(&self) -> bool {
+        self.empty_at.is_some() || (!self.seen.is_empty() && !steady(&self.shown, &self.seen))
+    }
+}
+
+/// Отпечаток картинки: сетка средних яркостей. Совпал — на месте ничего не изменилось, распознавать незачем.
+pub fn print_of(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+    const COLS: usize = 48;
+    const ROWS: usize = 20;
+    let (w, h) = (w as usize, h as usize);
+    if w == 0 || h == 0 || rgba.len() < w * h * 4 {
+        return Vec::new();
+    }
+    let mut sum = vec![0u32; COLS * ROWS];
+    let mut count = vec![0u32; COLS * ROWS];
+    for y in 0..h {
+        let row = y * ROWS / h * COLS;
+        let line = &rgba[y * w * 4..(y + 1) * w * 4];
+        for (x, p) in line.chunks_exact(4).enumerate() {
+            let cell = row + x * COLS / w;
+            sum[cell] += (p[0] as u32 * 3 + p[1] as u32 * 6 + p[2] as u32) / 10;
+            count[cell] += 1;
+        }
+    }
+    sum.iter().zip(&count).map(|(s, n)| (s / (*n).max(1)) as u8).collect()
+}
+
+/// Заметно ли отличаются отпечатки. Мелкая рябь (сжатие видео) — нет, появившаяся буква — да.
+pub fn moved(a: &[u8], b: &[u8]) -> bool {
+    a.len() != b.len() || a.iter().zip(b).any(|(x, y)| x.abs_diff(*y) > 3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(text: &str, y: f32, w: f32) -> Line {
+        Line { text: text.into(), x: 10.0, y, w, h: 20.0 }
+    }
+
+    #[test]
+    fn wrapped_phrase_is_one() {
+        let said = [line("I was going to tell you the truth, but you left before I could say", 0.0, 600.0), line("a single word about it.", 28.0, 210.0)];
+        assert_eq!(join(&said), "I was going to tell you the truth, but you left before I could say a single word about it.");
+        // Разорванное переносом слово.
+        assert_eq!(join(&[line("This is just an exam-", 0.0, 300.0), line("ple of a long line.", 26.0, 250.0)]), "This is just an example of a long line.");
+        // Составное слово с заглавной не склеиваем.
+        assert_eq!(join(&[line("We met in Stratford-", 0.0, 300.0), line("Upon it was raining.", 26.0, 250.0)]), "We met in Stratford- Upon it was raining.");
+    }
+
+    #[test]
+    fn menu_names_and_replies_stay_apart() {
+        // Меню: короткие пункты далеко друг от друга.
+        let menu = [line("New game", 0.0, 120.0), line("Settings", 60.0, 110.0), line("Quit", 120.0, 60.0)];
+        assert_eq!(join(&menu), "New game\nSettings\nQuit");
+        // Имя говорящего короче реплики.
+        let talk = [line("Old man", 0.0, 90.0), line("I heard there's a witch living deep in the forest.", 28.0, 520.0), line("Be careful out there, traveler.", 56.0, 330.0)];
+        assert_eq!(join(&talk), "Old man\nI heard there's a witch living deep in the forest. Be careful out there, traveler.");
+        // Реплики с тире.
+        assert_eq!(join(&[line("- Where is she?", 0.0, 200.0), line("- I don't know.", 26.0, 190.0)]), "- Where is she?\n- I don't know.");
+        // Заголовок заметно крупнее текста.
+        let mut head = line("The lost amulet", 0.0, 400.0);
+        head.h = 44.0;
+        assert_eq!(join(&[head, line("Find it in the old mine", 56.0, 380.0)]), "The lost amulet\nFind it in the old mine");
+        assert_eq!(join(&[]), "");
+    }
+
+    #[test]
+    fn misread_letters() {
+        assert_eq!(tidy("l heard it. l'm not going there, lt's dark."), "I heard it. I'm not going there, It's dark.");
+        assert_eq!(tidy("\"l'll wait.\" | said"), "\"I'll wait.\" I said");
+        assert_eq!(tidy("Mr. Anderson, Dr. Smith is here at 5 p.m. today"), "Mr Anderson, Dr Smith is here at 5 pm today");
+        assert_eq!(tidy("Level l0, all well.\nlf you go"), "Level l0, all well.\nIf you go");
+        // Русский текст не меняется, даже если в нём есть латинские буквы.
+        assert_eq!(tidy("Нажми l и иди к Mr. Smith"), "Нажми l и иди к Mr. Smith");
+        assert_eq!(tidy(""), "");
+    }
+
+    #[test]
+    fn same_text_read_twice() {
+        assert!(same("I heard there's a witch", "l heard there's a wltch"), "l вместо I");
+        assert!(same("Bring me ten wolf pelts and I'll pay", "Bring me ten wolf pe1ts, and I'll pay."));
+        assert!(!same("You have 40 seconds left", "You have 39 seconds left"), "число сменилось");
+        assert!(!same("Yes", "No"));
+        assert!(!same("Open the door", "Open the gate"));
+        assert!(!same("Hello there, my friend", ""));
+    }
+
+    #[test]
+    fn subtitles_show_at_once() {
+        let mut w = Watch::default();
+        assert_eq!(w.read(0, ""), None);
+        assert_eq!(w.read(300, "She never told me the truth."), Some(Say::Text("She never told me the truth.".into())));
+        assert_eq!(w.read(600, "She never told me the truth."), None);
+        assert_eq!(w.read(900, "She never to1d me the truth"), None, "то же самое, прочитанное чуть иначе");
+        // Без точки в конце — со второго одинакового раза.
+        assert_eq!(w.read(1200, "And honestly, I don't think"), None);
+        assert!(w.busy());
+        assert_eq!(w.read(1360, "And honestly, I don't think"), Some(Say::Text("And honestly, I don't think".into())));
+        assert!(!w.busy());
+        // Один пустой кадр — ещё не конец, дольше полусекунды — конец.
+        assert_eq!(w.read(1700, ""), None);
+        assert_eq!(w.read(1860, "And honestly, I don't think"), None);
+        assert_eq!(w.read(2200, ""), None);
+        assert_eq!(w.read(2500, ""), None);
+        assert_eq!(w.read(2900, ""), Some(Say::Clear));
+        assert_eq!(w.read(3200, ""), None);
+    }
+
+    #[test]
+    fn typed_letter_by_letter() {
+        let full = "Hello, traveler. I have waited for you a long time. Come closer";
+        let mut w = Watch::default();
+        let mut said = Vec::new();
+        let mut now = 0;
+        for n in (4..=full.len()).step_by(4).chain([full.len(), full.len(), full.len()]) {
+            now += 200;
+            if let Some(Say::Text(t)) = w.read(now, &full[..n]) {
+                said.push(t);
+            }
+        }
+        // По законченным фразам, а не на каждую букву; в конце — всё.
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert_eq!(said[0], "Hello, traveler.");
+        assert_eq!(said[1], "Hello, traveler. I have waited for you a long time.");
+        assert_eq!(said[2], full);
+    }
+
+    #[test]
+    fn next_reply_after_shown_one() {
+        let mut w = Watch::default();
+        assert!(w.read(0, "Who are you?").is_some());
+        assert_eq!(w.read(300, "I am the guard of this gate."), Some(Say::Text("I am the guard of this gate.".into())));
+        // Счётчик меняется — перевод меняется вместе с ним.
+        assert!(w.read(600, "You have 40 seconds left.").is_some());
+        assert_eq!(w.read(900, "You have 39 seconds left."), Some(Say::Text("You have 39 seconds left.".into())));
+        // Значки и цифры без букв — это не текст.
+        assert_eq!(w.read(1200, "12:40 *"), None);
+    }
+
+    #[test]
+    fn picture_print() {
+        let shot = |f: &dyn Fn(usize, usize) -> u8| (0..200 * 60).flat_map(|i| { let v = f(i % 200, i / 200); [v, v, v, 255] }).collect::<Vec<u8>>();
+        let blank = print_of(200, 60, &shot(&|_, _| 20));
+        assert_eq!(blank.len(), 48 * 20);
+        assert!(!moved(&blank, &print_of(200, 60, &shot(&|x, y| 20 + ((x + y) % 2) as u8 * 2))), "рябь — не изменение");
+        assert!(moved(&blank, &print_of(200, 60, &shot(&|x, y| if (100..104).contains(&x) && (20..34).contains(&y) { 240 } else { 20 }))), "появилась буква");
+        assert!(moved(&blank, &[]));
+        assert!(print_of(0, 0, &[]).is_empty());
+    }
+}

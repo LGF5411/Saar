@@ -793,6 +793,13 @@ pub mod free;
 
 /// Телефон и ПК: страница Saar для телефона в домашнем Wi-Fi (сервер без Windows API, тесты и на Linux).
 pub mod phone;
+
+// Живой перевод: когда сменился текст на куске экрана, где в нём одна фраза и что напутал распознаватель.
+pub mod live;
+#[cfg(windows)]
+mod eye;
+#[cfg(windows)]
+pub use eye::{region_grab, window_at, window_corner, Reader};
 #[cfg(windows)]
 mod wall;
 #[cfg(windows)]
@@ -954,6 +961,15 @@ mod stub {
     pub fn set_clipboard_image(_shot: &Shot) -> bool { false }
     pub fn ocr(_shot: &Shot) -> Option<String> { None }
     pub fn ocr_best(_shot: &Shot) -> Option<(String, String)> { None }
+    pub fn region_grab(_x: i32, _y: i32, _w: i32, _h: i32) -> Option<Shot> { None }
+    pub fn window_at(_x: i32, _y: i32) -> isize { 0 }
+    pub fn window_corner(_hwnd: isize) -> Option<(i32, i32)> { None }
+    #[derive(Default)]
+    pub struct Reader;
+    impl Reader {
+        pub fn new() -> Self { Reader }
+        pub fn read(&mut self, _shot: &Shot) -> (Vec<live::Line>, String) { Default::default() }
+    }
     pub fn clipboard_files() -> Vec<String> { Vec::new() }
     pub fn set_clipboard_files(_paths: &[String]) -> bool { false }
     pub fn drag_files(_hwnd: isize, _paths: &[String]) -> Result<u32, String> { Err("только Windows".into()) }
