@@ -279,7 +279,7 @@ fn app_windows() -> Vec<(HWND, String)> {
     list
 }
 
-fn exe_name(path: &str) -> String {
+pub(crate) fn exe_name(path: &str) -> String {
     path.rsplit('\\').next().unwrap_or("").to_lowercase()
 }
 
@@ -906,13 +906,20 @@ pub fn foreground_exe() -> Option<String> {
 
 /// Полный путь программы на переднем плане: из него — название для «Дня в цифрах».
 pub fn foreground_path() -> Option<String> {
+    let mut pid = 0u32;
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd.0.is_null() {
             return None;
         }
-        let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    process_path(pid)
+}
+
+/// Полный путь программы по номеру процесса.
+pub(crate) fn process_path(pid: u32) -> Option<String> {
+    unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 520];
         let mut len = buf.len() as u32;
