@@ -188,3 +188,127 @@ impl Default for Reader {
         Self::new()
     }
 }
+
+/// Опыты на настоящей Windows (запускаются отдельно): какой вид снимка распознаватель читает лучше и что выходит с живого экрана.
+#[cfg(test)]
+mod lab {
+    use super::*;
+    use crate::look::{looked, resized, Look};
+
+    fn load(path: &std::path::Path) -> Shot {
+        let mut reader = png::Decoder::new(std::fs::File::open(path).unwrap()).read_info().unwrap();
+        let mut buf = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).unwrap();
+        let rgba = match info.color_type {
+            png::ColorType::Rgb => buf[..info.buffer_size()].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+            _ => buf[..info.buffer_size()].to_vec(),
+        };
+        Shot { w: info.width, h: info.height, rgba }
+    }
+
+    /// Доля неверных букв, %.
+    fn wrong(truth: &str, read: &str) -> f32 {
+        let plain = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<Vec<_>>();
+        let (a, b) = (plain(truth), plain(read));
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for (i, ca) in a.iter().enumerate() {
+            let mut last = row[0];
+            row[0] = i + 1;
+            for (j, cb) in b.iter().enumerate() {
+                let next = (last + usize::from(ca != cb)).min(row[j] + 1).min(row[j + 1] + 1);
+                last = std::mem::replace(&mut row[j + 1], next);
+            }
+        }
+        row[b.len()] as f32 * 100.0 / a.len().max(1) as f32
+    }
+
+    #[test]
+    #[ignore]
+    fn looks() {
+        crate::init_thread();
+        println!("наибольший снимок для распознавания: {:?}; языки: {:?}", OcrEngine::MaxImageDimension(), engines().iter().map(|(_, t)| t.clone()).collect::<Vec<_>>());
+        let engine = &engines()[0].0;
+        let mut files: Vec<_> = std::fs::read_dir(std::env::var("LAB_IMG").unwrap()).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "png")).collect();
+        files.sort();
+        type Make = Box<dyn Fn(&Shot) -> Shot>;
+        let ways: Vec<(&str, f32, Make)> = vec![
+            ("как есть", 1.0, Box::new(|s| looked(s, Look::Plain))),
+            ("кубиками ×2", 2.0, Box::new(|s| s.doubled())),
+            ("плавно ×1.5", 1.5, Box::new(|s| resized(s, 1.5))),
+            ("плавно ×2", 2.0, Box::new(|s| resized(s, 2.0))),
+            ("плавно ×3", 3.0, Box::new(|s| if s.w > 800 { looked(s, Look::Plain) } else { resized(s, 3.0) })),
+            ("черты 3", 1.0, Box::new(|s| looked(s, Look::Light(3)))),
+            ("черты 5", 1.0, Box::new(|s| looked(s, Look::Light(5)))),
+            ("черты 8", 1.0, Box::new(|s| looked(s, Look::Light(8)))),
+            ("черты 5 ×2", 2.0, Box::new(|s| resized(&looked(s, Look::Light(5)), 2.0))),
+            ("черты 5 ×1.5", 1.5, Box::new(|s| resized(&looked(s, Look::Light(5)), 1.5))),
+            ("тёмные 5", 1.0, Box::new(|s| looked(s, Look::Dark(5)))),
+            ("тёмные 5 ×2", 2.0, Box::new(|s| resized(&looked(s, Look::Dark(5)), 2.0))),
+        ];
+        let mut groups: std::collections::BTreeMap<String, Vec<(f32, f32, i64)>> = Default::default();
+        for file in &files {
+            let name = file.file_stem().unwrap().to_string_lossy().to_string();
+            let group = name.rsplit_once('-').unwrap().0.to_string();
+            let truth = std::fs::read_to_string(file.with_extension("txt")).unwrap();
+            let shot = load(file);
+            for (i, (way, k, make)) in ways.iter().enumerate() {
+                let t = std::time::Instant::now();
+                let Some(bitmap) = bitmap_of(&make(&shot)) else { continue };
+                let text = lines_of(engine, &bitmap, *k).iter().map(|l| l.text.clone()).collect::<Vec<_>>().join("\n");
+                let ms = t.elapsed().as_secs_f32() * 1000.0;
+                let bad = wrong(&truth, &text);
+                let row = groups.entry(group.clone()).or_insert_with(|| vec![(0.0, 0.0, 0); ways.len()]);
+                row[i] = (row[i].0 + bad, row[i].1 + ms, row[i].2 + crate::ocr_score(&text));
+                println!("{name} | {way} | {bad:.0}% | {ms:.0} мс | {}", text.replace('\n', " / "));
+            }
+        }
+        println!("\n=== ошибок в буквах, % (мс, правдоподобность) ===");
+        for (i, (way, _, _)) in ways.iter().enumerate() {
+            let all = groups.values().map(|row| row[i].0).sum::<f32>() / files.len() as f32;
+            let cells = groups.iter().map(|(g, row)| { let n = files.iter().filter(|f| f.file_stem().unwrap().to_string_lossy().rsplit_once('-').unwrap().0 == g).count() as f32; format!("{g} {:.0} ({:.0}, {})", row[i].0 / n, row[i].1 / n, row[i].2) }).collect::<Vec<_>>().join(" · ");
+            println!("{way}: в среднем {all:.1} | {cells}");
+        }
+    }
+
+    fn clock() -> u64 {
+        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        ((t.wHour as u64 * 60 + t.wMinute as u64) * 60 + t.wSecond as u64) * 1000 + t.wMilliseconds as u64
+    }
+
+    /// Следить за местом на экране, как это делает живой перевод: LAB_RECT=x,y,w,h, LAB_SECS.
+    #[test]
+    #[ignore]
+    fn watch() {
+        crate::init_thread();
+        let r: Vec<i32> = std::env::var("LAB_RECT").unwrap().split(',').map(|v| v.trim().parse().unwrap()).collect();
+        let secs: u64 = std::env::var("LAB_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
+        let (mut reader, mut watch, mut last) = (Reader::new(), crate::live::Watch::default(), Vec::new());
+        let started = std::time::Instant::now();
+        let (mut grabs, mut reads, mut grab_ms, mut read_ms) = (0u32, 0u32, 0f32, 0f32);
+        while started.elapsed().as_secs() < secs {
+            let t = std::time::Instant::now();
+            let shot = region_grab(r[0], r[1], r[2], r[3]).expect("снимок");
+            grab_ms += t.elapsed().as_secs_f32() * 1000.0;
+            grabs += 1;
+            if grabs == 6 {
+                std::fs::write(std::env::var("LAB_SHOT").unwrap_or("watch.png".into()), shot.png().unwrap()).unwrap();
+            }
+            let print = crate::live::print_of(shot.w, shot.h, &shot.rgba);
+            if watch.busy() || crate::live::moved(&print, &last) {
+                last = print;
+                let t = std::time::Instant::now();
+                let (lines, lang) = reader.read(&shot);
+                read_ms += t.elapsed().as_secs_f32() * 1000.0;
+                reads += 1;
+                let text = crate::live::tidy(&crate::live::join(&lines));
+                let ms = started.elapsed().as_millis() as u64;
+                if let Some(say) = watch.read(ms, &text) {
+                    // Миллисекунды от начала суток — те же часы, что у «фильма» (.github/film.cs): видно, через сколько дошло.
+                    println!("{} [{lang}] {say:?}", clock());
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(if watch.busy() { 140 } else { 300 }));
+        }
+        println!("снимков {grabs} по {:.1} мс, чтений {reads} по {:.1} мс", grab_ms / grabs as f32, read_ms / reads.max(1) as f32);
+    }
+}

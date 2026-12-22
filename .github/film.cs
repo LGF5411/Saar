@@ -1,0 +1,68 @@
+// «Фильм» для проверки живого перевода: пёстрая движущаяся картинка и субтитры поверх неё или реплика в игре, которая печатается по буквам.
+// film.exe subs|game [x y w h] — пишет в film.log, когда какая реплика появилась (миллисекунды от начала суток).
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Windows.Forms;
+
+class Film : Form {
+    static readonly string[] Lines = {
+        "I never thought I would see this place again.",
+        "The bridge is gone. We have to find\nanother way before the sun goes down.",
+        "Who told you that?",
+        "Nobody. I just figured it out myself.",
+        "Listen to me carefully. If something happens,\nrun and don't look back.",
+        "We're out of time!",
+    };
+    readonly string mode;
+    readonly DateTime start = DateTime.Now;
+    readonly Random dice = new Random(7);
+    readonly float[] spots = new float[60];
+    int said = -1;
+    Film(string mode, Rectangle at) {
+        this.mode = mode;
+        Text = "Saar film test"; FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; Bounds = at;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        for (int i = 0; i < spots.Length; i++) spots[i] = (float)dice.NextDouble();
+        var tick = new Timer { Interval = 33 };
+        tick.Tick += (s, e) => Invalidate();
+        tick.Start();
+    }
+    static void Log(string text) { File.AppendAllText("film.log", (long)DateTime.Now.TimeOfDay.TotalMilliseconds + " " + text.Replace("\n", " / ") + "\r\n"); }
+    protected override void OnPaint(PaintEventArgs e) {
+        var g = e.Graphics; float t = (float)(DateTime.Now - start).TotalSeconds; int w = ClientSize.Width, h = ClientSize.Height;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var sky = new LinearGradientBrush(ClientRectangle, Color.FromArgb(120, 150, 190), Color.FromArgb(70, 60, 50), 90f)) g.FillRectangle(sky, ClientRectangle);
+        for (int i = 0; i + 3 < spots.Length; i += 4) {
+            float x = (spots[i] * w * 1.4f + t * (20 + 60 * spots[i + 1])) % (w * 1.4f) - w * 0.2f, y = spots[i + 2] * h, r = 30 + spots[i + 3] * 120;
+            using (var b = new SolidBrush(Color.FromArgb(60 + (int)(190 * spots[i]), 60 + (int)(190 * spots[i + 1]), 60 + (int)(190 * spots[i + 3])))) g.FillEllipse(b, x, y - r / 2, r * 1.6f, r);
+        }
+        // Реплика — 2,6 с, пауза — 0,5 с; в игре реплика ещё и печатается: 28 букв в секунду.
+        float each = mode == "game" ? 5.2f : 3.1f, pause = 0.5f, from = t - 1.5f;
+        if (from < 0) return;
+        int n = (int)(from / each); float into = from - n * each;
+        if (into > each - pause) return;
+        string line = Lines[n % Lines.Length];
+        if (n != said) { said = n; Log(line); }
+        if (mode == "game") {
+            var box = new Rectangle(w / 8, h - 170, w * 3 / 4, 140);
+            using (var b = new SolidBrush(Color.FromArgb(205, 14, 12, 26))) g.FillRectangle(b, box);
+            using (var p = new Pen(Color.FromArgb(180, 200, 180, 120), 2)) g.DrawRectangle(p, box);
+            string typed = line.Substring(0, Math.Min(line.Length, (int)(into * 28)));
+            using (var f = new Font("Georgia", 20f, FontStyle.Regular, GraphicsUnit.Point)) using (var b = new SolidBrush(Color.FromArgb(238, 226, 196))) g.DrawString(typed, f, b, new RectangleF(box.X + 24, box.Y + 20, box.Width - 48, box.Height - 40));
+            return;
+        }
+        using (var path = new GraphicsPath()) using (var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Far }) {
+            path.AddString(line, new FontFamily("Arial"), (int)FontStyle.Bold, 34f, new RectangleF(0, h - 150, w, 130), middle);
+            using (var edge = new Pen(Color.Black, 6) { LineJoin = LineJoin.Round }) g.DrawPath(edge, path);
+            g.FillPath(Brushes.White, path);
+        }
+    }
+    [STAThread]
+    static void Main(string[] a) {
+        int[] at = { 0, 0, 1000, 600 };
+        for (int i = 0; i < 4 && i + 1 < a.Length; i++) at[i] = int.Parse(a[i + 1]);
+        Application.Run(new Film(a.Length > 0 ? a[0] : "subs", new Rectangle(at[0], at[1], at[2], at[3])));
+    }
+}
