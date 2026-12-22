@@ -55,10 +55,8 @@ Tap "page:game" 3; Shot "314-coach-game-page"
 Tap "collapse" 2
 
 # --- «Разбор игры»: кадры DirectX 11 на весь экран, потом игра закрывается ---
-LogMark
-$gp = Start-Process $ps5 -PassThru -ArgumentList "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", "$PSScriptRoot\gameform.ps1"
-Start-Sleep 5; [M]::SetCursorPos(500, 600) | Out-Null; Click
-WaitLog 'fps state .*ok|fps ' 30 | Out-Null
+$gp = GameOn "$PSScriptRoot\gameform.ps1"
+WaitLog '^fps start' 10 | Out-Null; WaitLog '^fps now' 40 | Out-Null
 Start-Sleep 40; Full "315-coach-in-game"
 Say "игра: $((Get-Content "$env:TEMP\saar-game-d3d.txt" -ErrorAction SilentlyContinue | Select-Object -Last 1))"
 Stop-Process -Id $gp.Id -Force -ErrorAction SilentlyContinue

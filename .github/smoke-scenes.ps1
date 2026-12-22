@@ -168,10 +168,7 @@ Start-Process $edge -ArgumentList "--no-first-run", "$tabs/one.html", "$tabs/two
 Start-Process $edge -ArgumentList "--new-window", "$tabs/three.html"; Start-Sleep 3
 Start-Process "$apps\SaarAsk.exe"; Start-Process "$apps\SaarTray.exe"; Start-Sleep 2
 "scene game apps before: $(& $procs)" | Out-File -Append -Encoding utf8 shots\info.txt
-LogMark
-$gp = Start-Process $ps5 -PassThru -ArgumentList "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", "$PSScriptRoot\gameform.ps1"
-Start-Sleep 4
-[M]::SetCursorPos(500, 600) | Out-Null; Start-Sleep 1; Click; Start-Sleep 2
+$gp = GameOn "$PSScriptRoot\gameform.ps1"
 for ($i = 0; $i -lt 8; $i++) { [M]::SetCursorPos(400 + $i * 15, 620) | Out-Null; Start-Sleep -Milliseconds 150 }
 WaitLog 'scene game start exe=powershell.exe' 15 | Out-Null
 WaitLog 'scene game closed' 30 | Out-Null      # SaarAsk спрашивает — Saar ждёт ответа 20 с

@@ -13,7 +13,7 @@ $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 Start-Sleep 4; Click                            # раздачу Saar показывает, только когда человек за компьютером
 WaitLog '^free: epic=' 45 | Out-Null            # программа: сколько раздач у кого и кто не ответил
 WaitLog 'ui: free time now=' 10 | Out-Null
-$shown = WaitLog 'ui: free shown' 25
+$shown = WaitLog 'ui: free shown' 45
 $script:shotH = 140; Start-Sleep 1
 if ($shown) { Hover "drop:get" }
 Shot "150-free-capsule"

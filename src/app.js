@@ -513,6 +513,8 @@ function shelfRow() {
   return `<button class="devrow shelfrow" data-a="page" data-v="shelf" data-drag="every" title="Нажми — открыть полку · потяни — перенести все файлы">${icon('tray', 16)}<span class="grow">На полке ${files(S.shelf.length)}${liveShelf().length ? ' · ' + bytes(shelfSize()) : ''}</span><span class="sr-strip">${strip}</span></button>`;
 }
 // Тянем с полки наружу: после сдвига на 7 px отдаём перетаскивание Windows — дальше всё как в Проводнике.
+// Браузер сам умеет тянуть картинки — миниатюру он успевал утащить раньше, и файл с полки не переносился.
+document.addEventListener('dragstart', (e) => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.nodeName)) e.preventDefault(); });
 let shelfPress = null, shelfDragEnd = 0;
 document.addEventListener('pointerdown', (e) => {
   const el = e.button === 0 && e.target.closest('[data-drag]');

@@ -79,7 +79,8 @@ public class W {
 
 Tap "page:shelf" 3
 $t = Pos "shelf-item:0"
-if ($t) { "probe tile: $([W]::Chain($t[0], $t[1]))" | Out-File -Append shots\info.txt; DragPath @(@($t[0], $t[1]), @(60, 520, 700, "out-target")); Start-Sleep 3; Shot "44-shelf-drag-out" }
+LogMark
+if ($t) { "probe tile: $([W]::Chain($t[0], $t[1]))" | Out-File -Append shots\info.txt; DragPath @(@($t[0], $t[1]), @(60, 520, 700, "out-target")); WaitLog '^shelf drag 1 result=Ok\(1\)' 4 | Out-Null; Start-Sleep 3; Shot "44-shelf-drag-out" }
 else { "shelf-item:0 not in map" | Out-File -Append shots\info.txt }
 Tap "collapse" 3
 DragPath @(@(60, 350), @($cx, 24, 1800, "capsule"), @($cx, 330, 1200, "card")) 600

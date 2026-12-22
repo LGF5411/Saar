@@ -9,9 +9,8 @@ if (Test-Path $pm) {
   $sig = Get-AuthenticodeSignature $pm
   "presentmon: $((Get-Item $pm).Length) bytes sha256=$((Get-FileHash $pm -Algorithm SHA256).Hash) sig=$($sig.Status) $($sig.SignerCertificate.Subject)" | Out-File -Append shots\info.txt
 } else { "presentmon: missing $pm" | Out-File -Append shots\info.txt }
-$gp = Start-Process $ps5 -PassThru -ArgumentList "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", "$PSScriptRoot\gameform.ps1"
-Start-Sleep 4
-[M]::SetCursorPos(500, 600) | Out-Null; Start-Sleep 1; Click; Start-Sleep 4
+$gp = GameOn "$PSScriptRoot\gameform.ps1"
+Start-Sleep 3
 for ($i = 0; $i -lt 12; $i++) { [M]::SetCursorPos(400 + $i * 15, 620) | Out-Null; Start-Sleep -Milliseconds 120; if ($i % 4 -eq 3) { Click } }
 Start-Sleep 5
 ShotTop "80-game-right"
@@ -31,6 +30,7 @@ CtrlShift 0x28; CtrlShift 0x28; ShotTop "83-game-modest-left"
 CtrlShift 0x27; CtrlShift 0x27; CtrlShift 0x26; Start-Sleep 3; ShotTop "84-game-standard-right"
 CtrlShift 0x20 0; Start-Sleep 1; ShotTop "85-game-island-shown" 140
 CtrlShift 0x20 0; Start-Sleep 1; ShotTop "86-game-bar-again"
+WaitLog '^fps start' 1 | Out-Null; WaitLog '^fps now' 20 | Out-Null; WaitLog '^ping ms=' 1 | Out-Null      # счётчик и пинг — сразу, а не через минуту
 Stop-Process -Id $gp.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep 5; ShotTop "87-after-game"
 # Кнопка «Разрешить» запускает копию Saar с правами администратора; здесь проверка и так от администратора — сразу копия.

@@ -2881,11 +2881,12 @@ fn power_get() -> Option<String> {
     guid
 }
 
-/// Вернуть схему питания, что была до игры; в проверочном запуске только записывается в журнал.
+/// Включить схему питания: вернуть ту, что была до игры, или исправить из «Проверки ПК». В проверочном запуске только
+/// записывается в журнал — кроме части про советы: там схема меняется по-настоящему.
 #[tauri::command(async)]
 fn power_set(guid: String) -> bool {
     selftest(format!("power_set {guid}"));
-    if std::env::var("SAAR_SELFTEST").is_ok() {
+    if std::env::var("SAAR_SELFTEST").is_ok() && std::env::var("SAAR_COACH_TEST").as_deref() != Ok("real") {
         return true;
     }
     saar_sys::power_set(&guid)
@@ -3761,26 +3762,30 @@ fn full_screen(app: &AppHandle, now: Option<saar_sys::Full>) {
     if now.is_some() {
         selftest(format!("fullscreen exe={exe} game={}", game.is_some()));
     }
-    let was = state.game.lock().unwrap().take();
+    let was = state.game.lock().unwrap().clone();
     // Фильм на втором мониторе островку не мешает: он на главном.
     let covered = game.is_none() && now.is_some_and(|full| full.pid == 0 || saar_sys::main_monitor().map_or(true, |main| main == full.monitor));
     let was_covered = state.covered.swap(covered, Ordering::Relaxed);
+    let next = game.map(|full| {
+        // Та же игра сменила разрешение или монитор — она продолжается.
+        let same = was.as_ref().filter(|g| g.pid == full.pid);
+        GameNow {
+            pid: full.pid,
+            exe: exe.clone(),
+            name: if path.is_empty() { "Игра".to_string() } else { saar_sys::app_name(&path) },
+            monitor: full.monitor,
+            since: same.map_or_else(Instant::now, |g| g.since),
+            sure: same.is_some_and(|g| g.sure) || state.game_sure.load(Ordering::Relaxed) == full.pid,
+        }
+    });
+    // Сначала записать, потом звонить: кто проснётся раньше, увидит прежнее и проспит ещё минуту без FPS и пинга.
+    *state.game.lock().unwrap() = next;
     if was.is_some() != game.is_some() {
         BELL.ring();
         bar_keys(app, game.is_some());
     }
     if let Some(full) = game {
         selftest(format!("game monitor={:?}", full.monitor));
-        // Та же игра сменила разрешение или монитор — она продолжается.
-        let same = was.filter(|g| g.pid == full.pid);
-        *state.game.lock().unwrap() = Some(GameNow {
-            pid: full.pid,
-            exe: exe.clone(),
-            name: if path.is_empty() { "Игра".to_string() } else { saar_sys::app_name(&path) },
-            monitor: full.monitor,
-            since: same.as_ref().map_or_else(Instant::now, |g| g.since),
-            sure: same.is_some_and(|g| g.sure) || state.game_sure.load(Ordering::Relaxed) == full.pid,
-        });
         coach::play_open(full.pid, &exe, path, full.monitor);
         if was_covered {
             let _ = window.show();

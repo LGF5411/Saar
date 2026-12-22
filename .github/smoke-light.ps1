@@ -86,8 +86,7 @@ function Measure-Saar($name, $exe) {
   WaitLog 'rest closed shell' 50 | Out-Null; Start-Sleep 6; Cost "Claude закрыт давно" 15
   Hotkey 0x20; Start-Sleep 10; Shot "302b-$name-claude-back"; Hotkey 0x20; Start-Sleep 3
   Hotkey 0x54; Start-Sleep 5; Keys "{ESC}" 2; Away; Start-Sleep 8; Cost "после снимка" 15
-  $g = Start-Process $ps5 -PassThru -ArgumentList "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", "$env:TEMP\saar-light-game.ps1"
-  Start-Sleep 5; [M]::SetCursorPos(500, 600) | Out-Null; Click; Start-Sleep 12
+  $g = GameOn "$env:TEMP\saar-light-game.ps1"; Start-Sleep 12
   Cost "в игре" 30; Shot "303-$name-game"; Full "304-$name-game-full"
   Stop-Process -Id $g.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 10
   Cost "после игры" 20

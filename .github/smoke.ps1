@@ -13,6 +13,9 @@ public class M {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(IntPtr cls, string title);
+  // Окно с таким заголовком уже на экране.
+  public static bool Shown(string title) { var h = FindWindowW(IntPtr.Zero, title); return h != IntPtr.Zero && IsWindowVisible(h); }
   // Заголовки всех окон программы: у браузера их несколько на один процесс.
   public static string Titles(string process) {
     var pids = new HashSet<uint>(); foreach (var p in Process.GetProcessesByName(process)) pids.Add((uint)p.Id);
@@ -101,6 +104,19 @@ function WaitLog($pattern, $secs) {
   }
   "wait '$pattern': not in $secs s" | Out-File -Append shots\info.txt
   return $false
+}
+
+# «Игра» на весь экран. PowerShell на медленной машине открывает её окно и дольше 5 секунд: раньше щелчок успевал попасть
+# в «Блокнот», и игра оставалась без фокуса — ждать само окно и щёлкать, пока Saar её не заметит.
+function GameOn($file) {
+  LogMark
+  $game = Start-Process $ps5 -PassThru -ArgumentList "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", $file
+  for ($i = 0; $i -lt 90 -and -not [M]::Shown('Saar game test'); $i++) { Start-Sleep -Milliseconds 500 }
+  for ($i = 0; $i -lt 3; $i++) {
+    Start-Sleep 1; [M]::SetCursorPos(500, 600) | Out-Null; Start-Sleep -Milliseconds 500; Click
+    if (WaitLog '^fullscreen exe=powershell' 6) { break }
+  }
+  return $game
 }
 
 # Нажать первую кнопку, имя которой начинается так.

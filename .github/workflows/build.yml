@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: "Проверка: full — полная, на обеих Windows сразу; release — только установка и обновление (как при выпуске). Одна часть (можно несколько через +): base — островок и карточка, files — полка, запись, строка и перевод с экрана, game — игровая строка, утро, индикаторы, scenes — капля и сценарии, ny — раздачи и Новый год, phone — телефон, mark — пометки на снимках, live — живой перевод, mix — звук по программам, video — он же в настоящем браузере, ru — он же на Windows, где первым стоит русский, quick — строка Alt+Пробел в другой раскладке, light — сколько памяти и процессора занимает Saar, coach — только «Проверка ПК», «Разбор игры» и «Отчёт»"
+        description: "Проверка: full — полная, на обеих Windows сразу; списком, например ['base','files+quick'] в двойных кавычках, — только эти части, тоже на обеих сразу; release — только установка и обновление (как при выпуске). Одна часть (можно несколько через +): base — островок и карточка, files — полка, запись, строка и перевод с экрана, game — игровая строка, утро, индикаторы, scenes — капля и сценарии, ny — раздачи и Новый год, phone — телефон, mark — пометки на снимках, live — живой перевод, mix — звук по программам, video — он же в настоящем браузере, ru — он же на Windows, где первым стоит русский, quick — строка Alt+Пробел в другой раскладке, light — сколько памяти и процессора занимает Saar, coach — только «Проверка ПК», «Разбор игры» и «Отчёт»"
         default: full
       os:
         description: "Машина для одной части: windows-latest — база Windows 11, windows-2022 — та же база, что у Windows 10 (снимки — в ветке smoke-2022)"
@@ -16,7 +16,7 @@ permissions:
   contents: write
 jobs:
   windows:
-    runs-on: ${{ inputs.smoke != 'full' && inputs.os || 'windows-latest' }}
+    runs-on: ${{ inputs.smoke != 'full' && !startsWith(inputs.smoke, '[') && inputs.os || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -96,27 +96,27 @@ jobs:
       # Готовая программа — для других машин: полную проверку они делят на части, а звуку (smoke=mix) нужна виртуальная звуковая карта —
       # сборочную машину чужим драйвером не трогаем.
       - uses: actions/upload-artifact@v4
-        if: inputs.smoke == 'mix' || inputs.smoke == 'full'
+        if: inputs.smoke == 'mix' || inputs.smoke == 'full' || startsWith(inputs.smoke, '[')
         with:
           name: saar-exe
           path: |
             src-tauri/target/release/saar.exe
             src-tauri/target/release/bin
       - name: Проверочный запуск
-        if: always() && inputs.smoke != 'mix' && inputs.smoke != 'full'
+        if: always() && inputs.smoke != 'mix' && inputs.smoke != 'full' && !startsWith(inputs.smoke, '[')
         shell: pwsh
         env:
           # Выпуск: тот же код уже прошёл полную проверку на dev — при выпуске только установка и обновление (~3 мин вместо ~18).
           SAAR_SMOKE: ${{ github.ref == 'refs/heads/main' && 'release' || inputs.smoke || 'full' }}
         run: ./.github/smoke.ps1
       - uses: actions/upload-artifact@v4
-        if: always() && inputs.smoke != 'mix' && inputs.smoke != 'full'
+        if: always() && inputs.smoke != 'mix' && inputs.smoke != 'full' && !startsWith(inputs.smoke, '[')
         with:
           name: smoke
           path: shots
       # dev → smoke, следующая версия (ветка next) → smoke-next; вторая Windows — с хвостом -2022.
       - name: Сохранить снимки проверки в ветку smoke
-        if: always() && inputs.smoke != 'mix' && inputs.smoke != 'full'
+        if: always() && inputs.smoke != 'mix' && inputs.smoke != 'full' && !startsWith(inputs.smoke, '[')
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -127,14 +127,15 @@ jobs:
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "smoke ${GITHUB_SHA}"
           git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "smoke:smoke${{ github.ref_name == 'next' && '-next' || '' }}${{ inputs.os == 'windows-2022' && '-2022' || '' }}"
   # Полная проверка: части ни в чём не зависят друг от друга, поэтому идут одновременно, каждая на своей машине и на обеих Windows сразу.
+  # После мелких исправлений хватает только задетых частей: smoke='["base","files+quick"]'.
   parts:
-    if: inputs.smoke == 'full'
+    if: inputs.smoke == 'full' || startsWith(inputs.smoke, '[')
     needs: windows
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-2022]
-        part: [base, files+quick, game+update, scenes, ny+phone, mark+live, coach, light]
+        part: ${{ fromJSON(startsWith(inputs.smoke, '[') && inputs.smoke || '["base","files+quick","game+update","scenes","ny+phone","mark+live","coach","light"]') }}
     name: ${{ matrix.part }} · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     permissions:
@@ -160,7 +161,7 @@ jobs:
   # Снимки и журналы всех частей — в одну ветку на каждую Windows; check.txt — на что смотреть первым: кнопки, которых не нашлось,
   # события, которых не дождались, и упавшие запуски.
   parts-shots:
-    if: always() && inputs.smoke == 'full'
+    if: always() && (inputs.smoke == 'full' || startsWith(inputs.smoke, '['))
     needs: parts
     runs-on: ubuntu-latest
     steps:

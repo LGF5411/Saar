@@ -27,7 +27,7 @@ body {
 }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 svg { display: block; flex: none; }
-img { display: block; }
+img { display: block; -webkit-user-drag: none; }
 
 #island {
   position: absolute; top: var(--top); left: 50%;
