@@ -939,7 +939,8 @@ fn music_back(key: String, was: u8, now: u8) -> &'static str {
 }
 
 /// Что сама Windows делает с остальным звуком во время разговора: 0 — выключает, 1 — тише на 80 %, 2 — на 50 %, 3 — ничего.
-#[tauri::command]
+/// set — поменять (на миг появится окно Windows «Звук» → «Связь»); в ответ — что стоит теперь.
+#[tauri::command(async)]
 fn windows_ducking(set: Option<u32>) -> u32 {
     if let Some(how) = set {
         let ok = saar_sys::set_windows_ducking(how);

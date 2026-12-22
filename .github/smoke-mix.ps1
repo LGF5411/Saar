@@ -49,31 +49,61 @@ $script:shotH = 140; Shot "224-mix-quick-done"; $script:shotH = 740; Say "quick:
 [M]::SetCursorPos(200, 700) | Out-Null; Start-Sleep 2
 Tap "open" 4; Shot "225-mix-music"; Tap "collapse" 2
 
-# --- Созвон: Windows глушит всё сама — Saar предлагает «только музыку»; согласился — музыка тише, тон как был; потом назад ---
+# --- Созвон. «Собеседник» открывает настоящий поток связи (call.cs), Windows глушит при нём всё подряд. После первого созвона Saar
+# предлагает «только музыку»; «Да» — и на следующем созвоне музыка тише, а «игра» звучит как прежде. Громкость — с выхода карты. ---
 $apps = Join-Path $env:TEMP 'saar-mix'; New-Item -ItemType Directory -Force $apps | Out-Null
-& $ps5 -NoProfile -Command "Add-Type -OutputType WindowsApplication -OutputAssembly '$apps\Lobby.exe' -TypeDefinition 'class L { static void Main() { System.Threading.Thread.Sleep(900000); } }'"
-$lobby = Start-Process "$apps\Lobby.exe" -PassThru
+foreach ($kind in @(@('WindowsApplication', 'Lobby.exe'), @('ConsoleApplication', 'Level.exe'))) {
+  & $ps5 -NoProfile -Command "Add-Type -Path '$PWD\.github\call.cs' -OutputType $($kind[0]) -OutputAssembly '$apps\$($kind[1])'" 2>&1 | Out-File -Append -Encoding utf8 shots\info.txt
+}
+function Level { & "$apps\Level.exe" now 2>&1 | Select-Object -Last 1 }
 $mk = "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged\$("$apps\Lobby.exe" -replace '\\', '#')"
-function Mic($on) {      # такую же запись в реестре делает Windows, когда программа берёт и отпускает микрофон
+function Talk($on) {      # такую же запись в реестре делает Windows, когда программа берёт и отпускает микрофон
   if ($on) {
+    $script:lobby = Start-Process "$apps\Lobby.exe" -PassThru
     New-Item $mk -Force | Out-Null
     New-ItemProperty $mk -Name LastUsedTimeStart -Value ([DateTime]::Now.ToFileTime()) -PropertyType QWord -Force | Out-Null
     New-ItemProperty $mk -Name LastUsedTimeStop -Value ([long]0) -PropertyType QWord -Force | Out-Null
-  } else { Set-ItemProperty $mk -Name LastUsedTimeStop -Value ([DateTime]::Now.ToFileTime()) -Type QWord }
+  } else {
+    Set-ItemProperty $mk -Name LastUsedTimeStop -Value ([DateTime]::Now.ToFileTime()) -Type QWord
+    Stop-Process -Id $script:lobby.Id -Force -ErrorAction SilentlyContinue
+  }
 }
+function Setting { (Get-ItemProperty 'HKCU:\Software\Microsoft\Multimedia\Audio' -ErrorAction SilentlyContinue).UserDuckingPreference }
+$music = [bool](Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $mxMark | Where-Object { $_ -match '^ui: mix .*player=msedge' })
+$lv = @("before=$(Level)")
+
 [M]::SetCursorPos(200, 700) | Out-Null; Start-Sleep 1
-LogMark; Mic $true; WaitLog 'scene call start app=Lobby' 15 | Out-Null
-if (WaitLog 'drop duck acts=duck-only' 6) {
-  Start-Sleep 1; $script:shotH = 140; Shot "226-mix-offer"; $script:shotH = 740
-  Hover "drop:duck-only"; Tap "drop:duck-only" 1; WaitLog 'music duck msedge.exe \d+ -> ' 8 | Out-Null; Start-Sleep 2
-  Say "call: $(LastLog '^windows ducking') | $(LastLog '^music duck player') | $(LastLog '^music duck \S+ \d+ -> ')"
-  Tap "open" 3; Tap "page:scenes" 3; Shot "227-mix-scenes"; Tap "page:control" 4; Shot "228-mix-call"; Say "during: $(LastLog '^ui: mix ')"; Tap "collapse" 2
-  LogMark; Mic $false; WaitLog 'music back' 12 | Out-Null; Start-Sleep 2
-  Say "after: $(LastLog '^music back')"
-  Tap "open" 3; Tap "page:control" 4; Say "at the end: $(LastLog '^ui: mix ')"; Tap "collapse" 1
-} else { Say "no offer: $(LastLog 'probe media') media=$(LastLog 'kind=media')"; Mic $false }
+LogMark; Talk $true; WaitLog 'scene call start app=Lobby' 15 | Out-Null; Start-Sleep 4
+$lv += "call 1=$(Level)"; $script:shotH = 140; Shot "226-mix-call-1"; $script:shotH = 740
+Say "first call: alive=$(-not $lobby.HasExited) asked=$([bool](Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match 'drop duck' })) setting=$(Setting)"
+LogMark; Talk $false
+if ($music) {
+  if (WaitLog 'drop duck acts=duck-only' 20) {
+    Start-Sleep 1; $script:shotH = 140; Shot "227-mix-offer"; Hover "drop:duck-only"; Shot "228-mix-offer-hover"
+    LogMark; Tap "drop:duck-only" 1; Shot "229-mix-said"; $script:shotH = 740; WaitLog 'windows ducking set=3' 10 | Out-Null
+  }
+} else {
+  Start-Sleep 8; Tap "open" 3; Tap "page:scenes" 3; Shot "227-mix-scenes"
+  LogMark; Tap "duck-only" 1; WaitLog 'windows ducking set=3' 10 | Out-Null; Shot "228-mix-scenes-yes"; Tap "collapse" 1
+}
+Say "agreed: $(LastLog '^windows ducking') setting=$(Setting)"
+[M]::SetCursorPos(200, 700) | Out-Null; Start-Sleep 3; $lv += "between=$(Level)"
+
+LogMark; Talk $true; WaitLog 'scene call start app=Lobby' 15 | Out-Null
+if ($music) { WaitLog 'music duck \S+ \d+ -> ' 12 | Out-Null }
+Start-Sleep 3; $lv += "call 2=$(Level)"
+Say "second call: $(LastLog '^music duck player') | $(LastLog '^music duck \S+ \d+ -> ')"
+Tap "open" 3; Tap "page:scenes" 3; Shot "230-mix-scenes-call"; Tap "page:control" 4; Shot "231-mix-call-2"; Say "during: $(LastLog '^ui: mix ')"; Tap "collapse" 2
+LogMark; Talk $false; if ($music) { WaitLog 'music back' 12 | Out-Null }
+Start-Sleep 3; $lv += "after=$(Level)"
+Say "after: $(LastLog '^music back')"
+Say "LEVEL $($lv -join '  ')"
+
+# --- «Музыку не трогать»: настройка Windows — снова как была ---
+Tap "open" 3; Tap "page:control" 4; Say "at the end: $(LastLog '^ui: mix ')"
+Tap "page:scenes" 3; LogMark; Tap "duck-to" 1; Tap "duck-to" 1; Tap "duck-to" 1; WaitLog 'windows ducking set=1' 10 | Out-Null; Shot "232-mix-scenes-back"; Tap "collapse" 1
+Say "returned: $(LastLog '^windows ducking') setting=$(Setting)"
 Remove-Item $mk -Force -ErrorAction SilentlyContinue
-Say "Windows setting: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Multimedia\Audio' -ErrorAction SilentlyContinue).UserDuckingPreference)"
 Say "alive24=$(-not $p.HasExited)"
-Stop-Process -Id $p.Id, $lobby.Id, $tone.Id -Force -ErrorAction SilentlyContinue
+Stop-Process -Id $p.Id, $tone.Id -Force -ErrorAction SilentlyContinue
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

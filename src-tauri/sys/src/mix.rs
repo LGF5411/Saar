@@ -2,14 +2,20 @@
 //! Windows сама её помнит; Saar ничего своего не хранит, а программу узнаёт по пути к файлу.
 use super::win::{app_name, exe_name, process_path};
 use super::{sound_groups, AppSound, SoundPiece};
+use std::process::Command;
+use std::time::{Duration, Instant};
 use windows::core::Interface;
-use windows::Win32::Foundation::S_OK;
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM, S_OK, WPARAM};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
     eRender, AudioSessionStateActive, AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
     ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumChildWindows, EnumWindows, GetClassNameW, GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, SendMessageTimeoutW, BM_CLICK, BM_GETCHECK,
+    BS_AUTORADIOBUTTON, BS_RADIOBUTTON, BS_TYPEMASK, GWL_STYLE, SMTO_ABORTIFHUNG, WM_USER,
+};
 
 struct Session {
     path: String,
@@ -128,7 +134,7 @@ pub fn fade_app_sound(key: &str, to: u8, ms: u64) -> bool {
             for (volume, from) in &list {
                 let _ = volume.SetMasterVolume(from + (to - from) * t * (2.0 - t), std::ptr::null());
             }
-            std::thread::sleep(std::time::Duration::from_millis(ms / STEPS));
+            std::thread::sleep(Duration::from_millis(ms / STEPS));
         }
     }
     true
@@ -144,16 +150,98 @@ pub fn windows_ducking() -> u32 {
     winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey(DUCK_KEY).and_then(|k| k.get_value::<u32, _>(DUCK_VALUE)).unwrap_or(1)
 }
 
+/// Поменять эту настройку. Одной записи в реестре мало: служба звука замечает её только после перезапуска (проверено на
+/// обеих Windows), а выбор в самом окне «Звук» → «Связь» действует сразу. Поэтому открываем это окно, выбираем строку
+/// и нажимаем «ОК» — на экране это миг. Не вышло — окно остаётся открытым: выбрать в нём может и человек.
 pub fn set_windows_ducking(how: u32) -> bool {
-    use winreg::enums::HKEY_CURRENT_USER;
-    winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey(DUCK_KEY).and_then(|(k, _)| k.set_value(DUCK_VALUE, &how.min(3))).is_ok()
+    const PSM_PRESSBUTTON: u32 = WM_USER + 113;
+    const PSBTN_OK: usize = 3;
+    let how = how.min(3);
+    if windows_ducking() == how {
+        return true;
+    }
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let Ok(mut window) = Command::new(format!("{root}\\System32\\rundll32.exe")).args(["shell32.dll,Control_RunDLL", "mmsys.cpl,,3"]).spawn() else { return false };
+    let until = Instant::now() + Duration::from_secs(8);
+    let mut pressed = false;
+    while Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(60));
+        if pressed {
+            if windows_ducking() == how {
+                return true;
+            }
+            continue;
+        }
+        let Some(sheet) = dialog_of(window.id()) else {
+            // Окно «Звук» уже было открыто: Windows показала его, а наш запуск закончился.
+            if matches!(window.try_wait(), Ok(Some(_))) {
+                break;
+            }
+            continue;
+        };
+        // На вкладке «Связь» ровно четыре строки, по порядку: 0, 1, 2, 3. Меньше — окно ещё строится.
+        let rows = radios_of(sheet);
+        if rows.len() != 4 {
+            continue;
+        }
+        let row = rows[how as usize];
+        send(row, BM_CLICK, 0);
+        if send(row, BM_GETCHECK, 0) == 1 {
+            send(sheet, PSM_PRESSBUTTON, PSBTN_OK);
+            pressed = true;
+        }
+    }
+    windows_ducking() == how
+}
+
+fn send(hwnd: HWND, message: u32, wparam: usize) -> usize {
+    let mut answer = 0usize;
+    unsafe { SendMessageTimeoutW(hwnd, message, WPARAM(wparam), LPARAM(0), SMTO_ABORTIFHUNG, 1500, Some(&mut answer)) };
+    answer
+}
+
+unsafe fn class_is(hwnd: HWND, name: &str) -> bool {
+    let mut class = [0u16; 32];
+    let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
+    String::from_utf16_lossy(&class[..n]) == name
+}
+
+/// Диалог, который показала эта программа.
+fn dialog_of(pid: u32) -> Option<HWND> {
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let want = &mut *(lparam.0 as *mut (u32, Option<HWND>));
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == want.0 && IsWindowVisible(hwnd).as_bool() && class_is(hwnd, "#32770") {
+            want.1 = Some(hwnd);
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+    let mut want = (pid, None);
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut want as *mut (u32, Option<HWND>) as isize)) };
+    want.1
+}
+
+/// Строки выбора «одно из» на показанной вкладке, сверху вниз.
+fn radios_of(sheet: HWND) -> Vec<HWND> {
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let list = &mut *(lparam.0 as *mut Vec<HWND>);
+        let kind = GetWindowLongW(hwnd, GWL_STYLE) & BS_TYPEMASK;
+        if (kind == BS_AUTORADIOBUTTON || kind == BS_RADIOBUTTON) && class_is(hwnd, "Button") && IsWindowVisible(hwnd).as_bool() {
+            list.push(hwnd);
+        }
+        BOOL(1)
+    }
+    let mut list: Vec<HWND> = Vec::new();
+    let _ = unsafe { EnumChildWindows(sheet, Some(each), LPARAM(&mut list as *mut Vec<HWND> as isize)) };
+    list
 }
 
 /// Живая проверка на Windows со звуковой картой: `cargo test live_sounds -- --ignored --nocapture`, пока что-нибудь играет.
 #[cfg(test)]
 mod live {
     use super::*;
-    use std::time::Duration;
 
     fn show(when: &str) -> Vec<AppSound> {
         let list = app_sounds();

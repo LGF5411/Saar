@@ -153,22 +153,29 @@ function mixRun(q) {
 /* ---------- на созвоне музыка тише ---------- */
 // S.duck — чью громкость убавили, сколько было и стало; хранится на диске: Saar закрыли посреди созвона — вернёт после запуска.
 // Сам Windows по умолчанию глушит на разговоре всё подряд, и игру тоже («Звук» → «Связь»): две приглушалки сразу — почти тишина,
-// поэтому Saar убавляет музыку, только когда Windows этого не делает, и один раз предлагает поменять их местами.
-let duckTried = '', duckBusy = false, duckAt = 0, duckWait = 0;
+// поэтому Saar убавляет музыку, только когда Windows этого не делает, и один раз, после созвона, предлагает поменять их местами.
+// Настройка Windows действует со следующего разговора: идущий он доглушит по-старому, Saar в него не вмешивается (duckSkip).
+const DUCK_ROWS = ['верхняя строка', 'вторая строка', 'третья строка', 'нижняя строка'];      // «Звук» → «Связь», сверху вниз: 0, 1, 2, 3
+let duckTried = '', duckBusy = false, duckAt = 0, duckWait = 0, duckCall = false, duckSkip = false, duckLoud = false, duckAskAt = 0, duckLook = 0;
 const duckSave = () => store.set('duck', S.duck);
 const duckOn = () => S.duckTo > 0 && S.sc.call;
+const duckSig = () => [S.duck && S.duck.now, S.duckTo, S.winDuck, S.duckHelp, duckSkip];
 // Он сам двинул громкость плеера — это теперь его громкость, после созвона не возвращаю.
 function duckMine(key) { if (S.duck && S.duck.key.toLowerCase() === String(key).toLowerCase()) { S.duck = null; duckSave(); } }
 function duckTick() {
   if (!T || isDemo || duckBusy) return;
   if (!callNow()) {
-    duckTried = '';
+    if (duckCall) {      // только что договорили; спросить — чуть позже: сначала «Созвон окончен» и отложенные сообщения
+      duckAskAt = duckLoud && !S.duckAsked ? Date.now() + 5000 : 0;
+      duckCall = duckSkip = duckLoud = false; duckTried = '';
+    }
     if (S.duck && Date.now() - duckAt >= duckWait) duckBack();
+    else if (duckAskAt && Date.now() >= duckAskAt) duckOffer();
     return;
   }
-  if (S.duck || !duckOn() || !S.media || !S.media.playing || !S.media.app || duckTried === S.media.app) return;
-  if (S.winDuck == null) return;
-  if (S.winDuck !== 3) { duckOffer(); return; }
+  if (!duckCall) { duckCall = true; duckAskAt = 0; duckBusy = true; duckLoad().finally(() => { duckBusy = false; }); return; }      // настройку Windows могли поменять
+  if (S.duck || duckSkip || !duckOn() || !S.media || !S.media.playing || !S.media.app || duckTried === S.media.app || S.winDuck == null) return;
+  if (S.winDuck !== 3) { duckLoud = true; return; }
   duckTried = S.media.app; duckBusy = true;
   invoke('music_duck', { player: S.media.app, call: S.callApp, percent: S.duckTo }).then((d) => {
     if (!d) return;
@@ -185,24 +192,44 @@ function duckBack() {
     if (S.duck === d) { S.duck = null; duckSave(); }
   }).catch(() => {}).finally(() => { duckBusy = false; render(); });
 }
-// Первый созвон под музыку: предложить один раз, прямо у островка.
+// Был созвон под музыку, и Windows глушила всё: предложить один раз, прямо у островка. Он занят — подождать свободной минуты.
 function duckOffer() {
-  if (S.duckAsked || S.mode !== 'compact' || S.drop) return;
+  if (S.duckAsked || S.winDuck === 3 || !duckOn() || Date.now() - duckAskAt > 15 * 60e3) { duckAskAt = 0; return; }
+  if (S.mode !== 'compact' || S.drop || S.toast) return;
   const ok = offer('duck', [
     { id: 'duck-only', ic: 'note', label: 'Музыку убавлю, игру не трону', text: 'Да', run: duckOnly },
     { id: 'duck-no', ic: 'x', label: 'Пусть решает Windows', run: () => {} },
-  ], { ic: 'mic', html: 'Созвон: тише только музыку?' });
-  if (ok) { S.duckAsked = true; store.set('duckAsked', true); }
+  ], { ic: 'mic', html: 'На созвоне тише только музыку?' }, 9000);
+  if (ok) { duckAskAt = 0; S.duckAsked = true; store.set('duckAsked', true); }
 }
 // Windows больше не глушит всё подряд — этим занимается Saar, и только с музыкой. Как было — запоминаем.
 function duckOnly() {
-  if (S.winDuck !== 3) { S.winDuckWas = S.winDuck; store.set('winDuckWas', S.winDuckWas); }
-  invoke('windows_ducking', { set: 3 }).then((v) => { S.winDuck = T ? v : 3; duckTried = ''; render(); }).catch(() => {});
+  const was = S.winDuck;
+  winDuckSet(3, () => {
+    if (was != null && was !== 3) { S.winDuckWas = was; store.set('winDuckWas', was); }
+    duckSkip = callNow();
+    toast('note', duckSkip ? 'В другой раз' : 'На созвоне', 'тише только музыка', null);
+  });
+}
+// Поменять настройку Windows. Не вышло само — окно «Звук» осталось на экране: подсказать строку и подождать минуту.
+function winDuckSet(how, then) {
+  const ask = (set) => invoke('windows_ducking', { set }).then((v) => (T ? v : how)).catch(() => null);
+  const stop = () => { clearInterval(duckLook); S.duckHelp = null; };
+  const done = () => { stop(); S.winDuck = how; then(); render(); };
+  stop();
+  ask(how).then((v) => {
+    if (v === how) { done(); return; }
+    S.duckHelp = how;
+    offer('duck-help', [{ id: 'duck-ok', text: 'Понятно', label: 'В открытом окне «Звук»', run: () => {} }], { ic: 'volume', html: `«Связь»: ${DUCK_ROWS[how]} и «ОК»` }, 20e3);
+    render();
+    let left = 30;
+    duckLook = setInterval(() => ask(null).then((now) => { if (now === how) done(); else if (!--left) { stop(); render(); } }), 2000);
+  });
 }
 function duckNext() {
   S.duckTo = DUCK_TO[(DUCK_TO.indexOf(S.duckTo) + 1) % DUCK_TO.length]; store.set('duckTo', S.duckTo);
   if (!S.duckTo) {
-    if (S.winDuckWas != null) { invoke('windows_ducking', { set: S.winDuckWas }).then((v) => { S.winDuck = T ? v : S.winDuckWas; S.winDuckWas = null; store.set('winDuckWas', null); render(); }).catch(() => {}); }
+    if (S.winDuckWas != null) winDuckSet(S.winDuckWas, () => { S.winDuckWas = null; store.set('winDuckWas', null); });
     if (S.duck) duckBack();
   }
   render();
@@ -214,5 +241,7 @@ function duckActs() {
   const to = `<button class="cap small" data-a="duck-to" aria-label="Музыка на созвоне" title="Сколько оставить от громкости музыки">${icon('note', 14)}${S.duckTo ? `Музыка ${S.duckTo}\u00a0%` : 'Музыку не трогать'}</button>`;
   return S.duckTo && S.winDuck != null && S.winDuck !== 3 ? `<button class="cap small" data-a="duck-only" title="Windows перестанет глушить всё подряд, Saar убавит только музыку">${icon('note', 14)}Тише только музыку</button>` : to;
 }
-const duckState = () => (S.duck && callNow() ? ` · ${S.duck.name}: громкость ${S.duck.now}\u00a0% вместо ${S.duck.was}\u00a0%`
-  : duckOn() && S.winDuck != null && S.winDuck !== 3 ? ' · Windows сам глушит на созвоне всё, и игру тоже' : '');
+const duckState = () => (S.duckHelp != null ? ` · осталось нажать самому: окно «Звук», вкладка «Связь», ${DUCK_ROWS[S.duckHelp]} и «ОК»`
+  : S.duck && callNow() ? ` · ${S.duck.name}: громкость ${S.duck.now}\u00a0% вместо ${S.duck.was}\u00a0%`
+  : duckOn() && S.winDuck != null && S.winDuck !== 3 ? ' · Windows сам глушит на созвоне всё, и игру тоже'
+  : duckOn() && duckSkip ? ' · тише только музыка — со следующего созвона' : '');

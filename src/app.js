@@ -110,7 +110,7 @@ const S = {
   eveBri: store.get('eveBri', 40), eveFrom: store.get('eveFrom', 'sun'), eve: store.get('eve', null),   // вечер: до какой яркости, с какого часа; что было днём
   callApp: '', micAt: 0, callAt: 0, callSkip: store.get('callSkip', []),         // созвон: чья программа и с какого времени (от 4 с)
   quietErr: '',                             // «Не беспокоить» в Windows на время фокуса: почему не включилось
-  mix: null, duckTo: store.get('duckTo', 35), duck: store.get('duck', null), duckAsked: store.get('duckAsked', false), winDuck: null, winDuckWas: store.get('winDuckWas', null),   // звук по программам и музыка тише на созвоне — mix.js
+  mix: null, duckTo: store.get('duckTo', 35), duck: store.get('duck', null), duckAsked: store.get('duckAsked', false), winDuck: null, winDuckWas: store.get('winDuckWas', null), duckHelp: null,   // звук по программам и музыка тише на созвоне — mix.js
   hold: '', held: 0,                        // почему сообщения сейчас ждут и сколько пришло
   hintsOn: store.get('hintsOn', true), hint: null, used: store.get('used', {}), hintsSeen: store.get('hintsSeen', []),   // подсказки жучка
   fresh: null,                              // только что скопировал или снял экран — карточка откроется на этом
@@ -2989,7 +2989,7 @@ function signature(list, cur) {
     JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
-    mixSig(), S.duck && S.duck.now, S.duckTo, S.winDuck,
+    mixSig(), duckSig(),
     S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
     S.tel.state, S.tel.link, S.tel.why, S.telNear.map((n) => n.name + n.on), S.telMore, S.telBusy, S.telMsg, S.telGot.length, S.telIn && [S.telIn.id, S.telIn.n], S.telTexts, Object.keys(S.telTook).length,
   ]);
