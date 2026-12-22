@@ -17,6 +17,7 @@ jobs:
       - shell: pwsh
         run: |
           $f = "$env:TEMP\SaarFolder"; New-Item -ItemType Directory -Force $f | Out-Null
-          Start-Process explorer.exe $f; Start-Sleep 8
+          Start-Process explorer.exe $f; Start-Sleep 6
+          Start-Process "shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"; Start-Process "shell:::{645FF040-5081-101B-9F08-00AA002F954E}"; Start-Process "$env:USERPROFILE\Downloads"; Start-Sleep 6
           (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { "shell: $($_.HWND) $($_.LocationURL) $($_.Document.Folder.Self.Path)" }
           target\debug\folders.exe

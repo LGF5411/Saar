@@ -10,7 +10,7 @@ unsafe fn class(h: HWND) -> String { let mut b = [0u16; 100]; let n = GetClassNa
 unsafe fn one(all: &IShellWindows, i: i32) {
     let item = match all.Item(&VARIANT::from(i)) { Ok(x) => x, Err(e) => { println!("  {i}: Item {e:?}"); return; } };
     match item.cast::<IWebBrowserApp>() {
-        Ok(app) => println!("  {i}: app hwnd={:?} url={:?}", app.HWND().map(|h| h.0), app.cast::<IWebBrowser>().and_then(|b| b.LocationURL()).map(|u: BSTR| u.to_string())),
+        Ok(app) => println!("  {i}: app hwnd={:?} class={} name={:?} url={:?}", app.HWND().map(|h| h.0), class(HWND(app.HWND().map(|h| h.0).unwrap_or(0) as _)), app.cast::<IWebBrowser>().and_then(|b| b.LocationName()).map(|u: BSTR| u.to_string()), app.cast::<IWebBrowser>().and_then(|b| b.LocationURL()).map(|u: BSTR| u.to_string())),
         Err(e) => println!("  {i}: IWebBrowserApp {e:?}"),
     }
     let sp = match item.cast::<IServiceProvider>() { Ok(x) => x, Err(e) => { println!("  {i}: IServiceProvider {e:?}"); return; } };
@@ -32,7 +32,12 @@ unsafe fn look(kind: &str, how: COINIT) {
     for i in 0..n.unwrap_or(0) { one(&all, i); }
 }
 
+unsafe extern "system" fn each(h: HWND, _: LPARAM) -> BOOL {
+    if IsWindowVisible(h).as_bool() && class(h) == "CabinetWClass" { let mut b = [0u16; 200]; let n = GetWindowTextW(h, &mut b); println!("окно {} «{}»", h.0 as isize, String::from_utf16_lossy(&b[..n.max(0) as usize])); }
+    BOOL(1)
+}
+
 fn main() {
+    unsafe { let _ = EnumWindows(Some(each), LPARAM(0)); }
     std::thread::spawn(|| unsafe { look("MTA", COINIT_MULTITHREADED) }).join().unwrap();
-    std::thread::spawn(|| unsafe { look("STA", COINIT_APARTMENTTHREADED) }).join().unwrap();
 }
