@@ -45,9 +45,20 @@ TapFirst "mix-mute:*powershell" 2; Tap "collapse" 2
 AltSpace; Start-Sleep 3; Keys "volume edge 60" 2; Shot "223-mix-quick"; LogMark; Keys "{ENTER}" 1; WaitLog 'app sound msedge.exe percent=Some\(60\)' 4 | Out-Null
 $script:shotH = 140; Shot "224-mix-quick-done"; $script:shotH = 740; Say "quick: $(LastLog '^app sound')"
 
-# --- Карточка музыки: рядом с общей громкостью — только плеер (нужен «плеер» Windows: на Server 2022 его нет) ---
+# --- Карточка музыки: рядом с общей громкостью — громкость самого плеера ---
 [M]::SetCursorPos(200, 700) | Out-Null; Start-Sleep 2
-Tap "open" 4; Shot "225-mix-music"; Tap "collapse" 2
+Tap "open" 3; Tap "tab:media" 3; Shot "225-mix-music"
+LogMark; Tap "vol:msedge.exe" 1; WaitLog 'app sound msedge.exe percent=Some' 4 | Out-Null; Start-Sleep 1; Shot "225b-mix-music-set"
+Say "music card: $(LastLog '^app sound')"
+# Ползунок одним движением до нуля и обратно: на нуле строка гаснет, а из-под пальца он не выскакивает
+$at = Pos "vol:msedge.exe"
+if ($at) {
+  $x = $at[0]; $y = $at[1]; [M]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300; [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+  foreach ($dx in -40, -90, -140, -190, -190, -120, -60, 0, 20) { [M]::SetCursorPos($x + $dx, $y) | Out-Null; Start-Sleep -Milliseconds 220 }
+  [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2
+  Say "drag to zero and back: $((Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match '^app sound msedge' } | Select-Object -Last 8 | ForEach-Object { $_ -replace '.*percent=Some\((\d+)\).*', '$1' }) -join ' ')"
+}
+Shot "225c-mix-music-dragged"; Tap "collapse" 2
 
 # --- Созвон. «Собеседник» открывает настоящий поток связи (call.cs), Windows глушит при нём всё подряд. После первого созвона Saar
 # предлагает «только музыку»; «Да» — и на следующем созвоне музыка тише, а «игра» звучит как прежде. Громкость — с выхода карты. ---

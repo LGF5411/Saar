@@ -2995,28 +2995,34 @@ function signature(list, cur) {
   ]);
 }
 
-// Пока колесо крутит длинную страницу, карточку не пересобираем: прокрутка оборвалась бы на полпути.
-// Обновление ждёт до четверти секунды; нажатие, клавиша и другая страница — сразу.
-const SPIN_HOLD = 240;
-let spunAt = 0, spunFrom = 0, spunTimer = 0;
+// Пока карточка в руках — колесо крутит длинную страницу или мышь тянет ползунок, — её не пересобираем: прокрутка
+// оборвалась бы на полпути, а ползунок выскочил бы из-под пальца. Обновление ждёт, пока отпустят (колесо — четверть
+// секунды); нажатие, клавиша и другая страница — сразу.
+const SPIN_HOLD = 240, GRIP_MAX = 10e3;
+let spunAt = 0, spunFrom = 0, spunTimer = 0, gripAt = 0;
 function spun() {
   const now = Date.now();
   if (now - spunAt > SPIN_HOLD) spunFrom = now;
   spunAt = now;
 }
-function spinning(page) {
+function inHand(page) {
   const now = Date.now(), body = card.querySelector('.body');
-  if (S.mode !== 'open' || now - spunAt > SPIN_HOLD || !body || body.dataset.page !== page) return false;
+  if (S.mode !== 'open' || !body || body.dataset.page !== page) return false;
+  if (gripAt && now - gripAt < GRIP_MAX) return true;
+  if (now - spunAt > SPIN_HOLD) return false;
   if (now - spunFrom > 1500) { spunFrom = now; return false; }      // крутят без остановки — всё равно обновиться
   clearTimeout(spunTimer); spunTimer = setTimeout(render, SPIN_HOLD);
   return true;
 }
-['pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, () => { spunAt = 0; }, true));
+document.addEventListener('pointerdown', (e) => { spunAt = 0; gripAt = e.target.closest && e.target.closest('input[type="range"], .seekzone') ? Date.now() : 0; }, true);
+document.addEventListener('input', () => { if (gripAt) gripAt = Date.now(); }, true);
+['pointerup', 'pointercancel'].forEach((type) => document.addEventListener(type, () => { if (gripAt) { gripAt = 0; setTimeout(render, 0); } }, true));
+document.addEventListener('keydown', () => { spunAt = 0; }, true);
 
 function render() {
   const list = stack(), cur = topOf(list);
   const sig = signature(list, cur);
-  if (sig !== lastSig && spinning(pageOf(cur))) return;
+  if (sig !== lastSig && inHand(pageOf(cur))) return;
   if (sig !== lastSig) {
     lastSig = sig;
     const page = pageOf(cur);
