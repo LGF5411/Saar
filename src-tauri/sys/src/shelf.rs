@@ -1,16 +1,15 @@
 //! Полка файлов и картинки в буфере. Файлы — через буфер обмена (как Ctrl+C / Ctrl+V в Проводнике), перетаскивание из островка
 //! в другие окна, миниатюры и «показать в папке». Сами файлы остаются на месте — полка хранит только пути.
 
+use crate::clip::{self, Clip};
 use windows::core::{HSTRING, PCWSTR};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, SIZE};
+use windows::Win32::Foundation::{HGLOBAL, HWND, SIZE};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
 };
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, IDataObject, COINIT_APARTMENTTHREADED};
-use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
-};
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::DataExchange::{GetClipboardData, IsClipboardFormatAvailable};
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::core::{implement, HRESULT};
 use windows::Win32::Foundation::{BOOL, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, POINT, S_OK};
 use windows::Win32::Foundation::{LPARAM, POINTL, TRUE};
@@ -89,48 +88,14 @@ unsafe fn start_apps_now() -> Vec<(String, String)> {
     out
 }
 
-/// Буфер обмена на миг бывает занят другой программой (история буфера Windows, удалённый рабочий стол, менеджеры буфера).
-unsafe fn open_clipboard_within(ms: u64) -> bool {
-    let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
-    loop {
-        if OpenClipboard(None).is_ok() {
-            return true;
-        }
-        if std::time::Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(15));
-    }
-}
-
-/// Открыть, чтобы прочитать: ждём недолго — не вышло, Saar вернётся к буферу на следующем круге (`clipboard_ready`).
-pub(crate) unsafe fn open_clipboard() -> bool {
-    open_clipboard_within(150)
-}
-
-/// Открыть, чтобы положить своё: до секунды — человек уже нажал и рассчитывает, что снимок или текст скопирован.
-pub(crate) unsafe fn take_clipboard() -> bool {
-    open_clipboard_within(1000)
-}
-
-/// Свободен ли буфер: занятый нельзя прочитать, и новое копирование осталось бы незамеченным.
-pub fn clipboard_ready() -> bool {
-    unsafe {
-        let ready = open_clipboard();
-        if ready {
-            let _ = CloseClipboard();
-        }
-        ready
-    }
-}
-
 /// Пути файлов, скопированных в Проводнике (Ctrl+C).
 pub fn clipboard_files() -> Vec<String> {
     let mut out = Vec::new();
     unsafe {
-        if IsClipboardFormatAvailable(CF_HDROP).is_err() || !open_clipboard() {
+        if IsClipboardFormatAvailable(CF_HDROP).is_err() {
             return out;
         }
+        let Some(_clip) = Clip::read() else { return out };
         if let Ok(handle) = GetClipboardData(CF_HDROP) {
             let drop = HDROP(handle.0);
             let count = DragQueryFileW(drop, u32::MAX, None).min(200);
@@ -141,7 +106,6 @@ pub fn clipboard_files() -> Vec<String> {
                 out.push(String::from_utf16_lossy(&buf[..len]));
             }
         }
-        let _ = CloseClipboard();
     }
     out
 }
@@ -149,10 +113,11 @@ pub fn clipboard_files() -> Vec<String> {
 /// Картинка из буфера обмена (скриншот, скопированное фото) — для истории буфера островка.
 pub fn clipboard_image() -> Option<crate::Shot> {
     unsafe {
-        if IsClipboardFormatAvailable(CF_DIB).is_err() || !open_clipboard() {
+        if IsClipboardFormatAvailable(CF_DIB).is_err() {
             return None;
         }
-        let shot = GetClipboardData(CF_DIB).ok().and_then(|handle| {
+        let _clip = Clip::read()?;
+        GetClipboardData(CF_DIB).ok().and_then(|handle| {
             let global = HGLOBAL(handle.0);
             let size = GlobalSize(global);
             let ptr = GlobalLock(global) as *const u8;
@@ -162,9 +127,7 @@ pub fn clipboard_image() -> Option<crate::Shot> {
             let shot = if size >= 40 { crate::Shot::from_dib(std::slice::from_raw_parts(ptr, size)) } else { None };
             let _ = GlobalUnlock(global);
             shot
-        });
-        let _ = CloseClipboard();
-        shot
+        })
     }
 }
 
@@ -187,24 +150,7 @@ pub fn set_clipboard_files(paths: &[String]) -> bool {
     for (i, c) in wide.iter().enumerate() {
         data[HEAD + i * 2..HEAD + i * 2 + 2].copy_from_slice(&c.to_le_bytes());
     }
-    unsafe {
-        if !take_clipboard() {
-            return false;
-        }
-        let mut ok = false;
-        if EmptyClipboard().is_ok() {
-            if let Ok(global) = GlobalAlloc(GMEM_MOVEABLE, data.len()) {
-                let ptr = GlobalLock(global) as *mut u8;
-                if !ptr.is_null() {
-                    std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
-                    let _ = GlobalUnlock(global);
-                    ok = SetClipboardData(CF_HDROP, HANDLE(global.0)).is_ok();
-                }
-            }
-        }
-        let _ = CloseClipboard();
-        ok
-    }
+    clip::put(CF_HDROP, &data)
 }
 
 /// Полные идентификаторы оболочки для путей (освобождать через ILFree).

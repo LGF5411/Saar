@@ -910,9 +910,13 @@ mod net;
 #[cfg(windows)]
 pub use net::{radios, set_radio};
 #[cfg(windows)]
+mod clip;
+#[cfg(windows)]
+pub use clip::clipboard_ready;
+#[cfg(windows)]
 mod shelf;
 #[cfg(windows)]
-pub use shelf::{accept_files, clipboard_files, clipboard_image, clipboard_ready, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder, start_apps, FileDragHandler};
+pub use shelf::{accept_files, clipboard_files, clipboard_image, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder, start_apps, FileDragHandler};
 #[cfg(windows)]
 pub use logi::peripherals;
 #[cfg(windows)]
