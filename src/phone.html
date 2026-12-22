@@ -369,7 +369,7 @@ function end(why) {
   queue = []; if (now) { try { now.xhr.abort(); } catch {} now = null; }
   $('page').hidden = true; $('over').hidden = false;
   $('over').firstElementChild.textContent = why === 'taken' ? 'Код занят' : 'Сеанс закончился';
-  $('over').lastElementChild.textContent = why === 'taken' ? 'Эту ссылку уже открыл другой телефон. На компьютере нажми «Ещё телефон» — появится новый код' : 'На компьютере открой Saar: «Карман», «Полка», «Телефон» — и наведи камеру на новый код';
+  $('over').lastElementChild.textContent = why === 'taken' ? 'Эту ссылку уже открыл другой телефон. На компьютере нажми «Ещё телефон» — появится новый код' : 'На компьютере открой Saar: «Карман», потом «Телефон» — и наведи камеру на новый код';
   online = null; flash = { text: 'Нужен новый код', face: 'sleepy' }; cap();
 }
 cap(); poll();

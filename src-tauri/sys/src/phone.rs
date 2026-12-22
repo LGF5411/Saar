@@ -470,12 +470,12 @@ fn handle(inner: &Arc<Inner>, mut stream: TcpStream, ip: IpAddr) -> io::Result<(
     };
     let html = "text/html; charset=utf-8";
     if code.is_empty() || code.contains('.') {      // «/», favicon.ico, robots.txt — кода тут нет, это не попытка подобрать
-        let page = sorry("Нужен код", "На компьютере открой Saar: «Карман», «Полка», «Телефон» — и наведи камеру на код");
+        let page = sorry("Нужен код", "На компьютере открой Saar: «Карман», потом «Телефон» — и наведи камеру на код");
         return reply(&mut stream, "404 Not Found", html, PAGE_CSP, page.as_bytes());
     }
     if let Err(no) = inner.enter(code, ip, req.header("user-agent")) {
         let (status, why, title, text) = match no {
-            Refusal::Unknown => ("410 Gone", "old", "Код уже не действует", "На компьютере открой Saar: «Карман», «Полка», «Телефон» — и наведи камеру на новый код"),
+            Refusal::Unknown => ("410 Gone", "old", "Код уже не действует", "На компьютере открой Saar: «Карман», потом «Телефон» — и наведи камеру на новый код"),
             Refusal::Taken => ("403 Forbidden", "taken", "Код занят", "Эту ссылку уже открыл другой телефон. На компьютере нажми «Ещё телефон» — появится новый код"),
         };
         if action.is_empty() && req.method == "GET" {
