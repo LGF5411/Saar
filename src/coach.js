@@ -311,7 +311,7 @@ function playLine() {
 // Ошибки самой страницы ждут отчёта: только место и текст ошибки, последние десять.
 function fault(text, place) {
   try {
-    const list = JSON.parse(localStorage.getItem('saar.faults') || '[]'), now = String(text).slice(0, 160);
+    const list = JSON.parse(localStorage.getItem('saar.faults') || '[]'), now = String(text).replace(/[A-Za-z]:\\.*/, '…').slice(0, 160);
     const same = list.find((f) => f.text === now && f.place === place);
     if (same) { same.n = (same.n || 1) + 1; same.at = Date.now(); } else list.push({ at: Date.now(), text: now, place });
     localStorage.setItem('saar.faults', JSON.stringify(list.slice(-10)));

@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 /// Столько закрытое мини-окно ждёт наготове, чтобы открыться мгновенно.
 const SITE_REST: Duration = Duration::from_secs(30 * 60);
 const SITE_REST_GAME: Duration = Duration::from_secs(3 * 60);
+/// Разговор с ИИ без входа живёт только на странице: закрыть окно — потерять его, поэтому такое ждёт дольше.
+const CHAT_REST: Duration = Duration::from_secs(2 * 3600);
 /// Окно выделения открывается за доли секунды и без запаса.
 const SNIP_REST: Duration = Duration::from_secs(10 * 60);
 
@@ -15,6 +17,20 @@ struct Nap {
     since: Instant,
     /// В окне остался неотправленный текст (или страница ещё не ответила) — такое окно не закрывать.
     draft: bool,
+    /// Спрятали посреди игры — скорее всего, оно к ней и относится (прохождение, вопрос к ИИ) и скоро понадобится снова.
+    in_game: bool,
+}
+
+/// Идёт ли игра.
+static GAMING: AtomicBool = AtomicBool::new(false);
+
+fn limit(label: &str, gaming: bool, in_game: bool) -> Duration {
+    match label {
+        "snip" => SNIP_REST,
+        _ if label.starts_with("mini-ai-") => CHAT_REST,
+        _ if gaming && !in_game => SITE_REST_GAME,
+        _ => SITE_REST,
+    }
 }
 
 static NAPS: Mutex<BTreeMap<String, Nap>> = Mutex::new(BTreeMap::new());
@@ -34,7 +50,7 @@ pub fn hide(window: &WebviewWindow) {
     let _ = AsRef::<tauri::Webview>::as_ref(window).hide();
     lean(window, true);
     let site = label.starts_with("mini-");
-    NAPS.lock().unwrap().insert(label.clone(), Nap { since: Instant::now(), draft: site });
+    NAPS.lock().unwrap().insert(label.clone(), Nap { since: Instant::now(), draft: site, in_game: GAMING.load(Ordering::Relaxed) });
     if site {
         let _ = window.eval_with_callback(DRAFT, move |answer| {
             if let Some(nap) = NAPS.lock().unwrap().get_mut(&label) {
@@ -54,7 +70,7 @@ pub fn show(window: &WebviewWindow) {
 
 /// Окно спрятано, но страница пусть живёт как есть (окно выделения: ему важно открыться сразу).
 pub fn idle(label: &str) {
-    NAPS.lock().unwrap().insert(label.to_string(), Nap { since: Instant::now(), draft: false });
+    NAPS.lock().unwrap().insert(label.to_string(), Nap { since: Instant::now(), draft: false, in_game: false });
 }
 
 /// Окно снова нужно.
@@ -71,20 +87,14 @@ pub fn place(label: &str) -> Option<String> {
 
 /// Время от времени: закрыть совсем то, что давно не нужно.
 pub fn tick(app: &AppHandle, gaming: bool) {
+    GAMING.store(gaming, Ordering::Relaxed);
     // Проверка на GitHub: ждать не полчаса, а столько секунд.
     let test = std::env::var("SAAR_REST_TEST").ok().and_then(|secs| secs.parse().ok()).map(Duration::from_secs);
     let due: Vec<String> = NAPS
         .lock()
         .unwrap()
         .iter()
-        .filter(|(label, nap)| {
-            let limit = test.unwrap_or(match (label.as_str(), gaming) {
-                ("snip", _) => SNIP_REST,
-                (_, true) => SITE_REST_GAME,
-                (_, false) => SITE_REST,
-            });
-            !nap.draft && nap.since.elapsed() > limit
-        })
+        .filter(|(label, nap)| !nap.draft && nap.since.elapsed() > test.unwrap_or(limit(label, gaming, nap.in_game)))
         .map(|(label, _)| label.clone())
         .collect();
     if !due.is_empty() {
@@ -104,8 +114,11 @@ fn close(app: &AppHandle, label: &str) {
         if sounds(&window) {
             return;
         }
-        if let Some(url) = window.url().ok().map(String::from).filter(|url| url.starts_with("http")) {
-            PLACES.lock().unwrap().insert(label.to_string(), url);
+        // Вопрос прямо в адресе чата при возвращении задался бы заново — такой чат откроется с начала.
+        let chat = label == "mini-claude" || label.starts_with("mini-ai-");
+        let asks = |url: &tauri::Url| chat && url.query_pairs().any(|(name, _)| name == "q");
+        if let Some(url) = window.url().ok().filter(|url| url.scheme().starts_with("http") && !asks(url)) {
+            PLACES.lock().unwrap().insert(label.to_string(), url.into());
         }
     }
     awake(label);

@@ -114,6 +114,13 @@ const TRAIL_OF: [&str; 27] = [
     "windows ducking", "toasts access", "toasts error", "rate ",
 ];
 
+/// Без путей к файлам: в них бывает имя человека. Всё, что после пути, тоже прочь — в нём могут быть пробелы.
+fn bare(line: &str) -> String {
+    let Some(slash) = line.find('\\') else { return line.to_string() };
+    let from = line[..slash].rfind([' ', '=', '"', '(']).map_or(0, |i| i + 1);
+    format!("{}…", &line[..from])
+}
+
 pub fn trail(line: &str) {
     if !TRAIL_OF.iter().any(|start| line.starts_with(start)) {
         return;
@@ -123,7 +130,7 @@ pub fn trail(line: &str) {
         list.pop_front();
     }
     let time = saar_sys::local_time();
-    list.push_back(format!("{:02}:{:02} {}", time[3], time[4], line.chars().take(160).collect::<String>()));
+    list.push_back(format!("{:02}:{:02} {}", time[3], time[4], bare(line).chars().take(160).collect::<String>()));
 }
 
 fn faults_file(app: &AppHandle) -> Option<std::path::PathBuf> {
@@ -137,7 +144,7 @@ pub fn faults_watch(app: &AppHandle) {
     std::panic::set_hook(Box::new(move |what| {
         let text = what.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| what.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
         let place = what.location().map(|l| format!("{}:{}", l.file().rsplit(['/', '\\']).next().unwrap_or(""), l.line())).unwrap_or_default();
-        let line = format!("{} {} {place} {}", stamp(), current_version(), text.chars().take(200).collect::<String>().replace(['\r', '\n'], " "));
+        let line = format!("{} {} {place} {}", stamp(), current_version(), bare(&text).chars().take(200).collect::<String>().replace(['\r', '\n'], " "));
         let old = std::fs::read_to_string(&file).unwrap_or_default();
         let mut lines: Vec<&str> = old.lines().collect();
         lines.push(&line);
