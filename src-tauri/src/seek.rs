@@ -67,6 +67,7 @@ pub fn files_close() {
     let mut search = SEARCH.lock().unwrap();
     if search.as_ref().is_some_and(|s| !s.done.load(Ordering::Relaxed)) {
         *search = None;
+        selftest("files forgotten half read");
     } else if let Some(s) = search.as_mut() {
         s.left = Some(Instant::now());
     }

@@ -258,7 +258,7 @@ pub fn cursor() -> Option<(i32, i32)> {
 
 /// Обычные окна программ на экране: (окно, полный путь к exe в нижнем регистре).
 /// Служебные, скрытые и «призрачные» окна отброшены.
-fn app_windows() -> Vec<(HWND, String)> {
+pub(crate) fn app_windows() -> Vec<(HWND, String)> {
     unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let list = &mut *(lparam.0 as *mut Vec<(HWND, String)>);
         if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) == 0 {
@@ -342,7 +342,7 @@ pub fn place_window(hwnd: isize, x: i32, y: i32, w: i32, h: i32) {
     }
 }
 
-fn shell_open(target: &str) {
+pub(crate) fn shell_open(target: &str) {
     let target = HSTRING::from(target);
     unsafe {
         ShellExecuteW(None, w!("open"), PCWSTR(target.as_ptr()), None, None, SW_SHOWNORMAL);
@@ -607,7 +607,7 @@ pub fn mics_in_use() -> Vec<String> {
     list
 }
 
-fn pretty(name: &str) -> String {
+pub(crate) fn pretty(name: &str) -> String {
     let mut chars = name.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
@@ -639,7 +639,7 @@ pub fn mic_toggle() -> Option<bool> {
 }
 
 /// Человеческое название программы из свойств файла («Google Chrome», «Блокнот»).
-fn file_description(path: &str) -> Option<String> {
+pub(crate) fn file_description(path: &str) -> Option<String> {
     let file = HSTRING::from(path);
     unsafe {
         let size = GetFileVersionInfoSizeW(&file, None);

@@ -102,16 +102,21 @@ module.exports = ({ open, check }) => ({
     check('без разрешения — кнопка «Разрешить»', /FPS и рывки Saar увидит с разрешения/.test(await q.text('#card .body')), await q.text('#card .body'));
   },
   async report() {
-    const p = await open({}, { saved: { faults: [{ at: Date.now(), text: 'x is not a function', place: 'app.js:12', n: 3 }] } }); await p.show('report');
+    const p = await open({ own: { idle: [35, 0.42], game: [51, 0.8] } }, { saved: { faults: [{ at: Date.now(), text: 'x is not a function', place: 'app.js:12', n: 3 }] } }); await p.show('report');
     const v = await p.w(() => document.querySelector('#report').value);
     check('отчёт собран', /^Что случилось: \n\nSaar 0\.37\.0 · Windows 11 24H2/.test(v) && /RTX 3060 12 ГБ/.test(v) && /2133 из 3200/.test(v) && /60 Гц из 165/.test(v), v);
     check('сбои и события', /rest\.rs:88/.test(v) && /app\.js:12 x is not a function ×3/.test(v) && /thrift on=true/.test(v), v);
+    check('сколько Saar занимает без дела', /Память Saar: 104 МБ.*; без дела 35 МБ и 0,4 % ядра; в игре 51 МБ и 0,8 % ядра; FPS/.test(v), v);
     await p.shot('games-report');
     await p.w(() => { const e = document.querySelector('#report'); e.focus(); }); await p.keyboard.type('перевод пропал');
     check('курсор в первой строке', /^Что случилось: перевод пропал\n/.test(await p.w(() => document.querySelector('#report').value)), (await p.w(() => document.querySelector('#report').value)).slice(0, 60));
     await p.click('[data-a="report-copy"]'); await p.waitForTimeout(300);
     check('скопирован с его словами', /^Что случилось: перевод пропал\n/.test((await p.w(() => W.calls.find((c) => c[0] === 'copy_text')))[1].text), await p.w(() => W.calls));
     check('кнопка: скопировано', /Скопировано/.test(await p.text('[data-a="report-copy"]')));
+    // «Настройки»: открытые, они и сами занимают память, поэтому рядом — сколько без дела. Помнится и после перезапуска.
+    await p.w(() => { W.own = { now: 118 }; }); await p.show('settings');
+    check('в «Настройках» — и сейчас, и без дела', /занимает 118 МБ памяти, а без дела 35/.test(await p.text('#card .body')), (await p.text('#card .body')).slice(0, 160));
+    check('замер запомнился', await p.w(() => JSON.stringify(store.get('idle'))) === '{"v":"0.37.0","calm":[35,0.42],"game":[51,0.8]}', await p.w(() => JSON.stringify(store.get('idle'))));
   },
   async rest() {
     const p = await open(); await p.show('game');

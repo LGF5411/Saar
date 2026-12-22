@@ -13,6 +13,7 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 
 mod coach;
 mod rest;
+mod places;
 mod seek;
 
 /// Горячая клавиша «спрятать / показать».
@@ -4012,6 +4013,8 @@ pub fn run() {
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
             live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove, read_state, read_add,
             coach::checkup, coach::checkup_set, coach::rate_try, coach::rate_keep, coach::own_size, coach::about,
+            places::places_look,
+            places::places_go, places::places_back,
             seek::files_find, seek::files_close
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.

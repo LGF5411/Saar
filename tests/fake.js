@@ -23,6 +23,8 @@ function pretend([world, saved, base]) {
     // файлы в строке: W.files — что лежит на ПК, W.reading — имена ещё читаются, W.slow — сколько мс искать
     files_find: async ({ query }) => { await new Promise((r) => setTimeout(r, W.slow || 0)); return { done: !W.reading, hits: (W.files || []).filter((f) => query.toLowerCase().split(' ').every((w) => f.name.toLowerCase().includes(w))).slice(0, 5) }; },
     shelf_thumb: () => W.thumb || null,
+    // рабочие места: W.windows и W.screens — что открыто и на каких мониторах
+    places_look: () => (W.windows ? JSON.parse(JSON.stringify({ spots: W.windows, screens: W.screens })) : null),
     day_get: () => ({ today: '', off: false, days: [] }),
     app_sounds: () => ({ list: [], player: null }),
     perf_access: () => ({ access: W.access || 'ok', tool: true }),
@@ -36,6 +38,8 @@ function pretend([world, saved, base]) {
     rate_keep: (a) => { if (a.on) W.pc.rates.find((r) => r.device === W.trial.device).hz = W.trial.hz; return true; },
     power_set: (a) => { W.pc.plan = a.guid; return true; },
     about: () => ({ pc: W.pc, processes: 7, memory: 104, webview: '143.0.3650.96', up: 192, access: 'ok', trail: ['19:41 bar on=true side=right room=220x32', '19:41 thrift on=true processes=6/6'], faults: ['2026-12-22 17-02-11 0.37.0 rest.rs:88 test'] }),
+    // сколько Saar занимает: сейчас, без дела и в игре (W.own — чего уже намерил)
+    own_size: () => ({ now: 115, idle: null, game: null, ...W.own }),
     // живой перевод
     words_state: () => ({ ready: W.words, busy: false, size: 31117736 }),
     words_piece: async (a) => (await fetch(base + 'model/' + ['model.enru.intgemm.alphas.bin.gz', 'vocab.enru.spm.gz'][a.index])).arrayBuffer(),
@@ -45,7 +49,7 @@ function pretend([world, saved, base]) {
   };
   W.invoke = async (cmd, a = {}) => {
     W.all.push([cmd, a]);
-    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|files_|shelf_(reveal|drag)|words_(get|remove))/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
+    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove))/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
     const said = answers[cmd] ? await answers[cmd](a) : null;
     return said === undefined ? null : said;
   };

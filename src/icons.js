@@ -21,6 +21,7 @@ const P = {
   note: '<path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z"/>',
   crop: '<path d="M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13"/>',
+  windows: '<rect x="3.5" y="4.5" width="11" height="15" rx="2"/><path d="M17 4.5h1.5a2 2 0 0 1 2 2v3h-3.500M17.5 12.5h3v5a2 2 0 0 1-2 2h-1M3.5 8.500h11"/>',      // рабочие места (0.39)
   monitor: '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>',
   qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>',
   pipette: '<path d="M14 6l4 4M12.5 7.5l4 4L8 20H4v-4zM16 4.5a2.1 2.1 0 0 1 3 3L17.5 9l-3-3z"/>',
