@@ -810,6 +810,9 @@ pub struct RecInfo {
 /// Обновление из Releases на GitHub (чистая логика проверяется и на Linux).
 pub mod update;
 
+/// Файлы в строке: имена файлов этого ПК и поиск по ним (чистая логика, тесты и на Linux).
+pub mod files;
+
 /// Счётчик кадров: разбор CSV Intel PresentMon (чистая логика, тесты и на Linux).
 pub mod fps;
 
@@ -892,7 +895,7 @@ pub use net::{radios, set_radio};
 #[cfg(windows)]
 mod shelf;
 #[cfg(windows)]
-pub use shelf::{accept_files, clipboard_files, clipboard_image, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder, start_apps, FileDragHandler};
+pub use shelf::{accept_files, clipboard_files, clipboard_image, clipboard_ready, drag_files, empty_recycle_bin, file_thumb, recycle_bin, set_clipboard_files, show_in_folder, start_apps, FileDragHandler};
 #[cfg(windows)]
 pub use logi::peripherals;
 #[cfg(windows)]
@@ -976,6 +979,8 @@ mod stub {
     pub fn clipboard_seq() -> u32 { 0 }
     pub fn clipboard_text() -> Option<String> { None }
     pub fn clipboard_private() -> bool { false }
+    pub fn clipboard_ready() -> bool { true }
+    pub fn fixed_drives() -> Vec<std::path::PathBuf> { Vec::new() }
     pub fn start_apps() -> Vec<(String, String)> { Vec::new() }
     pub fn foreground_window() -> isize { 0 }
     pub fn activate_window(_hwnd: isize) {}

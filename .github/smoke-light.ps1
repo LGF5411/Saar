@@ -1,6 +1,6 @@
-# Сколько Saar занимает: своя память (как в «Диспетчере задач») и процессор всех его процессов — в покое, спрятанным,
-# после мини-окна и снимка, в игре и пока играет музыка. smoke=light. Машина без видеокарты: рисует процессор, поэтому
-# проценты у музыки и карточки выше, чем на обычном ПК, — сравнивать только версии между собой.
+# Сколько Saar занимает: своя память (как в «Диспетчере задач») и процессор всех его процессов. smoke=light — в покое, спрятанным, с
+# карточкой и после мини-окна; smoke=lightgame — после снимка, в игре и пока играет музыка. Машина без видеокарты: рисует
+# процессор, поэтому проценты у музыки и карточки выше, чем на обычном ПК, — сравнивать только версии между собой.
 Remove-Item Env:SAAR_DEMO -ErrorAction SilentlyContinue
 function Say($text) { "light: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
 Add-Type @"
@@ -70,38 +70,48 @@ $f.FormBorderStyle = 'None'; $f.WindowState = 'Maximized'; $f.Text = 'Saar game 
 $game | Out-File -Encoding utf8 "$env:TEMP\saar-light-game.ps1"
 $ps5 = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 
-function Measure-Saar($name, $exe) {
-  $script:ver = $name
+function StartOne($exe, $wait) {
   $env:SAAR_REST_TEST = "40"      # закрытые окна освобождают память не через полчаса, а через 40 секунд
-  $env:SAAR_DOZE_TEST = "110"     # нетронутый островок отдаёт лишнюю память не через 5 минут, а через 110 секунд
+  $env:SAAR_DOZE_TEST = "90"      # нетронутый островок отдаёт лишнюю память не через 5 минут, а через полторы (в игре — как всегда, через 25 с)
   LogMark
   $script:p = Start-Process $exe -PassThru
   WaitLog 'ui: map' 60 | Out-Null
-  Away; Click; Start-Sleep 45
+  Away; Click; Start-Sleep $wait
+}
+function StopOne($name) {
+  Say "$name alive=$(-not $script:p.HasExited)"
+  Stop-Process -Id $script:p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 4
+}
+function Measure-Calm($name, $exe) {
+  $script:ver = $name
+  StartOne $exe 40
   Cost "покой" 30; Shot "300-$name-idle"
   WaitLog '^dozed game=false' 90 | Out-Null; Start-Sleep 5; Cost "задремал" 30; Shot "300b-$name-dozed"
-  CtrlShift 0x20; Start-Sleep 4; Cost "спрятан" 20; CtrlShift 0x20; Start-Sleep 2
+  CtrlShift 0x20; Start-Sleep 4; Cost "спрятан" 15; CtrlShift 0x20; Start-Sleep 2
   [M]::SetCursorPos($cx - 20, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 3; Cost "карточка раскрыта" 15; Shot "301-$name-card"
   Wheel 120; Start-Sleep 1; Away; Start-Sleep 8; Cost "после карточки" 15
-  Hotkey 0x20; Start-Sleep 14; Cost "Claude открыт" 15; Shot "302-$name-claude"
-  Hotkey 0x20; Start-Sleep 10; Cost "Claude закрыт" 15
+  Hotkey 0x20; Start-Sleep 14; Cost "Claude открыт" 10; Shot "302-$name-claude"
+  Hotkey 0x20; Start-Sleep 5; Cost "Claude закрыт" 10
   WaitLog 'rest closed shell' 50 | Out-Null; Start-Sleep 6; Cost "Claude закрыт давно" 15
   Hotkey 0x20; Start-Sleep 10; Shot "302b-$name-claude-back"; Hotkey 0x20; Start-Sleep 3
+  StopOne $name
+}
+function Measure-Game($name, $exe) {
+  $script:ver = $name
+  StartOne $exe 25
   Hotkey 0x54; Start-Sleep 5; Keys "{ESC}" 2; Away; Start-Sleep 8; Cost "после снимка" 15
   $g = GameOn "$env:TEMP\saar-light-game.ps1"; WaitLog '^dozed game=true' 90 | Out-Null; Start-Sleep 5
   Cost "в игре" 30; Shot "303-$name-game"; Full "304-$name-game-full"
   Stop-Process -Id $g.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 10
   Cost "после игры" 20
-  Say "$name alive=$(-not $script:p.HasExited)"
-  Stop-Process -Id $script:p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 4
+  StopOne $name
   # Музыка: пример данных — трек «играет», островок танцует (без звуковой карты — запасной ритм).
-  $env:SAAR_DEMO = "1"; LogMark
-  $script:p = Start-Process $exe -PassThru
-  WaitLog 'ui: map' 60 | Out-Null; Away; Click; Start-Sleep 30
+  $env:SAAR_DEMO = "1"
+  StartOne $exe 20
   Cost "музыка играет" 20; Shot "305-$name-music"
   Remove-Item Env:SAAR_DEMO
-  Stop-Process -Id $script:p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 4
+  StopOne "$name music"
 }
 Say "cores=$([Environment]::ProcessorCount) screen=$($b.Width)x$($b.Height)"
-Measure-Saar "new" "src-tauri\target\release\saar.exe"
+if ($script:lightGame) { Measure-Game "new" "src-tauri\target\release\saar.exe" } else { Measure-Calm "new" "src-tauri\target\release\saar.exe" }
 $script:rows | ConvertTo-Json | Out-File -Encoding utf8 shots\light.json

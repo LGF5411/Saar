@@ -1,12 +1,13 @@
 [package]
 name = "saar"
-version = "0.37.0"
+version = "0.38.0"
 description = "Saar — островок для Windows"
 edition = "2021"
 
 [lib]
 name = "saar_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Только rlib: staticlib и cdylib из шаблона Tauri нужны телефонам, а собираются и сжимаются каждый раз — это минуты сборки.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

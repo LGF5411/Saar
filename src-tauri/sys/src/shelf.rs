@@ -89,15 +89,39 @@ unsafe fn start_apps_now() -> Vec<(String, String)> {
     out
 }
 
-/// Буфер обмена бывает занят другой программой на миг — пробуем несколько раз.
-unsafe fn open_clipboard() -> bool {
-    for _ in 0..10 {
+/// Буфер обмена на миг бывает занят другой программой (история буфера Windows, удалённый рабочий стол, менеджеры буфера).
+unsafe fn open_clipboard_within(ms: u64) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    loop {
         if OpenClipboard(None).is_ok() {
             return true;
         }
+        if std::time::Instant::now() >= until {
+            return false;
+        }
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
-    false
+}
+
+/// Открыть, чтобы прочитать: ждём недолго — не вышло, Saar вернётся к буферу на следующем круге (`clipboard_ready`).
+pub(crate) unsafe fn open_clipboard() -> bool {
+    open_clipboard_within(150)
+}
+
+/// Открыть, чтобы положить своё: до секунды — человек уже нажал и рассчитывает, что снимок или текст скопирован.
+pub(crate) unsafe fn take_clipboard() -> bool {
+    open_clipboard_within(1000)
+}
+
+/// Свободен ли буфер: занятый нельзя прочитать, и новое копирование осталось бы незамеченным.
+pub fn clipboard_ready() -> bool {
+    unsafe {
+        let ready = open_clipboard();
+        if ready {
+            let _ = CloseClipboard();
+        }
+        ready
+    }
 }
 
 /// Пути файлов, скопированных в Проводнике (Ctrl+C).
@@ -164,7 +188,7 @@ pub fn set_clipboard_files(paths: &[String]) -> bool {
         data[HEAD + i * 2..HEAD + i * 2 + 2].copy_from_slice(&c.to_le_bytes());
     }
     unsafe {
-        if !open_clipboard() {
+        if !take_clipboard() {
             return false;
         }
         let mut ok = false;

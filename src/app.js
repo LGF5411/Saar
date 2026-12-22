@@ -93,6 +93,7 @@ const S = {
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
   apps: null, appsAt: 0, appUse: store.get('appUse', {}), quick: null, quickTr: null, quickHot: null,   // быстрая строка
   tips: store.get('tips', true), tip: null, tipCopied: null, homeCur: store.get('homeCur', null),     // умный буфер
+  filesOn: store.get('filesOn', true), files: null,      // файлы в строке: искать ли их и что нашлось { q, list, done, sel }
   trKey: store.get('trKey', true), trHot: null, liveHot: null,     // перевод по Ctrl+Alt+T и живой по Ctrl+Alt+Shift+T: включены ли и свободны ли клавиши
   // Утро, вечер и «День в цифрах»: сегодня (от Saar раз в 30 с), последние дни, включено ли и во сколько итоги.
   day: null, days: null, dayOff: false, helloShown: '', eveShown: '',
@@ -176,9 +177,10 @@ let weatherBusy = false, weatherMiss = 0, weatherNext = 0, rainTold = 0;
 async function loadWeather() {
   if (weatherBusy) return;
   weatherBusy = true; clearTimeout(weatherNext);
+  let asked = S.city;
   try {
     if (!T) {            // просмотр в браузере: пример
-      S.city = S.city || { name: 'Рига' };
+      S.city = asked = S.city || { name: 'Рига' };
       S.weather = { stamp: Date.now(), t: -2, feels: -6, code: 71, day: 0, wind: 5, hum: 86, press: 1012, rise: '2026-12-18T09:15', set: '2026-12-18T15:20', uv: 0.4, rain: 2.6,
         hours: [-2, -2, -3, -3, -4, -4, -3, -2].map((t, i) => ({ h: (new Date().getHours() + i) % 24, t, code: i < 3 ? 71 : 3, pp: i < 3 ? 70 : 20, day: 0 })),
         days: [[71, -5, -1], [3, -6, -2], [0, -9, -4], [73, -4, 0], [3, -2, 1], [61, 0, 3], [2, -3, 1]].map(([code, min, max], i) => ({ d: Date.now() + i * 864e5, code, min, max })), rainIn: null };
@@ -189,6 +191,7 @@ async function loadWeather() {
       const guess = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/').pop().replace(/_/g, ' ');
       S.city = (guess && await findCity(guess)) || null;
       if (S.city) store.set('city', S.city);
+      asked = S.city;
     }
     if (!S.city) return;
     const q = `latitude=${S.city.lat}&longitude=${S.city.lon}&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m,surface_pressure`
@@ -196,6 +199,7 @@ async function loadWeather() {
       + '&minutely_15=precipitation&timezone=auto&forecast_days=7&forecast_hours=8&forecast_minutely_15=6&wind_speed_unit=ms';
     const j = await (await fetch('https://api.open-meteo.com/v1/forecast?' + q)).json();
     if (!j.current) throw new Error(j.reason || 'нет данных');
+    if (S.city !== asked) return;      // город сменили, пока шёл ответ, — это погода прежнего
     const H = j.hourly || { time: [] }, D = j.daily || { time: [] }, M = j.minutely_15 || { time: [] };
     let rainIn = null;
     const wet = (M.precipitation || []).findIndex((p) => p >= 0.1);
@@ -220,7 +224,9 @@ async function loadWeather() {
     // Saar запускается вместе с Windows и бывает раньше Wi-Fi: спросить снова через 4 секунды, потом всё реже.
     weatherNext = setTimeout(loadWeather, Math.min(15 * 60e3, 4000 * 2 ** weatherMiss++));
   } finally {
-    weatherBusy = false; render();
+    weatherBusy = false;
+    if (S.city !== asked) loadWeather();
+    render();
   }
 }
 window.addEventListener('online', () => loadWeather());
@@ -470,6 +476,7 @@ function shelfPaths(v) {
   const live = liveShelf(), picked = live.filter((f) => S.shelfSel.includes(f.path));
   if (v === 'every') return live.map((f) => f.path);
   if (v === 'all') return (picked.length ? picked : live).map((f) => f.path);
+  if (v[0] === 'f') { const f = S.files && S.files.list[+v.slice(1)]; return f ? [f.path] : []; }      // найденный файл в строке
   const f = S.shelf[+v];
   if (!f || f.missing) return [];
   return S.shelfSel.includes(f.path) ? picked.map((x) => x.path) : [f.path];
@@ -522,7 +529,7 @@ document.addEventListener('dragstart', (e) => { if (!/^(INPUT|TEXTAREA)$/.test(e
 let shelfPress = null, shelfDragEnd = 0;
 document.addEventListener('pointerdown', (e) => {
   const el = e.button === 0 && e.target.closest('[data-drag]');
-  shelfPress = el && !e.target.closest('.sf-acts') ? { x: e.screenX, y: e.screenY, v: el.dataset.drag } : null;
+  shelfPress = el && !e.target.closest('.sf-acts, .qf-acts') ? { x: e.screenX, y: e.screenY, v: el.dataset.drag } : null;
 });
 document.addEventListener('pointermove', (e) => {
   if (!shelfPress) return;
@@ -546,7 +553,7 @@ listen('shelf-dragged', (e) => {
   const r = e.payload || {};
   S.dragOut = 0; shelfDragEnd = Date.now();
   invoke('note', { text: `shelf dragged started=${r.started} effect=${r.effect}` });
-  if (r.effect & 1) shelfSay(`${files(r.count)} скопировано`, 'check');
+  if (r.effect & 1) shelfSay(`${files(r.count)} ${plural(r.count, ['скопирован', 'скопированы', 'скопировано'])}`, 'check');
   else if (r.effect & 4) shelfSay('ярлык создан', 'check');
   else render();
 });
@@ -740,9 +747,11 @@ function quickTry(raw, again) {
   if (NY.season() && /^(?:до\s+)?(?:нов(?:ый|ого)\s+год[а]?|нов(?:ий|ого)\s+р[іо]к[у]?|нг|салют|new\s+year)$/i.test(t)) return { kind: 'ny', ic: 'spark', text: NY.left() > 0 ? `До Нового года ${nyShort()}` : `С Новым ${NY.year()} годом!`, hint: 'Enter — отсчёт и салют' };
   const c = calcTry(t);
   if (c) return { kind: 'calc', ic: 'gauge', text: c.text, hint: c.value ? 'Enter — скопировать' : '', value: c.value };
-  if (again) return null;
+  if (again) return filesQuick(t);
   const apps = appMatches(t), open = apps.length ? { kind: 'app', ic: 'open', text: `Открыть ${apps[0].name}`, hint: 'Enter — открыть', app: apps[0], apps } : null;
-  if (open && appMatches(t, true).length) return open;
+  if (open && appMatches(t, true).length) return open;      // «file explorer» — это программа, а не файл «explorer»
+  const found = filesQuick(t);
+  if (found) return found;
   // «дшму» — это «live» в русской раскладке, «uhjvrjcnm 30» — «громкость 30». Такая команда важнее программы, чьё имя тоже пришлось
   // читать в другой раскладке: в Windows 11 есть «Live captions». Команды со своим текстом не угадываем: он мог быть набран верно.
   const other = quickTry(swapLayout(t.toLowerCase()), true);
@@ -754,7 +763,7 @@ function askShow() {
   S.calc = S.quick && S.quick.kind === 'calc' ? { text: S.quick.text, value: S.quick.value } : null;
   if (!box) return;
   const q = S.quick;
-  box.classList.toggle('on', !!q);
+  box.classList.toggle('on', !!q && !q.shown);
   if (!q) box.classList.remove('still');
   box.querySelector('i').innerHTML = q ? (q.kind === 'app' ? appIconHTML(q.app, 18) : q.bug ? bugIcon(18, 'curious') : icon(q.ic, 15)) : '';
   box.classList.toggle('claude', !!(q && q.bug));
@@ -763,11 +772,14 @@ function askShow() {
   row && row.classList.toggle('help', !!(q && q.kind === 'help'));
   if (row) row.innerHTML = q && q.kind === 'app' ? q.apps.slice(1).map((a) => `<button class="cap small" data-a="quick-app" data-v="${esc(a.id)}">${appIconHTML(a, 16)}${esc(a.name)}</button>`).join('')
     : q && q.kind === 'help' ? QUICK_HELP.map(([ic, ex, shown, note]) => `<button class="cap small qx" data-a="quick-ex" data-v="${esc(ex)}">${icon(ic, 14)}${esc(shown)}${note ? `<small>${esc(note)}</small>` : ''}</button>`).join('') : '';
+  filesLook(el ? el.value : '');
   if (S.mode === 'open') layout();      // плашка и примеры меняют высоту карточки: длинная — прокручивается внутри
   if (selftest) { clearTimeout(mapTimer); mapTimer = setTimeout(writeMap, 700); }      // примеры «?» — новые кнопки: проверке нужна карта
 }
 // Enter в строке: сделать то, что показано на плашке. Нечего — значит, это поиск.
 function quickRun() {
+  const picked = filesPicked();
+  if (picked) { fileOpen(picked); return true; }
   const q = S.quick; if (!q) return false;
   const el = $('#ask');
   const done = (what) => { if (el) el.value = ''; S.quick = null; invoke('note', { text: 'quick ' + what }); typing(false); setMode('compact'); };
@@ -782,6 +794,7 @@ function quickRun() {
     done('reminder'); toast('bell', 'Напомню', remWhen(q.r.at), null); return true;
   }
   if (q.kind === 'tr') { quickTranslate(q.src); return true; }
+  if (q.kind === 'files') { if (!S.files || !S.files.done || !q.find) return true; if (el) el.value = q.find; return false; }      // нет такого — Google
   if (q.kind === 'bri') { done('bri ' + q.v); brightnessAll(q.v); return true; }
   if (q.kind === 'mix') { if (q.key == null) return true; done(`mix ${q.name} ${q.v == null ? 'mute=' + q.mute : q.v}`); used('mix'); mixRun(q); return true; }
   if (q.kind === 'vol') { done('vol ' + q.v); volSetAt = 0; invoke('set_volume', { percent: q.v }); if (!T) toast('volume', 'Громкость', q.v + '%', q.v / 100); return true; }
@@ -1254,9 +1267,12 @@ function pageNote() {
 /* ---------- экран: снимки, текст с экрана, QR-код, пипетка ---------- */
 const SNIPS = [['area', 'crop', 'Область'], ['full', 'monitor', 'Весь экран'], ['text', 'text', 'Текст с экрана'], ['tr', 'translate', 'Перевод'], ['qr', 'qr', 'QR-код'], ['color', 'pipette', 'Пипетка']];
 const isLink = (t) => /^https?:\/\/\S+$/i.test(String(t).trim());
+// Буфер обмена целую секунду держала другая программа: снимок сохранён, но в буфер не лёг — так и говорим.
+const notCopied = (r) => r.copied === false;
 function pageScreen() {
   const r = S.snip;
   const btn = (a, ic, label) => `<button class="cap small" data-a="${a}">${icon(ic, 14)}${label}</button>`;
+  const again = r && notCopied(r) ? btn('snip-again', 'copy', 'Скопировать') : '';
   let res = `<div class="hint pad">${icon('info', 13)}Снимок сразу попадает в буфер обмена и в папку «Изображения → Saar», рядом с островком — «Пометить». Текст, QR-код и цвет — в буфер. Перевод появляется прямо у выделенного текста${S.trKey && S.trHot ? ' · Ctrl+Alt+T' : ''}.</div>`;
   if (r && !r.ok) {
     const why = r.black ? 'Снимок этого места вышел чёрным: программа не даёт себя снимать. В игре поможет «Окно без рамки».'
@@ -1265,7 +1281,7 @@ function pageScreen() {
     res = `<div class="res"><div class="res-head bad">${icon('info', 16)}<b>${why}</b></div></div>`;
   } else if (r && isShot(r)) {
     const img = shotImg(r), act = (a, ic, label) => `<button class="cap small" data-a="${a}" data-v="${img.id}">${icon(ic, 14)}${label}</button>`;
-    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>${r.kind === 'mark' ? 'Снимок с пометками сохранён' : 'Снимок сохранён'} и лежит в буфере</b><span>${r.w} × ${r.h}</span></div>
+    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>${r.kind === 'mark' ? 'Снимок с пометками сохранён' : 'Снимок сохранён'}${notCopied(r) ? ', но буфер занят другой программой' : ' и лежит в буфере'}</b><span>${r.w} × ${r.h}</span></div>
       <div class="res-sub">${icon('folder', 13)}${esc(r.path.split(/[\\/]/).slice(-2).join(' → '))}</div>
       <div class="buttons wrap">${img ? act('cimg-mark', 'marker', r.kind === 'mark' ? 'Ещё пометки' : 'Пометить') + act('cimg-pin', 'pinned', 'Закрепить') : ''}${btn('snip-open', 'open', 'Открыть')}${btn('snip-folder', 'folder', 'Папка')}</div></div>`;
   } else if (r && r.kind === 'tr') {
@@ -1277,11 +1293,11 @@ function pageScreen() {
   } else if (r && r.kind === 'color') {
     const n = parseInt(r.text.slice(1), 16);
     res = `<div class="res"><div class="res-head"><i class="swatch" style="background:${esc(r.text)}"></i><b>${esc(r.text)}</b><span>rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})</span></div>
-      <div class="res-sub">${icon('check', 13)}код цвета уже в буфере</div></div>`;
+      ${again ? `<div class="buttons">${again}</div>` : `<div class="res-sub">${icon('check', 13)}код цвета уже в буфере</div>`}</div>`;
   } else if (r) {
-    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>${r.kind === 'qr' ? 'QR-код прочитан' : 'Текст с экрана'}</b><span>уже в буфере</span></div>
+    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>${r.kind === 'qr' ? 'QR-код прочитан' : 'Текст с экрана'}</b><span>${again ? 'буфер был занят' : 'уже в буфере'}</span></div>
       <div class="res-text">${esc(r.text)}</div>
-      <div class="buttons">${r.kind === 'qr' && isLink(r.text) ? btn('snip-link', 'globe', 'Открыть ссылку') : ''}${btn('snip-translate', 'translate', 'Перевести')}${btn('snip-to-text', 'text', 'Править в «Тексте»')}</div></div>`;
+      <div class="buttons">${again}${r.kind === 'qr' && isLink(r.text) ? btn('snip-link', 'globe', 'Открыть ссылку') : ''}${btn('snip-translate', 'translate', 'Перевести')}${btn('snip-to-text', 'text', 'Править в «Тексте»')}</div></div>`;
   }
   // Спросить Claude про то, что на экране: снимок куска — в буфер, окно Claude открывается само, вставить — Ctrl+V.
   const askRow = `<div class="recrow askrow"><span class="rr-ic">${bugIcon(26, 'curious')}</span>
@@ -1371,8 +1387,10 @@ listen('snip', (e) => {
   const r = S.snip, image = isShot(r);
   if (image && r.ok) {
     if (S.mode !== 'compact') setMode('compact');
-    toast('check', r.kind === 'mark' ? 'Снимок с пометками' : 'Снимок', 'в буфере');
+    const what = r.kind === 'mark' ? 'Снимок с пометками' : 'Снимок';
     if (r.kind !== 'mark') markDone('shot');
+    if (notCopied(r)) { toast('info', what + ' сохранён', 'буфер занят'); return; }
+    toast('check', what, 'в буфере');
     ownShot = { at: Date.now(), w: r.w, h: r.h, kind: r.kind, path: r.path };
     ownShotOffer();
   }
@@ -2271,6 +2289,7 @@ function used(key) {
 }
 const HINTS = [
   { id: 'quick', used: 'quick', ic: 'search', title: 'Alt + Пробел — быстрая строка', text: 'Таймер, расчёт, перевод, программы и «claude …» прямо с клавиатуры. Набери «?» — покажет всё, что она умеет', try: 'Открыть строку', run: () => quickOpen('?') },
+  { id: 'files', used: 'files', ic: 'folder', title: 'Любой файл — за пару букв', text: 'Alt+Пробел и часть имени: стрелка вниз и Enter откроют, а мышью файл можно утащить прямо в чат' },
   { id: 'scenes', used: 'scenes', ic: 'wand', title: 'Сценарии: Saar подстраивается сам', text: 'Игра, вечер, фокус и созвон — что Saar делает без тебя. Смотреть и выключать — в «Системе»', try: 'Посмотреть', run: () => { go('scenes'); setMode('open'); } },
   { id: 'focus', used: 'focus', ic: 'focus', title: 'Фокус: сообщения подождут', text: 'Напиши в строке «фокус 50» — до конца таймера островок не отвлекает, потом позову размяться', try: 'Фокус 25 минут', run: () => startFocus(25) },
   { id: 'trscreen', used: 'trscreen', ic: 'translate', title: 'Ctrl + Alt + T — перевод прямо на экране', text: 'Выдели мышью текст на любом языке — перевод появится рядом, Enter скопирует', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'tr' }) },
@@ -2391,7 +2410,7 @@ function quickOpen(text) {
 }
 // «?» в строке: что она умеет — примеры кнопками, нажал — пример в строке.
 const QUICK_HELP = [
-  ['timer', 'таймер 25', 'таймер 25'], ['focus', 'фокус 50', 'фокус 50', 'сообщения ждут'], ['bell', 'напомни в 18:00 позвонить', 'напомни в 18:00 …'],
+  ['folder', 'файл договор', 'файл договор'], ['timer', 'таймер 25', 'таймер 25'], ['focus', 'фокус 50', 'фокус 50', 'сообщения ждут'], ['bell', 'напомни в 18:00 позвонить', 'напомни в 18:00 …'],
   ['gauge', '15% от 2400', '15% от 2400'], ['gauge', '100 usd в eur', '100 usd в eur'], ['translate', 'перевод good morning', 'перевод good morning'],
   ['crop', 'перевод', 'перевод', 'с экрана'], ['translate', 'живой перевод', 'живой перевод', 'субтитры'], ['spark', 'claude ', 'claude …', 'вопрос Claude'], ['crop', 'claude экран', 'claude экран'], ['marker', 'пометки', 'пометки', 'стрелка, размыть'],
   ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['volume', 'громкость хром 30', 'громкость хром 30', 'одной программе'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['gauge', 'проверка пк', 'проверка пк', 'для игр'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
@@ -3013,7 +3032,7 @@ function signature(list, cur) {
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
     S.clips.length, S.clips[0], S.copied, S.mic, S.auto, S.power, S.clipQuery, S.textDone, S.confirm, S.audio && S.audio.device,
     S.upd.state, S.upd.pct, S.upd.version, S.upd.error,
-    S.tip && [S.tip.kind, S.tip.busy, S.tip.out, S.tip.failed], S.tipCopied, S.tips, S.homeCur, S.quickHot, S.trKey, S.trHot, S.liveHot,
+    S.tip && [S.tip.kind, S.tip.busy, S.tip.out, S.tip.failed], S.tipCopied, S.tips, S.homeCur, S.quickHot, S.filesOn, S.trKey, S.trHot, S.liveHot,
     S.day && [S.day.date, Math.round(S.day.pc / 60), Math.round(S.day.game / 60), Math.round(S.day.music / 60), S.day.first, S.day.last],
     S.days && S.days.map((d) => [d.date, Math.round(d.pc / 60), Math.round(d.game / 60), Object.keys(d.apps || {}).length, JSON.stringify(d.done || {})]), S.dayOff, S.helloOn, S.eveOn, S.eveAt,
     Motion.on(), Motion.chosen(), Motion.windowsOff(),
@@ -3082,7 +3101,7 @@ function render() {
     const area = card.querySelector('.scroll'); if (area) area.scrollTop = scrollTop;
     const again = typed && typed.id && document.getElementById(typed.id);
     if (again) { again.value = typed.value; again.focus(); try { again.setSelectionRange(typed.at, typed.at); } catch {} }
-    if (again && typed.id === 'ask') { askShow(); card.querySelector('.calc').classList.add('still'); }      // и плашка под строкой — на месте, без нового появления
+    if (again && typed.id === 'ask') { askShow(); card.querySelector('.calc').classList.add('still'); card.querySelector('.qfiles').classList.remove('fresh'); }      // и плашка под строкой — на месте, без нового появления
     bubble.innerHTML = bubbleHTML(S.side);
     bubble.dataset.a = S.kind === 'mini' ? 'open' : 'next';
     // Кнопки капли пересобираются, только когда меняются сами (иначе они каждый раз заново «выпадали» бы).
@@ -3386,12 +3405,13 @@ function pageHome() {
     : `<div class="t-top">${icon('clip', 26)}</div><div class="t-name">Буфер обмена</div><div class="t-sub">${icon('info', 13)}пока пусто</div>`;
   const ai = aiNow();
   return `
-    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" placeholder="Найти, «claude вопрос», «таймер 25», «фокус 50» · «?» — что ещё умею" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
+    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" role="combobox" aria-autocomplete="list" aria-controls="qfiles" aria-expanded="false" placeholder="${S.filesOn ? 'Файл, программа' : 'Программа'}, «таймер 25», «claude вопрос» · «?» — что ещё умею" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
       <button class="cap" data-a="ask-google" title="Enter">${icon('globe', 15)}Google</button>
       <button class="cap" data-a="ask-ai" title="Ctrl+Enter">${icon('spark', 15)}${ai[1]}</button>
       <button class="tab" data-a="ask-next" aria-label="Сменить ИИ" title="Сменить ИИ: ChatGPT, Gemini, Claude, Duck.ai, Perplexity, Copilot">${icon('restart')}</button></div>
     <button class="calc" data-b="calc" data-a="calc-copy"><i></i><b></b><span></span></button>
     <div class="qapps" data-b="apps"></div>
+    <div class="qfiles" id="qfiles" data-b="files" role="listbox" aria-label="Файлы"></div>
     <div class="tiles three">
       <button class="tile" data-a="page" data-v="${S.city || !T ? 'weather' : 'city'}" aria-label="Погода подробно">${weather}</button>
       <button class="tile" data-a="page" data-v="pc" aria-label="Компьютер подробно">${pc}</button>
@@ -3529,6 +3549,7 @@ function pageSettings() {
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы, «claude …»<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('translate', 18)}<span class="grow">Перевод с экрана: выдели текст — перевод появится рядом<small>${!S.trKey ? 'клавиша выключена · переводи из «Экрана» или словом «перевод» в строке' : S.trHot === false ? 'Ctrl + Alt + T занята другой программой · переводи из «Экрана» или словом «перевод» в строке' : 'и в играх в окне без рамки · Enter — скопировать, Esc — закрыть'}</small></span>${key('Ctrl')}${key('Alt')}${key('T')}<button class="switch ${S.trKey ? 'on' : ''}" data-a="tr-key" role="switch" aria-checked="${S.trKey}" aria-label="Клавиша перевода с экрана"><i></i></button></div>
+    ${filesSet()}
     ${wordsSet()}
     ${readSet()}
     <div class="set">${icon('clip', 18)}<span class="grow">Капля с действиями<small>скопировал, снял экран, скачал — рядом с островком кнопки: перевести, Claude, в заметку, на полку; сумма — в моей валюте (кнопка рядом)</small></span><button class="cap small" data-a="home-cur" aria-label="Моя валюта: сменить" title="Моя валюта: в неё переводятся суммы из буфера">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Капля с действиями"><i></i></button></div>
@@ -3794,7 +3815,7 @@ function setMode(mode) {
   island.dataset.from = S.mode;
   S.mode = mode;
   if (mode !== 'compact') { S.toast = null; S.drop = null; S.dropHover = null; }
-  if (mode !== 'open') { S.page = null; typing(false); tipDone(); }
+  if (mode !== 'open') { S.page = null; typing(false); tipDone(); filesClose(); }
   else invoke('island_up');
   island.dataset.mode = mode;
   gooMode(mode);
@@ -3830,6 +3851,7 @@ function go(page, keep) {
   if (page === 'day') { loadDays(); if (S.day) store.set('dayOpen', S.day.date); }
   if (page === 'scenes') { duckLoad(); used('scenes'); loadScreens(); }
   if (page !== 'note') S.noteRename = null;
+  if (page !== 'home') filesClose();
   if (page === 'shelf') { S.shelfMsg = S.dropping ? null : S.shelfMsg; setTimeout(() => shelfRefresh(), 0); }
   if (page !== 'shelf') S.shelfSel = [];
   S.remError = false;
@@ -3873,7 +3895,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'todo') actions['todo-add']();
   if (e.key === 'Enter' && e.target.id === 'ntitle') e.target.blur();
   if (e.key === 'Enter' && e.target.id === 'city') actions['city-save']();
-  if (e.key === 'Enter' && e.target.id === 'ask') { if (!e.ctrlKey && quickRun()) return; ask(e.ctrlKey ? 'ai' : 'google'); }
+  if (e.target.id === 'ask' && /^Arrow(?:Down|Up)$/.test(e.key) && filesStep(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
+  if (e.key === 'Enter' && e.target.id === 'ask') { if (e.shiftKey && filesPicked()) return fileReveal(filesPicked()); if (!e.ctrlKey && quickRun()) return; ask(e.ctrlKey ? 'ai' : 'google'); }
   if (e.key === 'Enter' && e.target.id === 'url') actions['pin-url']();
   if (e.key === 'Escape') { typing(false); setMode('compact'); }
 });
@@ -4052,6 +4075,10 @@ const actions = {
   collapse: () => setMode('compact'),
   'ask-google': () => ask('google'),
   'calc-copy': () => { if (!quickRun()) calcCopy(); },
+  'file-open': (v) => { const f = S.files && S.files.list[+v]; if (f && Date.now() - shelfDragEnd > 400 && !S.dragOut) fileOpen(f); },
+  'file-reveal': (v) => { const f = S.files && S.files.list[+v]; if (f) fileReveal(f); },
+  'file-shelf': (v) => { const f = S.files && S.files.list[+v]; if (f) { used('files'); shelfAdd([f.path], 'quick').then(filesShow); } },
+  'files-on': () => { S.filesOn = !S.filesOn; store.set('filesOn', S.filesOn); if (!S.filesOn) filesClose(); render(); },
   'quick-app': (v) => { const a = (S.apps || []).find((x) => x.id === v); if (a) launchStart(a); },
   'tip-tr': async () => {
     const t = S.tip; if (!t || t.busy) return;
@@ -4060,6 +4087,11 @@ const actions = {
     t.busy = false; render(); invoke('note', { text: 'tip translated ' + !t.failed });
   },
   'tip-gt': () => { const t = S.tip; if (t && t.src) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(t.src), title: 'Google Переводчик' }); },
+  'snip-again': () => {
+    const r = S.snip; if (!r || !r.text) return;
+    ownCopy = r.text;
+    invoke('copy_text', { text: r.text }).then((ok) => { r.copied = ok; toast(ok ? 'check' : 'info', ok ? 'Скопировано' : 'Буфер занят', ok ? 'в буфере' : 'попробуй ещё раз'); lastSig = ''; render(); });
+  },
   'snip-tr-copy': () => { if (S.snip && S.snip.out) { ownCopy = S.snip.out; invoke('copy_text', { text: S.snip.out }); toast('check', 'Скопировано', 'перевод в буфере'); } },
   'snip-gt': () => { if (S.snip && S.snip.text) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(S.snip.text), title: 'Google Переводчик' }); },
   'tr-key': () => { S.trKey = !S.trKey; store.set('trKey', S.trKey); trKeys(); render(); },
@@ -4356,7 +4388,7 @@ const actions = {
     try {
       const hit = await findCity(name);
       if (!hit) { S.cityError = `Не нашёл «${name}» — попробуй иначе`; return render(); }
-      S.city = hit; store.set('city', hit); S.weather = null; typing(false); S.page = 'weather'; render(); loadWeather();
+      S.city = hit; store.set('city', hit); S.weather = null; typing(false); S.page = 'weather'; loadWeather(); render();
     } catch { S.cityError = 'Нет связи с сервисом погоды'; render(); }
   },
 };
@@ -4467,6 +4499,7 @@ window.addEventListener('blur', () => {
   invoke('quick_forget');      // сам ушёл в другое окно — фокус остаётся там
   if (S.mode === 'open') setMode('compact');
 });
+listen('files-more', filesMore);
 listen('mic', (e) => {
   const was = S.mic.apps || [], apps = e.payload.apps || [];
   S.mic = { app: apps.includes(S.callApp) ? S.callApp : apps[0] || null, apps, muted: e.payload.muted };

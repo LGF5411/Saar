@@ -11,7 +11,7 @@ use windows::Storage::Streams::DataReader;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{BOOL, CloseHandle, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
     RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
@@ -457,6 +457,20 @@ pub fn app_icon(path: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/* ---------- диски ---------- */
+/// Диски, что стоят в самом ПК: «C:\\», «D:\\». Флешки и сетевые папки — нет: они отвечают долго, а то и никогда.
+pub fn fixed_drives() -> Vec<std::path::PathBuf> {
+    use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    const FIXED: u32 = 3;
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| format!("{}:\\", (b'A' + i) as char))
+        .filter(|root| unsafe { GetDriveTypeW(&windows::core::HSTRING::from(root.as_str())) } == FIXED)
+        .map(Into::into)
+        .collect()
+}
+
 /* ---------- буфер обмена ---------- */
 const CF_UNICODETEXT: u32 = 13;
 
@@ -468,7 +482,9 @@ pub fn clipboard_seq() -> u32 {
 /// Текст из буфера обмена (если там текст).
 pub fn clipboard_text() -> Option<String> {
     unsafe {
-        OpenClipboard(None).ok()?;
+        if !crate::shelf::open_clipboard() {
+            return None;
+        }
         let mut text = None;
         if let Ok(handle) = GetClipboardData(CF_UNICODETEXT) {
             let global = HGLOBAL(handle.0);
@@ -504,7 +520,7 @@ pub fn clipboard_private() -> bool {
     }
     // Флажки-числа: 0 — «не запоминать». Прочитать не вышло — считаем, что нельзя.
     unsafe {
-        if OpenClipboard(None).is_err() {
+        if !crate::shelf::open_clipboard() {
             return true;
         }
         let read = |f: u32| -> Option<u32> {
@@ -529,7 +545,7 @@ pub fn clipboard_private() -> bool {
 pub fn set_clipboard_text(text: &str) -> bool {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
-        if OpenClipboard(None).is_err() {
+        if !crate::shelf::take_clipboard() {
             return false;
         }
         let mut ok = false;
@@ -787,7 +803,7 @@ pub fn set_clipboard_image(shot: &Shot) -> bool {
         }
     }
     unsafe {
-        if OpenClipboard(None).is_err() {
+        if !crate::shelf::take_clipboard() {
             return false;
         }
         let mut ok = false;

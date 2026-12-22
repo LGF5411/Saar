@@ -50,11 +50,14 @@ pub fn toast_request(done: Box<dyn FnOnce(String) + Send>) {
     }
 }
 
+/// Не сообщение: сама Windows говорит, что программа встала в автозагрузку, — чаще всего про сам Saar.
+const NOT_MESSAGES: [&str; 1] = ["Windows.SystemToast.StartupApp"];
+
 /// Уведомления, которые сейчас лежат в «Центре уведомлений», новые — в конце.
 pub fn toasts() -> Result<Vec<Toast>, String> {
     let listener = UserNotificationListener::Current().map_err(|e| code(&e))?;
     let list = listener.GetNotificationsAsync(NotificationKinds::Toast).and_then(|op| op.get()).map_err(|e| code(&e))?;
-    let mut out: Vec<Toast> = list.into_iter().filter_map(|n| read(&n).ok()).collect();
+    let mut out: Vec<Toast> = list.into_iter().filter_map(|n| read(&n).ok()).filter(|t| !NOT_MESSAGES.contains(&t.aumid.as_str())).collect();
     out.sort_by_key(|t| t.at);
     Ok(out)
 }

@@ -1,4 +1,6 @@
-# Собирает установщик Saar для Windows и кладёт его в Releases.
+# Собрать Saar для Windows, проверить и выпустить.
+#   dev, запуск вручную: собрать (если такой сборки ещё нет) → проверить части, каждую на своей машине → снимки в ветки smoke.
+#   main, при каждом коммите: выложить в Releases тот самый установщик, который прошёл проверку на dev, — второй раз не собирается.
 name: build
 on:
   push:
@@ -7,147 +9,110 @@ on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: "Проверка: full — полная, на обеих Windows сразу; списком, например ['base','files+quick'] в двойных кавычках, — только эти части, тоже на обеих сразу; release — только установка и обновление (как при выпуске). Одна часть (можно несколько через +): base — островок и карточка, files — полка, запись, строка и перевод с экрана, game — игровая строка, утро, индикаторы, scenes — капля и сценарии, ny — раздачи и Новый год, phone — телефон, mark — пометки на снимках, live — живой перевод, mix — звук по программам, video — он же в настоящем браузере, ru — он же на Windows, где первым стоит русский, quick — строка Alt+Пробел в другой раскладке, light — сколько памяти и процессора занимает Saar, coach — только «Проверка ПК», «Разбор игры» и «Отчёт»"
+        description: "Что проверить: full — полная проверка, 20 машин (раскладка — .github/plan.sh). Правка одной функции — только её часть, на обеих Windows: tr. Несколько подряд на одной машине: tr+line. Списком, каждая на своей: [\"tr\",\"line\"]. Части: base — островок, музыка, «Главная»; tools — буфер, заметки, таймер; screen — снимки экрана; shelf — полка; rec — запись экрана; line — строка и капля; find — файлы в строке; tr — перевод с экрана; game — игровая строка; day — утро и вечер; signs — индикаторы, загрузки, сообщения; update — обновление; drop — капля с действиями; scenes — сценарии; free — раздачи игр; ny — Новый год; phone — телефон; mark — пометки; live — живой перевод; coach — советы для игр; quick — строка в другой раскладке. Только отдельно: light и lightgame — память и процессор; mix — звук по программам; video — живой перевод в браузере; ru — Windows на русском; read — чтение снимков; rehearsal — репетиция выпуска"
         default: full
       os:
-        description: "Машина для одной части: windows-latest — база Windows 11, windows-2022 — та же база, что у Windows 10 (снимки — в ветке smoke-2022)"
-        default: windows-latest
+        description: "both — обе Windows сразу; windows-2022 — та же база, что у Windows 10; windows-latest — Windows 11. Для full не нужно"
+        default: both
 permissions:
-  contents: write
+  contents: read
 jobs:
-  windows:
-    runs-on: ${{ inputs.smoke != 'full' && !startsWith(inputs.smoke, '[') && inputs.os || 'windows-latest' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - run: npm install
-      # Счётчик кадров игровой строки — Intel PresentMon (лицензия MIT), только с официального GitHub Intel
-      # (GameTechDev/PresentMon). Версия и SHA-256 закреплены: другой файл (даже под тем же названием) —
-      # сборка останавливается. Ещё сверяются SHA-256, который посчитал сам GitHub, и подпись Intel.
-      # Новая версия PresentMon — только вручную: поменять тег, имя файла и SHA-256 здесь.
-      - name: Счётчик кадров (Intel PresentMon)
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PM_TAG: v2.6.0
-          PM_FILE: PresentMon-2.6.0-x64.exe
-          PM_SHA256: b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af
-        run: |
-          $rel = gh api "repos/GameTechDev/PresentMon/releases/tags/$env:PM_TAG" | ConvertFrom-Json
-          $asset = $rel.assets | Where-Object { $_.name -eq $env:PM_FILE } | Select-Object -First 1
-          if (-not $asset) { throw "в выпуске $env:PM_TAG нет $env:PM_FILE" }
-          New-Item -ItemType Directory -Force src-tauri\bin | Out-Null
-          Invoke-WebRequest $asset.browser_download_url -OutFile src-tauri\bin\PresentMon.exe
-          $hash = (Get-FileHash src-tauri\bin\PresentMon.exe -Algorithm SHA256).Hash.ToLower()
-          $sig = Get-AuthenticodeSignature src-tauri\bin\PresentMon.exe
-          "PresentMon $env:PM_TAG $($asset.name) $($asset.size) байт sha256:$hash (GitHub: $($asset.digest)) подпись: $($sig.Status) $($sig.SignerCertificate.Subject)"
-          if ($hash -ne $env:PM_SHA256) { throw "SHA-256 не совпал с закреплённым: $hash" }
-          if ($asset.digest -and $asset.digest -ne "sha256:$hash") { throw "SHA-256 не сошёлся с GitHub: $($asset.digest)" }
-          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Intel Corporation') { throw "нет действительной подписи Intel: $($sig.Status)" }
-      # Перевод на самом ПК — движок Firefox (проект Bergamot, лицензия MPL-2.0) с официального npm. Версия и SHA-256 закреплены,
-      # как у PresentMon. Модель (31 МБ) в установщик не входит: её скачивает сам Saar, когда попросят.
-      - name: Движок перевода (Firefox, Bergamot)
-        shell: bash
-        env:
-          TR_URL: https://registry.npmjs.org/@browsermt/bergamot-translator/-/bergamot-translator-0.4.9.tgz
-          TR_SHA256: 9011be93222d839d7448ffdf00549d53ce8f541fd782ffc79779d1756397c41f
-        run: |
-          to="$PWD/src/tr"; mkdir -p "$to"; cd "$(mktemp -d)"
-          curl -fsSL --retry 3 "$TR_URL" -o tr.tgz
-          echo "$TR_SHA256  tr.tgz" | sha256sum -c
-          tar -xzf tr.tgz
-          cp package/worker/bergamot-translator-worker.js "$to/bergamot.js"
-          cp package/worker/bergamot-translator-worker.wasm "$to/bergamot.wasm"
-          ls -l "$to"
-      # «Что нового» для выпуска — сообщение коммита без служебных строк; его показывает кнопка «Обновить» в Saar.
-      - name: Что нового
-        id: notes
-        shell: bash
-        run: |
-          {
-            echo 'text<<SAAR_NOTES_EOF'
-            git log -1 --format=%B | awk '/^(Co-Authored-By|Claude-Session):/ { exit } { print }'
-            echo 'SAAR_NOTES_EOF'
-          } >> "$GITHUB_OUTPUT"
-      # Выпуск — только из main. Запуск вручную на другой ветке: сборка и проверка без выпуска (островок у Андрия её не увидит).
-      - uses: tauri-apps/tauri-action@v0
-        if: github.ref == 'refs/heads/main'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: v__VERSION__
-          releaseName: Saar v__VERSION__
-          releaseBody: |
-            ${{ steps.notes.outputs.text }}
-
-            Установщик для Windows — файл, который заканчивается на setup.exe.
-          releaseDraft: false
-          prerelease: false
-      - uses: tauri-apps/tauri-action@v0
-        if: github.ref != 'refs/heads/main'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # Готовая программа — для других машин: полную проверку они делят на части, а звуку (smoke=mix) нужна виртуальная звуковая карта —
-      # сборочную машину чужим драйвером не трогаем.
-      - uses: actions/upload-artifact@v4
-        if: inputs.smoke == 'mix' || inputs.smoke == 'full' || startsWith(inputs.smoke, '[')
-        with:
-          name: saar-exe
-          path: |
-            src-tauri/target/release/saar.exe
-            src-tauri/target/release/bin
-      - name: Проверочный запуск
-        if: always() && inputs.smoke != 'mix' && inputs.smoke != 'full' && !startsWith(inputs.smoke, '[')
-        shell: pwsh
-        env:
-          # Выпуск: тот же код уже прошёл полную проверку на dev — при выпуске только установка и обновление (~3 мин вместо ~18).
-          SAAR_SMOKE: ${{ github.ref == 'refs/heads/main' && 'release' || inputs.smoke || 'full' }}
-        run: ./.github/smoke.ps1
-      - uses: actions/upload-artifact@v4
-        if: always() && inputs.smoke != 'mix' && inputs.smoke != 'full' && !startsWith(inputs.smoke, '[')
-        with:
-          name: smoke
-          path: shots
-      # dev → smoke, следующая версия (ветка next) → smoke-next; вторая Windows — с хвостом -2022.
-      - name: Сохранить снимки проверки в ветку smoke
-        if: always() && inputs.smoke != 'mix' && inputs.smoke != 'full' && !startsWith(inputs.smoke, '[')
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd shots
-          git init -q -b smoke
-          git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "smoke ${GITHUB_SHA}"
-          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "smoke:smoke${{ github.ref_name == 'next' && '-next' || '' }}${{ inputs.os == 'windows-2022' && '-2022' || '' }}"
-  # Полная проверка: части ни в чём не зависят друг от друга, поэтому идут одновременно, каждая на своей машине и на обеих Windows сразу.
-  # После мелких исправлений хватает только задетых частей: smoke='["base","files+quick"]'.
-  parts:
-    if: inputs.smoke == 'full' || startsWith(inputs.smoke, '[')
-    needs: windows
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-2022]
-        part: ${{ fromJSON(startsWith(inputs.smoke, '[') && inputs.smoke || '["base","files+quick","game+update","scenes","ny+phone","mark+live","coach","light"]') }}
-    name: ${{ matrix.part }} · ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+  plan:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
+    outputs:
+      id: ${{ steps.plan.outputs.id }}
+      run: ${{ steps.plan.outputs.run }}
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+      parts: ${{ steps.plan.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMOKE: ${{ inputs.smoke }}
+          OS: ${{ inputs.os }}
+        run: .github/plan.sh
+
+  make:
+    needs: plan
+    if: needs.plan.outputs.run == '' && (needs.plan.outputs.publish != 'no' || needs.plan.outputs.parts != '[]')
+    uses: ./.github/workflows/make.yml
+    with:
+      id: ${{ needs.plan.outputs.id }}
+
+  # Страницы без Windows (tests/): меньше минуты и рядом со сборкой, поэтому сломанная страница видна раньше, чем соберётся программа.
+  pages:
+    needs: plan
+    if: needs.plan.outputs.publish == 'no'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright-core@1.63.0
+          node tests/run.js
+
+  # Выпуск (только main): проверенный установщик, «что нового» — сообщение коммита без служебных строк (его показывает «Обновить»).
+  publish:
+    needs: [plan, make]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.publish != 'no' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: saar-exe
+          name: saar-${{ needs.plan.outputs.id }}
+          path: ready
+          run-id: ${{ needs.plan.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PUBLISH: ${{ needs.plan.outputs.publish }}
+        run: .github/publish.sh ready/bundle/nsis
+
+  # Части ни в чём не зависят друг от друга, поэтому идут одновременно. При выпуске — одна: обновление до того, что только что вышло.
+  parts:
+    needs: [plan, make, publish]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.parts != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.parts) }}
+    name: ${{ matrix.part }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: saar-${{ needs.plan.outputs.id }}
           path: src-tauri/target/release
+          run-id: ${{ needs.plan.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      # Звук по программам и созвон: на машине GitHub звуковой карты нет — ставим виртуальную (сторонний драйвер; прав на запись у частей нет).
+      - name: Звуковая карта
+        if: contains(matrix.part, 'mix')
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          & .github\sound-card.ps1 *>&1 | Tee-Object shots\card.txt
       - name: Проверочный запуск
         shell: pwsh
         env:
@@ -158,12 +123,17 @@ jobs:
         with:
           name: shots-${{ matrix.os }}-${{ matrix.part }}
           path: shots
-  # Снимки и журналы всех частей — в одну ветку на каждую Windows; check.txt — на что смотреть первым: кнопки, которых не нашлось,
-  # события, которых не дождались, и упавшие запуски.
-  parts-shots:
-    if: always() && (inputs.smoke == 'full' || startsWith(inputs.smoke, '['))
-    needs: parts
+          retention-days: 14
+
+  # Снимки и журналы всех частей — в одну ветку на каждую Windows: dev → smoke, next → smoke-next, main → smoke-main, вторая Windows —
+  # с хвостом -2022.
+  # check.txt — на что смотреть первым: кнопки, которых не нашлось, события, которых не дождались, упавшие запуски.
+  shots:
+    needs: [plan, pages, parts]
+    if: ${{ always() && needs.parts.result != 'skipped' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -171,9 +141,12 @@ jobs:
           path: all
       - env:
           GITHUB_TOKEN: ${{ github.token }}
-          TO: smoke${{ github.ref_name == 'next' && '-next' || '' }}
+          TO: smoke${{ github.ref_name != 'dev' && format('-{0}', github.ref_name) || '' }}
+          PARTS: ${{ needs.plan.outputs.parts }}
         run: |
+          jq -r '.[] | .os + " " + .part' <<< "$PARTS" | tee checked.txt
           for os in windows-latest windows-2022; do
+            ls -d all/shots-$os-* > /dev/null 2>&1 || continue
             to="$TO"; if [ "$os" = windows-2022 ]; then to="$TO-2022"; fi
             mkdir "$os"
             for dir in all/shots-$os-*; do
@@ -188,50 +161,10 @@ jobs:
             git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "smoke:$to"
             cd ..
           done
-  # Громкость программ и созвон (часть 24): готовый saar.exe на машине с виртуальной звуковой картой.
-  # Права только на чтение: здесь ставится сторонний драйвер; снимки в ветку кладёт следующее задание.
-  sound:
-    if: inputs.smoke == 'mix'
-    needs: windows
-    runs-on: ${{ inputs.os || 'windows-latest' }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: saar-exe
-          path: src-tauri/target/release
-      - name: Звуковая карта
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force shots | Out-Null
-          & .github\sound-card.ps1 *>&1 | Tee-Object shots\card.txt
-      - name: Проверочный запуск
-        if: always()
-        shell: pwsh
-        env:
-          SAAR_SMOKE: mix
-        run: ./.github/smoke.ps1
+      # Пометка «эта сборка проверена»: без неё main её не выпустит (.github/plan.sh).
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: needs.pages.result == 'success' && needs.parts.result == 'success' && github.ref != 'refs/heads/main'
         with:
-          name: smoke
-          path: shots
-  sound-shots:
-    if: always() && inputs.smoke == 'mix'
-    needs: sound
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: smoke
-          path: shots
-      - env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          cd shots && git init -q -b smoke && git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "smoke ${GITHUB_SHA}"
-          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "smoke:smoke${{ github.ref_name == 'next' && '-next' || '' }}${{ inputs.os == 'windows-2022' && '-2022' || '' }}"
+          name: checked-${{ needs.plan.outputs.id }}
+          path: checked.txt
+          retention-days: 30

@@ -1,7 +1,7 @@
-# Часть 12 проверки: обновление в одно нажатие, целиком. Запускается из smoke.ps1 (в конце полной проверки или одна — при выпуске);
+# Часть 12: обновление в одно нажатие, целиком. Запускается из smoke.ps1: внутри полной проверки или одна — сразу после выпуска;
 # Shot, Tap, [M] и папка shots — оттуда.
 # --- Часть 12: обновление в одно нажатие, целиком ---
-# Выпуск этой сборки уже лежит в Releases. Saar притворяется версией 0.0.0 (SAAR_UPDATE_TEST): находит выпуск,
+# Saar притворяется версией 0.0.0 (SAAR_UPDATE_TEST): находит последний выпуск в Releases,
 # скачивает установщик, сверяет размер и SHA-256, запускает установщик и выходит; установщик ставит Saar
 # в AppData и запускает его снова — уже без проверочного режима, поэтому его ищем среди процессов.
 "--- update ---" | Out-File -Append -Encoding utf8 shots\selftest.log
@@ -30,5 +30,19 @@ Get-ChildItem "$env:TEMP\Saar-update" -ErrorAction SilentlyContinue | ForEach-Ob
 Start-Sleep 10; Shot "59-update-relaunched"
 if ($new) { Stop-Process -Id $new.Id -Force -ErrorAction SilentlyContinue }
 Remove-Item Env:SAAR_UPDATE_TEST
-Get-Content shots\info.txt -ErrorAction SilentlyContinue
-Get-Content shots\selftest.log -ErrorAction SilentlyContinue
+# Перед выпуском: стоит прежняя версия, как у людей, — поверх неё новый установщик теми же ключами, что и кнопка «Обновить»
+# (sys/src/update.rs). Сразу после выпуска в Releases уже он сам, и второй раз ставить нечего.
+$setup = Get-ChildItem "src-tauri\target\release\bundle\nsis\*-setup.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+$want = (Get-Content src-tauri\tauri.conf.json -Raw -Encoding utf8 | ConvertFrom-Json).version
+if ($setup -and (Test-Path $installed) -and (Get-Item $installed).VersionInfo.ProductVersion -ne $want) {
+  Start-Sleep 2
+  $run = Start-Process $setup.FullName -ArgumentList '/P', '/UPDATE', '/R', '/ARGS' -PassThru
+  $done = $run.WaitForExit(90000); $next = $null
+  for ($i = 0; $i -lt 30 -and -not $next; $i++) {
+    Start-Sleep 1
+    $next = Get-Process saar -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:LOCALAPPDATA\Saar\*" } | Select-Object -First 1
+  }
+  Start-Sleep 10; Shot "59b-update-new-over-old"
+  "update: new over old: done=$done version=$((Get-Item $installed).VersionInfo.ProductVersion) want=$want alive=$([bool]$next -and -not $next.HasExited)" | Out-File -Append shots\info.txt
+  if ($next) { Stop-Process -Id $next.Id -Force -ErrorAction SilentlyContinue }
+}

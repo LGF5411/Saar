@@ -13,6 +13,7 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 
 mod coach;
 mod rest;
+mod seek;
 
 /// Горячая клавиша «спрятать / показать».
 const HOTKEY: &str = "ctrl+shift+space";
@@ -474,6 +475,8 @@ struct SnipResult {
     lang: String,
     /// Снимок вышел чёрным: программа (фильм с защитой, банк, игра на весь экран) не даёт себя снимать.
     black: bool,
+    /// Легло ли это в буфер обмена: занятый другой программой он снимка не примет, и говорить «в буфере» нельзя.
+    copied: bool,
 }
 
 /// Окно, где работали до выделения (например, игра): после перевода фокус возвращается туда.
@@ -481,8 +484,18 @@ static SNIP_PREV: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsiz
 /// Номер буфера обмена после того, как его заполнил сам Saar (снимок, текст с экрана, цвет, QR, картинка из истории):
 /// такое попадает в историю, но подсказок «перевести?» не вызывает — результат уже на экране.
 static OWN_CLIP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-fn own_clip() {
-    OWN_CLIP.store(saar_sys::clipboard_seq(), Ordering::Relaxed);
+/// Положить в буфер своё (`put`) и запомнить номер. Не вышло — буфер целую секунду держала другая программа, там по-прежнему чужое.
+fn own_clip(put: impl FnOnce() -> bool) -> bool {
+    let start = Instant::now();
+    if !saar_sys::clipboard_ready() {
+        selftest("clip own waits".to_string());
+    }
+    let ok = put();
+    if ok {
+        OWN_CLIP.store(saar_sys::clipboard_seq(), Ordering::Relaxed);
+    }
+    selftest(format!("clip own ok={ok} ms={}", start.elapsed().as_millis()));
+    ok
 }
 
 /// Прозрачное окно поверх основного монитора: в нём выделяют область или выбирают точку.
@@ -795,14 +808,13 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
             snip_back();
         }
     }
-    let mut out = SnipResult { kind: mode.to_string(), ok: false, text: String::new(), path: String::new(), w: 0, h: 0, lang: String::new(), black: false };
+    let mut out = SnipResult { kind: mode.to_string(), ok: false, text: String::new(), path: String::new(), w: 0, h: 0, lang: String::new(), black: false, copied: false };
     if mode == "color" {
         std::thread::sleep(Duration::from_millis(140));
         if let Some(c) = saar_sys::pixel_at(r[0] as i32, r[1] as i32) {
             out.text = format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
             out.ok = true;
-            saar_sys::set_clipboard_text(&out.text);
-            own_clip();
+            out.copied = own_clip(|| saar_sys::set_clipboard_text(&out.text));
         }
     } else {
         // Сам островок в кадр не попадает: на мгновение прячется. Во время записи экрана его на снимках и так нет,
@@ -834,22 +846,20 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
                 "tr" => {}
                 "text" => {
                     if out.ok {
-                        saar_sys::set_clipboard_text(&out.text);
-                        own_clip();
+                        out.copied = own_clip(|| saar_sys::set_clipboard_text(&out.text));
                     }
                 }
                 "qr" => {
                     if let Some(text) = part.qr().or_else(|| part.doubled().qr()) {
                         out.ok = true;
                         out.text = text;
-                        saar_sys::set_clipboard_text(&out.text);
-                        own_clip();
+                        out.copied = own_clip(|| saar_sys::set_clipboard_text(&out.text));
                     }
                 }
                 // Для Claude: только в буфер (в «Изображения» не кладётся), окно Claude откроется само.
                 "ask" => {
-                    out.ok = saar_sys::set_clipboard_image(&part);
-                    own_clip();
+                    out.copied = own_clip(|| saar_sys::set_clipboard_image(&part));
+                    out.ok = out.copied;
                 }
                 _ => {
                     if let (Some(png), Ok(dir)) = (part.png(), app.path().picture_dir()) {
@@ -861,8 +871,7 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
                             out.ok = true;
                         }
                     }
-                    saar_sys::set_clipboard_image(&part);
-                    own_clip();
+                    out.copied = own_clip(|| saar_sys::set_clipboard_image(&part));
                     let at = if mode == "full" { (0, 0) } else { (r[0].max(0.0) as i32, r[1].max(0.0) as i32) };
                     *app.state::<Shared>().shot_at.lock().unwrap() = Some(ShotAt { size: (part.w, part.h), at, when: unix_ms() });
                     if std::env::var("SAAR_SELFTEST").is_ok() {
@@ -880,8 +889,9 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
         }
     }
     selftest(format!(
-        "snip done mode={mode} ok={} size={}x{} path={} text_len={} lang={} black={}",
+        "snip done mode={mode} ok={} copied={} size={}x{} path={} text_len={} lang={} black={}",
         out.ok,
+        out.copied,
         out.w,
         out.h,
         out.path,
@@ -1073,10 +1083,7 @@ fn clip_find(state: &State<Shared>, id: &str) -> Option<saar_sys::Shot> {
 /// Вернуть картинку из истории в буфер обмена.
 #[tauri::command(async)]
 fn clip_image_copy(state: State<Shared>, id: String) -> bool {
-    let ok = clip_find(&state, &id).is_some_and(|shot| saar_sys::set_clipboard_image(&shot));
-    if ok {
-        own_clip();
-    }
+    let ok = clip_find(&state, &id).is_some_and(|shot| own_clip(|| saar_sys::set_clipboard_image(&shot)));
     selftest(format!("clip image copy ok={ok}"));
     ok
 }
@@ -1223,7 +1230,7 @@ fn raw_png<'a>(request: &'a tauri::ipc::Request<'_>) -> Option<&'a Vec<u8>> {
 #[tauri::command(async)]
 fn mark_done(app: AppHandle, request: tauri::ipc::Request) -> bool {
     let Some((png, shot)) = raw_png(&request).and_then(|png| Some((png, saar_sys::Shot::from_png(png)?))) else { return false };
-    let mut out = SnipResult { kind: "mark".into(), ok: false, text: String::new(), path: String::new(), w: shot.w, h: shot.h, lang: String::new(), black: false };
+    let mut out = SnipResult { kind: "mark".into(), ok: false, text: String::new(), path: String::new(), w: shot.w, h: shot.h, lang: String::new(), black: false, copied: false };
     if let Ok(dir) = app.path().picture_dir() {
         let dir = dir.join("Saar");
         let _ = std::fs::create_dir_all(&dir);
@@ -1232,10 +1239,9 @@ fn mark_done(app: AppHandle, request: tauri::ipc::Request) -> bool {
             out.path = file.to_string_lossy().to_string();
         }
     }
-    let copied = saar_sys::set_clipboard_image(&shot);
-    own_clip();
-    out.ok = copied || !out.path.is_empty();
-    selftest(format!("mark done {}x{} copied={copied} path={}", shot.w, shot.h, out.path));
+    out.copied = own_clip(|| saar_sys::set_clipboard_image(&shot));
+    out.ok = out.copied || !out.path.is_empty();
+    selftest(format!("mark done {}x{} copied={} path={}", shot.w, shot.h, out.copied, out.path));
     mark_end(&app);
     let _ = app.emit("snip", out);
     true
@@ -1345,9 +1351,7 @@ fn pin_zoom(window: WebviewWindow, state: State<Shared>, up: bool, fx: f64, fy: 
 #[tauri::command(async)]
 fn pin_copy(window: WebviewWindow, state: State<Shared>) -> bool {
     let png = state.pins.lock().unwrap().iter().find(|p| p.label == window.label()).map(|p| p.png.clone());
-    let ok = png.and_then(|b| saar_sys::Shot::from_png(&b)).is_some_and(|s| saar_sys::set_clipboard_image(&s));
-    own_clip();
-    ok
+    png.and_then(|b| saar_sys::Shot::from_png(&b)).is_some_and(|s| own_clip(|| saar_sys::set_clipboard_image(&s)))
 }
 
 #[tauri::command(async)]
@@ -2996,8 +3000,8 @@ fn stats_watch(state: State<Shared>, on: bool) {
     state.watching.store(on, Ordering::Relaxed);
 }
 
-/// Положить текст обратно в буфер обмена (из истории).
-#[tauri::command]
+/// Положить текст обратно в буфер обмена (из истории). Не на главном потоке: занятый буфер ждём до секунды.
+#[tauri::command(async)]
 fn copy_text(text: String) -> bool {
     saar_sys::set_clipboard_text(&text)
 }
@@ -3562,7 +3566,7 @@ fn poll_loop(app: AppHandle) {
     let mut last_media: Option<Option<saar_sys::Media>> = None;
     let mut last_track = (String::new(), String::new());
     let mut last_fg = String::new();
-    let mut last_clip = saar_sys::clipboard_seq();
+    let (mut last_clip, mut clip_busy) = (saar_sys::clipboard_seq(), 0);
     let mut last_mic: Option<(Vec<String>, Option<bool>)> = None;
     selftest(format!("probe mic={:?} muted={:?} clip_seq={}", saar_sys::mics_in_use(), saar_sys::mic_muted(), last_clip));
     let mut was_full = None;
@@ -3618,9 +3622,13 @@ fn poll_loop(app: AppHandle) {
         watched = watching;
 
         // Буфер обмена: новый текст — в историю островка (хранится только в памяти программы).
+        // Занят другой программой — прочитаем на следующем круге (до двадцати раз подряд), а не пропустим.
         let seq = saar_sys::clipboard_seq();
-        if seq != last_clip {
-            last_clip = seq;
+        if seq != last_clip && clip_busy < 20 && !saar_sys::clipboard_ready() {
+            clip_busy += 1;
+            selftest(format!("clip busy {clip_busy}"));
+        } else if seq != last_clip {
+            (last_clip, clip_busy) = (seq, 0);
             if saar_sys::clipboard_private() {
                 // Пароль или инкогнито: Windows просит такое не запоминать — не читаем вовсе.
                 selftest("clip private: skipped".to_string());
@@ -3732,6 +3740,7 @@ fn poll_loop(app: AppHandle) {
 
         if rest_at.due(secs(15)) {
             rest::tick(&app, gaming);
+            seek::forget();
         }
         let busy = state.watching.load(Ordering::Relaxed) || LIVE_ON.load(Ordering::Relaxed) || mini_current(&app).is_some() || state.recorder.try_lock().map_or(true, |rec| rec.is_some());
         doze.tick(busy, gaming);
@@ -4002,7 +4011,8 @@ pub fn run() {
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
             live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove, read_state, read_add,
-            coach::checkup, coach::checkup_set, coach::rate_try, coach::rate_keep, coach::own_size, coach::about
+            coach::checkup, coach::checkup_set, coach::rate_try, coach::rate_keep, coach::own_size, coach::about,
+            seek::files_find, seek::files_close
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

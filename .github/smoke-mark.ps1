@@ -8,6 +8,37 @@ using System; using System.Diagnostics; using System.Runtime.InteropServices;
 public class Front {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr h);
+  [DllImport("user32.dll")] static extern bool CloseClipboard();
+  [DllImport("user32.dll")] static extern bool EmptyClipboard();
+  [DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint format, IntPtr mem);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint flags, UIntPtr size);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr mem);
+  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr mem);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr p);
+  [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
+  static volatile bool held;
+  // Держать буфер обмена, как это делают другие программы: открыли своим окном — и никто больше ни прочитать, ни положить не может
+  // (без окна не годится: двух «ничьих» Windows пускает в буфер вместе). С текстом — сначала скопировать его и тут же занять буфер.
+  public static bool Hold(string text) {
+    held = true;
+    var ready = new System.Threading.ManualResetEvent(false);
+    new System.Threading.Thread(() => {
+      var own = CreateWindowExW(0, "STATIC", "holder", 0, 0, 0, 0, 0, new IntPtr(-3), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+      Take(own);
+      if (text != null) {
+        var mem = GlobalAlloc(0x42, new UIntPtr((uint)(text.Length + 1) * 2));
+        Marshal.Copy(text.ToCharArray(), 0, GlobalLock(mem), text.Length); GlobalUnlock(mem);
+        EmptyClipboard(); SetClipboardData(13, mem); CloseClipboard(); Take(own);
+      }
+      ready.Set();
+      for (int i = 0; held && i < 1500; i++) System.Threading.Thread.Sleep(10);
+      CloseClipboard(); DestroyWindow(own);
+    }).Start();
+    return ready.WaitOne(4000);
+  }
+  static void Take(IntPtr own) { for (int i = 0; i < 300 && !OpenClipboard(own); i++) System.Threading.Thread.Sleep(5); }
+  public static void Let() { held = false; }
   public static string Name() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); try { return Process.GetProcessById((int)pid).ProcessName; } catch { return "?"; } }
 }
 "@
@@ -90,7 +121,10 @@ Say "pin: $(LastLog 'pin-1 shown') -> $(LastLog 'pin-1 zoom')"
 # --- Строка «mark»: выделил — сразу рисуешь; P закрепляет на том же месте ---
 [M]::SetCursorPos(60, 700) | Out-Null; Start-Sleep 1; Click; Start-Sleep 1
 AltSpace; Start-Sleep 3; Keys "mark" 1; Shot "207-mark-quick"; LogMark; Keys "{ENTER}" 4
-Pull 40 60 340 220; WaitLog 'ui: mark open' 15 | Out-Null; Start-Sleep 1
+$held = [Front]::Hold($null); Pull 40 60 340 220      # буфер занят, когда Saar кладёт в него снимок: должен дождаться, пока отпустят
+$waits = WaitLog 'clip own waits' 8; [Front]::Let()
+WaitLog 'ui: mark open' 15 | Out-Null; Start-Sleep 1
+Say "busy while copying: held=$held waits=$waits | $(LastLog '^clip own ok') | $(LastLog 'snip done')"
 Keys "1" 1; Pull 80 180 200 110; Keys "p" 1
 WaitLog 'pin-2 shown' 12 | Out-Null; Start-Sleep 2; [M]::SetCursorPos(60, 700) | Out-Null; Start-Sleep 1; Full "208-pin-in-place"
 Say "second pin: $(LastLog 'pin-2 new') | $(LastLog 'pin-2 shown')"
@@ -104,6 +138,10 @@ WaitLog 'ui: mark open' 15 | Out-Null; Start-Sleep 1
 Keys "2" 1; Pull 200 300 500 500; Keys "{ESC}" 1; Full "210-mark-full"
 LogMark; Keys "{ESC}" 1; Say "second Esc closes: $(WaitLog 'mark cancel' 5)"
 Start-Sleep 1; Say "in front at the end: $([Front]::Name())"
+
+# --- Чужое копирование, когда буфер тут же занял кто-то ещё: заметить на следующем круге, а не пропустить ---
+LogMark; $held = [Front]::Hold('Busy clipboard, still here'); $waits = WaitLog '^clip busy' 5; [Front]::Let()
+Say "busy while reading: held=$held waits=$waits read=$(WaitLog 'clip len=26 own=false' 6) | $(LastLog '^clip busy')"
 
 $log = @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $mkMark)
 Say "log: $(($log | Where-Object { $_ -match '^(mark |pin-|pins |snip done)|ui: (mark (open|add|done|pin|cancel|failed)|drop img|clip-image)' } | Select-Object -Last 70) -join ' | ')"

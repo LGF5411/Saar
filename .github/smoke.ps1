@@ -40,8 +40,12 @@ $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $cx = [int]($b.Width / 2)
 "screen $($b.Width)x$($b.Height)" | Out-File shots\info.txt
 
+# Когда что было, в секундах от начала проверки: видно, какая часть и какое ожидание съедает время (times.txt).
+$script:clock = [Diagnostics.Stopwatch]::StartNew()
+function Tick($what) { "{0,5:n0}  {1}" -f $script:clock.Elapsed.TotalSeconds, $what | Out-File -Append -Encoding utf8 shots\times.txt }
 $script:shotH = 420
 function Shot($name) {
+  Tick $name
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
@@ -135,6 +139,7 @@ function AltSpace {
 }
 function Keys($k, $wait = 2) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
 function Full($name) {      # весь экран: видно ли, что Windows сам ничего не показывает в углу
+  Tick $name
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
   $bmp.Save("$PWD\shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
@@ -182,6 +187,7 @@ function Cover($name) {
   "rec cover $name black=$([int](100 * $black / $n))%" | Out-File -Append shots\info.txt
 }
 function ShotTop($name, $h = 110) {   # верх экрана во всю ширину: строка стоит в углу
+  Tick $name
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $h
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
@@ -213,13 +219,13 @@ function AllowToasts {
     Set-ItemProperty $k -Name Value -Value 'Allow' -ErrorAction SilentlyContinue
   }
 }
-# Запустить Saar для части. На свежей машине это первый запуск за день: Saar здоровается — привет закрыть, чтобы не мешал.
+# Запустить Saar для части. На свежей машине это первый запуск за день: Saar здоровается (раз в день) — привет закрыть, чтобы не мешал.
 function StartSaar {
   [M]::SetCursorPos(200, 600) | Out-Null
   LogMark
   $script:p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
   WaitLog 'ui: map' 60 | Out-Null
-  if (WaitLog 'hello shown' 12) { Start-Sleep 2; Tap "open" 3; TapFirst "dismiss:" 2 }
+  if (-not $script:greeted -and (WaitLog 'hello shown' 12)) { $script:greeted = $true; Start-Sleep 2; Tap "open" 3; TapFirst "dismiss:" 2 }
   [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
 }
 
@@ -235,9 +241,8 @@ $dl = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Sel
 
 Start-Process notepad -WindowStyle Maximized
 Start-Sleep 4
-# Каждая часть — свой файл: сама запускает Saar и не ждёт ничего от других. Полную проверку GitHub ведёт на нескольких машинах
-# сразу (build.yml, задание parts), здесь — одна часть или несколько подряд: smoke=ny, smoke=game+update. При выпуске (main)
-# этот же код уже прошёл полную проверку на dev — только установка и обновление.
+# Каждая часть — свой файл: сама запускает Saar и не ждёт ничего от других. Какая часть на какой машине — .github/plan.sh;
+# на одной может идти и несколько подряд: SAAR_SMOKE=tr+line.
 if (-not (Test-Path shots\selftest.log)) { New-Item shots\selftest.log -ItemType File | Out-Null }
 # Первый запуск на свежей машине — до полуминуты (WebView2 ещё не в памяти): прогреть, чтобы все части начинали одинаково.
 # Пример данных (SAAR_DEMO) ничего не сохраняет, и для части это по-прежнему первый запуск за день.
@@ -245,11 +250,15 @@ LogMark
 $warm = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 $sw = [Diagnostics.Stopwatch]::StartNew()
 "warm: ready=$(WaitLog 'ui: map' 90) in $([int]$sw.Elapsed.TotalSeconds) s" | Out-File -Append -Encoding utf8 shots\info.txt
+Tick "warm"
 Stop-Process -Id $warm.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
-foreach ($part in ($env:SAAR_SMOKE -replace '^release$', 'update') -split '\+') {
+foreach ($part in $env:SAAR_SMOKE -split '\+') {
   $file = "$PSScriptRoot\smoke-$part.ps1"
   if (-not (Test-Path $file)) { "нет части $part" | Out-File -Append -Encoding utf8 shots\info.txt; continue }
   $script:shotH = 420
+  $partStart = $script:clock.Elapsed.TotalSeconds; Tick "--- $part"
   . $file
+  "time: $part $([int]($script:clock.Elapsed.TotalSeconds - $partStart)) s" | Out-File -Append -Encoding utf8 shots\info.txt
 }
+Tick "end"
 Get-Content shots\info.txt

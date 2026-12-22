@@ -1,0 +1,87 @@
+# Как собирается Saar: сама программа и установщик. Отдельный файл, чтобы отпечаток сборки (.github/plan.sh) менялся вместе с
+# программой, а не с проверками. Запускает его build.yml — и только если готовой сборки с таким же отпечатком ещё нет.
+name: make
+on:
+  workflow_call:
+    inputs:
+      id:
+        description: "Отпечаток: под ним готовая сборка лежит в артефактах"
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm install
+      # Счётчик кадров игровой строки — Intel PresentMon (лицензия MIT), только с официального GitHub Intel
+      # (GameTechDev/PresentMon). Версия и SHA-256 закреплены: другой файл (даже под тем же названием) —
+      # сборка останавливается. Ещё сверяются SHA-256, который посчитал сам GitHub, и подпись Intel.
+      # Новая версия PresentMon — только вручную: поменять тег, имя файла и SHA-256 здесь.
+      - name: Счётчик кадров (Intel PresentMon)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PM_TAG: v2.6.0
+          PM_FILE: PresentMon-2.6.0-x64.exe
+          PM_SHA256: b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af
+        run: |
+          $rel = gh api "repos/GameTechDev/PresentMon/releases/tags/$env:PM_TAG" | ConvertFrom-Json
+          $asset = $rel.assets | Where-Object { $_.name -eq $env:PM_FILE } | Select-Object -First 1
+          if (-not $asset) { throw "в выпуске $env:PM_TAG нет $env:PM_FILE" }
+          New-Item -ItemType Directory -Force src-tauri\bin | Out-Null
+          Invoke-WebRequest $asset.browser_download_url -OutFile src-tauri\bin\PresentMon.exe
+          $hash = (Get-FileHash src-tauri\bin\PresentMon.exe -Algorithm SHA256).Hash.ToLower()
+          $sig = Get-AuthenticodeSignature src-tauri\bin\PresentMon.exe
+          "PresentMon $env:PM_TAG $($asset.name) $($asset.size) байт sha256:$hash (GitHub: $($asset.digest)) подпись: $($sig.Status) $($sig.SignerCertificate.Subject)"
+          if ($hash -ne $env:PM_SHA256) { throw "SHA-256 не совпал с закреплённым: $hash" }
+          if ($asset.digest -and $asset.digest -ne "sha256:$hash") { throw "SHA-256 не сошёлся с GitHub: $($asset.digest)" }
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Intel Corporation') { throw "нет действительной подписи Intel: $($sig.Status)" }
+      # Перевод на самом ПК — движок Firefox (проект Bergamot, лицензия MPL-2.0) с официального npm. Версия и SHA-256 закреплены,
+      # как у PresentMon. Модель (31 МБ) в установщик не входит: её скачивает сам Saar, когда попросят.
+      - name: Движок перевода (Firefox, Bergamot)
+        shell: bash
+        env:
+          TR_URL: https://registry.npmjs.org/@browsermt/bergamot-translator/-/bergamot-translator-0.4.9.tgz
+          TR_SHA256: 9011be93222d839d7448ffdf00549d53ce8f541fd782ffc79779d1756397c41f
+        run: |
+          to="$PWD/src/tr"; mkdir -p "$to"; cd "$(mktemp -d)"
+          curl -fsSL --retry 3 "$TR_URL" -o tr.tgz
+          echo "$TR_SHA256  tr.tgz" | sha256sum -c
+          tar -xzf tr.tgz
+          cp package/worker/bergamot-translator-worker.js "$to/bergamot.js"
+          cp package/worker/bergamot-translator-worker.wasm "$to/bergamot.wasm"
+          ls -l "$to"
+      - name: Программа
+        run: npx tauri build --no-bundle
+      - name: Установщик
+        shell: pwsh
+        run: |
+          npx tauri bundle --bundles nsis
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = @(Get-ChildItem src-tauri\target\release\bundle\nsis\*-setup.exe)
+          if ($setup.Count -ne 1) { throw "установщиков: $($setup.Count), а нужен один" }
+          "$((Get-FileHash $setup[0] -Algorithm SHA256).Hash.ToLower())  $($setup[0].Name)" | Set-Content "$($setup[0].DirectoryName)\sha256.txt"
+          Get-Content "$($setup[0].DirectoryName)\sha256.txt"; "$($setup[0].Length) байт"
+      # Один и тот же набор проверяют все части, и он же потом выходит в Releases.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: saar-${{ inputs.id }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/saar.exe
+            src-tauri/target/release/bin
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/nsis/sha256.txt
