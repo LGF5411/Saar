@@ -129,9 +129,6 @@ WaitLog 'phone text' 6 | Out-Null; Start-Sleep 1; Hover "drop:open"; Shot "189-p
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 3
 
 # --- Так страница выглядит на самом телефоне (Edge в окне размером с телефон) ---
-New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
-New-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -PropertyType DWord -Force | Out-Null
-$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 Start-Process $edge -ArgumentList "--app=$link", '--window-size=430,740', '--window-position=20,20', '--no-first-run', "--user-data-dir=$env:TEMP\saar-edge-tel"
 Start-Sleep 9
 TelPage; Full "190-phone-both"

@@ -8,9 +8,6 @@ function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Whe
 # Что прочитано с отметки LogMark: сами реплики через « | ».
 function Heard { @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match '^live text' } | ForEach-Object { $_ -replace '^live text .*? reads=\d+: ' }) -join ' | ' }
 
-New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
-New-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -PropertyType DWord -Force | Out-Null
-$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 $page = "file:///" + ("$PWD\.github\film.html" -replace '\\', '/')
 $edgeArgs = "--no-first-run", "--no-default-browser-check", "--user-data-dir=$env:TEMP\saar-video", "--window-position=0,0", "--window-size=1000,740", $page
 function VideoReady($secs) {
