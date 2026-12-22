@@ -5,7 +5,7 @@
 const MIX_EVERY = 1000;                 // пока громкость на экране — спрашивать Windows раз в секунду
 const DUCK_TO = [35, 50, 20, 0];        // сколько оставить от громкости музыки на созвоне; 0 — не трогать
 const DUCK_KEEP = 14 * 864e5;           // плеер закрыли посреди созвона: столько ждём его, чтобы вернуть громкость
-let mixAt = 0, mixBusy = false, mixHold = 0, mixDown = '', mixOrder = [], mixTimer = 0;
+let mixAt = 0, mixBusy = false, mixHold = 0, mixDown = '', mixOrder = [], mixTimer = 0, mixSaid = '';
 
 const mixMusic = () => { const cur = topOf(); return S.mode === 'open' && !!cur && cur.kind === 'media' && pageOf(cur) === 'act'; };
 const mixSeen = () => (S.mode === 'open' && S.page === 'control') || mixMusic();
@@ -39,6 +39,8 @@ function loadMix(then) {
 function mixKeep() {
   const keys = S.mix.list.map((a) => a.key);
   mixOrder = [...mixOrder.filter((k) => keys.includes(k)), ...keys.filter((k) => !mixOrder.includes(k))];
+  const say = S.mix.list.map((a) => `${mixExe(a) || 'windows'}=${a.volume}${a.muted ? ' muted' : ''}${a.playing ? ' playing' : ''}`).join(', ');
+  if (say !== mixSaid) { mixSaid = say; invoke('note', { text: `mix ${say || 'empty'} player=${mixPlayer() ? mixExe(mixPlayer()) : '-'}` }); }
 }
 // Открыли страницу — порядок заново: сначала те, что звучат.
 function mixOpen() { mixOrder = []; mixHold = 0; loadMix(); }
@@ -140,7 +142,9 @@ function mixQuick(t) {
   return { kind: 'mix', ic: 'volume', text: `${a.name}: громкость ${v}%`, hint: `Enter — поставить · сейчас ${a.muted ? 'без звука' : a.volume + '%'}`, key: a.key, name: a.name, v };
 }
 function mixRun(q) {
+  const a = mixApp(q.key);
   duckMine(q.key);
+  if (a) { a.muted = q.v == null ? q.mute : false; if (q.v != null) a.volume = q.v; }
   if (q.v == null) { invoke('set_app_sound', { key: q.key, percent: null, muted: q.mute }); toast(q.mute ? 'mute' : 'volume', q.name, q.mute ? 'без звука' : 'звук включён', null); return; }
   invoke('set_app_sound', { key: q.key, percent: q.v, muted: false });
   toast('volume', q.name, q.v + '%', q.v / 100);

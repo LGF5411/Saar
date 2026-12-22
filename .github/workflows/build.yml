@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: "Проверка: full — полная, release — только установка и обновление (как при выпуске), ny — только раздачи и Новый год, phone — только телефон, mark — только пометки на снимках"
+        description: "Проверка: full — полная, release — только установка и обновление (как при выпуске), ny — только раздачи и Новый год, phone — только телефон, mark — только пометки на снимках, mix — только звук по программам"
         default: full
       os:
         description: "Машина: windows-latest — база Windows 11, windows-2022 — та же база, что у Windows 10 (снимки — в ветке smoke-2022)"
@@ -78,21 +78,27 @@ jobs:
         if: github.ref != 'refs/heads/main'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Звук (smoke=mix) проверяется на второй машине: ей нужна виртуальная звуковая карта, а сборочную машину чужим драйвером не трогаем.
+      - uses: actions/upload-artifact@v4
+        if: inputs.smoke == 'mix'
+        with:
+          name: saar-exe
+          path: src-tauri/target/release/saar.exe
       - name: Проверочный запуск
-        if: always()
+        if: always() && inputs.smoke != 'mix'
         shell: pwsh
         env:
           # Выпуск: тот же код уже прошёл полную проверку на dev — при выпуске только установка и обновление (~3 мин вместо ~18).
           SAAR_SMOKE: ${{ github.ref == 'refs/heads/main' && 'release' || inputs.smoke || 'full' }}
         run: ./.github/smoke.ps1
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && inputs.smoke != 'mix'
         with:
           name: smoke
           path: shots
       # dev → smoke, следующая версия (ветка next) → smoke-next; вторая Windows — с хвостом -2022.
       - name: Сохранить снимки проверки в ветку smoke
-        if: always()
+        if: always() && inputs.smoke != 'mix'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -102,3 +108,50 @@ jobs:
           git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "smoke ${GITHUB_SHA}"
           git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "smoke:smoke${{ github.ref_name == 'next' && '-next' || '' }}${{ inputs.os == 'windows-2022' && '-2022' || '' }}"
+  # Громкость программ и созвон (часть 24): готовый saar.exe на машине с виртуальной звуковой картой.
+  # Права только на чтение: здесь ставится сторонний драйвер; снимки в ветку кладёт следующее задание.
+  sound:
+    if: inputs.smoke == 'mix'
+    needs: windows
+    runs-on: ${{ inputs.os || 'windows-latest' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: saar-exe
+          path: src-tauri/target/release
+      - name: Звуковая карта
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          & .github\sound-card.ps1 *>&1 | Tee-Object shots\card.txt
+      - name: Проверочный запуск
+        if: always()
+        shell: pwsh
+        env:
+          SAAR_SMOKE: mix
+        run: ./.github/smoke.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: shots
+  sound-shots:
+    if: always() && inputs.smoke == 'mix'
+    needs: sound
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: smoke
+          path: shots
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cd shots && git init -q -b smoke && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "smoke ${GITHUB_SHA}"
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "smoke:smoke${{ github.ref_name == 'next' && '-next' || '' }}${{ inputs.os == 'windows-2022' && '-2022' || '' }}"

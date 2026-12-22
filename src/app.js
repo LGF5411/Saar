@@ -4381,7 +4381,7 @@ function writeMap() {
     // Прокрученное за край длинной страницы не нажать — в карту не попадает (проверка сначала прокручивает).
     const box = el.closest('.body.tall');
     if (box) { const b = box.getBoundingClientRect(), cy = r.top + r.height / 2; if (cy < b.top + 4 || cy > b.bottom - 4) return; }
-    const key = el.id && /^(INPUT|TEXTAREA)$/.test(el.tagName) ? '#' + el.id : el.dataset.a + (el.dataset.v ? ':' + el.dataset.v : '');
+    const key = el.id && /^(INPUT|TEXTAREA)$/.test(el.tagName) ? '#' + el.id : el.dataset.k != null ? 'vol:' + mixExe({ key: el.dataset.k }) : el.dataset.a + (el.dataset.v ? ':' + el.dataset.v : '');
     if (!(key in map)) map[key] = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
   });
   invoke('note', { text: 'map ' + JSON.stringify(map) });
