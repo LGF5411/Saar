@@ -1,0 +1,22 @@
+name: try
+on:
+  push:
+    branches: [live]
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build
+      - shell: pwsh
+        run: |
+          $f = "$env:TEMP\SaarFolder"; New-Item -ItemType Directory -Force $f | Out-Null
+          Start-Process explorer.exe $f; Start-Sleep 8
+          (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { "shell: $($_.HWND) $($_.LocationURL) $($_.Document.Folder.Self.Path)" }
+          target\debug\folders.exe
