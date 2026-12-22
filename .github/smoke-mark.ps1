@@ -122,7 +122,7 @@ Say "pin: $(LastLog 'pin-1 shown') -> $(LastLog 'pin-1 zoom')"
 [M]::SetCursorPos(60, 700) | Out-Null; Start-Sleep 1; Click; Start-Sleep 1
 AltSpace; Start-Sleep 3; Keys "mark" 1; Shot "207-mark-quick"; LogMark; Keys "{ENTER}" 4
 $held = [Front]::Hold($null); Pull 40 60 340 220      # буфер занят, когда Saar кладёт в него снимок: должен дождаться, пока отпустят
-$waits = WaitLog 'clip own waits' 8; [Front]::Let()
+$waits = WaitLog 'clip own waits' 8 100; [Front]::Let()
 WaitLog 'ui: mark open' 15 | Out-Null; Start-Sleep 1
 Say "busy while copying: held=$held waits=$waits | $(LastLog '^clip own ok') | $(LastLog 'snip done')"
 Keys "1" 1; Pull 80 180 200 110; Keys "p" 1

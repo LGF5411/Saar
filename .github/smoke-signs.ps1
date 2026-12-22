@@ -99,7 +99,8 @@ Start-Sleep -Milliseconds 400; Shot "119b-volume-toast"
 # Перерыв: жучок зовёт размяться (в проверке — через 2,5 минуты за компьютером). Могло случиться и раньше: искать с начала части.
 [M]::SetCursorPos(200, 600) | Out-Null
 $script:mark = $sgMark
-for ($i = 0; $i -lt 30 -and -not (WaitLog 'rest shown' 4); $i++) { [M]::SetCursorPos(200 + ($i % 2) * 40, 600) | Out-Null }
+for ($i = 0; $i -lt 30 -and -not (WaitLog 'rest shown' 4 -quiet); $i++) { [M]::SetCursorPos(200 + ($i % 2) * 40, 600) | Out-Null }
+if ($i -ge 30) { "wait 'rest shown': not in 2 min" | Out-File -Append shots\info.txt }
 Start-Sleep 1; Shot "120-rest"
 Tap "open" 3; Shot "120b-rest-card"
 TapFirst "rest-go:" 3; Shot "120c-rest-timer"
