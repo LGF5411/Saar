@@ -83,6 +83,8 @@ pub struct Gpu {
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Stats {
     pub cpu: u8,
+    /// Самое занятое ядро: игра часто держится за одно, и общая загрузка его прячет.
+    pub core: u8,
     pub ram: u8,
     pub ram_used_gb: f32,
     pub ram_total_gb: f32,
@@ -137,6 +139,7 @@ impl Monitor {
         const GB: f32 = 1024.0 * 1024.0 * 1024.0;
         Stats {
             cpu: self.sys.global_cpu_usage().round().clamp(0.0, 100.0) as u8,
+            core: self.sys.cpus().iter().map(|c| c.cpu_usage()).fold(0.0, f32::max).round().clamp(0.0, 100.0) as u8,
             ram: ((used as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0) as u8,
             ram_used_gb: used as f32 / GB,
             ram_total_gb: total as f32 / GB,
@@ -176,7 +179,8 @@ impl Default for Monitor {
 #[derive(Clone, Debug, Serialize)]
 pub struct Proc {
     pub name: String,
-    pub cpu: u8,
+    /// Доля всего процессора в процентах, с точностью до десятых: на многих ядрах занятая программа берёт и меньше 1 %.
+    pub cpu: f32,
     pub ram_mb: u32,
     pub count: u32,
     /// На ней держится сама игра (магазин, вход, античит) — перед игрой не закрывать.
@@ -230,11 +234,12 @@ pub fn top_apps(limit: usize) -> Vec<Proc> {
     }
     let mut list: Vec<Proc> = map
         .into_iter()
-        .map(|(name, (cpu, ram, count))| Proc { keep: game_needs(&name), name, cpu: cpu.round().clamp(0.0, 100.0) as u8, ram_mb: (ram / 1024 / 1024) as u32, count })
-        .filter(|p| p.cpu >= 1 || p.ram_mb >= 120)
+        .map(|(name, (cpu, ram, count))| Proc { keep: game_needs(&name), name, cpu: (cpu * 10.0).round().clamp(0.0, 1000.0) / 10.0, ram_mb: (ram / 1024 / 1024) as u32, count })
+        .filter(|p| p.cpu >= 1.0 || p.ram_mb >= 120)
         .collect();
     // Сначала те, кто грузит процессор, потом — кто занял больше памяти.
-    list.sort_by(|a, b| (b.cpu as u32 * 60 + b.ram_mb).cmp(&(a.cpu as u32 * 60 + a.ram_mb)));
+    let weight = |p: &Proc| p.cpu * 60.0 + p.ram_mb as f32;
+    list.sort_by(|a, b| weight(b).total_cmp(&weight(a)));
     list.truncate(limit);
     list
 }
@@ -811,6 +816,16 @@ pub mod fps;
 /// «День в цифрах»: время за ПК, в играх и с музыкой по дням (чистая логика, тесты и на Linux).
 pub mod day;
 
+/// Что плата знает о памяти (SMBIOS) — для «Проверки ПК» (чистая логика, тесты и на Linux).
+pub mod bios;
+
+/// «Разбор игры»: замеры за всю игру и во что она упиралась (чистая логика, тесты и на Linux).
+pub mod session;
+
+/// Кто занял весь экран: игра, фильм или только система (чистая логика, тесты и на Linux).
+pub mod who;
+pub use who::{Full, Who};
+
 /// Раздачи: что сейчас отдают бесплатно Epic и Steam (разбор ответов — чистая логика, тесты и на Linux).
 pub mod free;
 
@@ -834,7 +849,15 @@ pub mod pick;
 #[cfg(windows)]
 mod eye;
 #[cfg(windows)]
-pub use eye::{region_grab, window_alive, window_app, window_at, window_box, window_ours, Reader};
+pub use eye::{add_english_reading, read_langs, region_grab, window_alive, window_app, window_at, window_box, window_ours, Reader};
+#[cfg(windows)]
+mod checkup;
+#[cfg(windows)]
+pub use checkup::{checkup, checkup_set, on_hard_disk, rate_at, rate_back, rate_set, Checkup};
+#[cfg(windows)]
+mod calm;
+#[cfg(windows)]
+pub use calm::{let_go, main_monitor, own_processes, own_usage, thrift, window_scale, FolderWatch, Speaker};
 #[cfg(windows)]
 mod wall;
 #[cfg(windows)]
@@ -848,7 +871,7 @@ pub use rec::{hide_from_capture, rec_start, Recorder};
 #[cfg(windows)]
 mod game;
 #[cfg(windows)]
-pub use game::{country, foreground_game, handles_links, perf_access, perf_access_grant, pid_alive, ping_ms, run_elevated, user_sid};
+pub use game::{country, handles_links, perf_access, perf_access_grant, pid_alive, ping_ms, run_elevated, user_sid};
 
 #[cfg(windows)]
 mod scene;
@@ -933,12 +956,17 @@ mod stub {
     use super::*;
     pub fn init_thread() {}
     pub fn media() -> Option<Media> { None }
+    #[derive(Default)]
+    pub struct Player;
+    impl Player {
+        pub fn now(&mut self) -> Option<Media> { None }
+    }
     pub fn media_art() -> Option<Vec<u8>> { None }
     pub fn media_control(_action: &str) {}
     pub fn media_seek(_ms: i64) -> bool { false }
     pub fn audio() -> Option<Audio> { None }
     pub fn power() -> Option<Power> { None }
-    pub fn fullscreen() -> bool { false }
+    pub fn fullscreen(_was: Option<Full>) -> Option<Full> { None }
     pub fn foreground_debug() -> String { String::new() }
     pub fn cursor() -> Option<(i32, i32)> { None }
     pub fn focus_app(_aumid: &str) {}
@@ -969,7 +997,8 @@ mod stub {
     pub fn peripherals() -> PeripheralScan { PeripheralScan { note: "только Windows".into(), ..Default::default() } }
     pub fn power_action(_action: &str) {}
     pub fn screen_grab() -> Option<Shot> { None }
-    pub fn foreground_exe() -> Option<String> { None }
+    pub fn foreground_pid() -> Option<u32> { None }
+    pub fn process_path(_pid: u32) -> Option<String> { None }
     pub fn foreground_path() -> Option<String> { None }
     pub fn app_name(path: &str) -> String { path.rsplit(['\\', '/']).next().unwrap_or(path).trim_end_matches(".exe").to_string() }
     pub fn idle_ms() -> u32 { 0 }
@@ -996,10 +1025,37 @@ mod stub {
     pub fn set_clipboard_image(_shot: &Shot) -> bool { false }
     pub fn ocr(_shot: &Shot) -> Option<String> { None }
     pub fn ocr_best(_shot: &Shot) -> Option<(String, String)> { None }
+    pub fn read_langs() -> Vec<String> { Vec::new() }
+    pub fn add_english_reading() -> u32 { 1 }
     pub fn region_grab(_x: i32, _y: i32, _w: i32, _h: i32) -> Option<Shot> { None }
     pub fn window_at(_x: i32, _y: i32) -> isize { 0 }
     pub fn window_box(_hwnd: isize) -> Option<[i32; 4]> { None }
     pub fn window_app(_hwnd: isize) -> Option<String> { None }
+    pub fn window_scale(_hwnd: isize) -> Option<f64> { None }
+    #[derive(Clone, Debug, Default, Serialize)]
+    pub struct Checkup;
+    pub fn checkup() -> Checkup { Checkup }
+    pub fn checkup_set(_what: &str, _on: bool) -> bool { false }
+    pub fn rate_set(_device: &str, _hz: u32, _keep: bool) -> bool { false }
+    pub fn rate_back(_device: &str) -> bool { false }
+    pub fn rate_at(_r: [i32; 4]) -> Option<u32> { None }
+    pub fn on_hard_disk(_path: &str) -> Option<bool> { None }
+    pub fn main_monitor() -> Option<[i32; 4]> { None }
+    pub fn own_processes(root: u32) -> Vec<u32> { vec![root] }
+    pub fn thrift(_pids: &[u32], _on: bool) -> u32 { 0 }
+    pub fn let_go(_pids: &[u32]) -> u32 { 0 }
+    pub fn own_usage() -> (u32, u32) { (0, 0) }
+    #[derive(Default)]
+    pub struct Speaker;
+    impl Speaker {
+        pub fn mic() -> Self { Speaker }
+        pub fn read(&mut self, _check: bool) -> Option<Audio> { None }
+    }
+    pub struct FolderWatch;
+    impl FolderWatch {
+        pub fn names(_dir: &std::path::Path) -> Option<Self> { None }
+        pub fn wait(&self, _ms: u32) -> bool { false }
+    }
     pub fn window_alive(_hwnd: isize) -> bool { false }
     pub fn window_ours(_hwnd: isize) -> bool { false }
     #[derive(Default)]
@@ -1038,7 +1094,6 @@ mod stub {
     pub fn country() -> String { String::new() }
     pub fn handles_links(_protocol: &str) -> bool { false }
     pub fn ping_ms(_ip: [u8; 4], _timeout_ms: u32) -> Option<u32> { None }
-    pub fn foreground_game() -> Option<(u32, [i32; 4])> { None }
     pub fn pid_alive(_pid: u32) -> Option<bool> { None }
     pub fn close_politely(_name: &str, _pids: &[u32]) -> bool { false }
     pub fn bring_back(_path: &str) -> bool { false }

@@ -11,6 +11,9 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, W
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 
+mod coach;
+mod rest;
+
 /// Горячая клавиша «спрятать / показать».
 const HOTKEY: &str = "ctrl+shift+space";
 /// Горячая клавиша «открыть / закрыть мини-окно Claude».
@@ -61,8 +64,14 @@ struct Shared {
     game_mode: AtomicBool,
     /// Игра на весь экран прямо сейчас.
     game: Mutex<Option<GameNow>>,
-    /// Игровая строка видна (игра идёт, островок спрятан) и с какой стороны экрана: left · center · right.
-    bar: Mutex<(bool, String)>,
+    /// Последняя программа, про которую стало ясно, что это игра (номер процесса): вернулись в неё после Alt+Tab — ждать незачем.
+    game_sure: std::sync::atomic::AtomicU32,
+    /// Фильм, созвон или презентация на весь экран: островок спрятан совсем.
+    covered: AtomicBool,
+    /// Игровая строка: видна ли, с какой стороны экрана и сколько ей нужно места.
+    bar: Mutex<Bar>,
+    /// Карточка раскрыта — нагрузку на компьютер мерить чаще.
+    watching: AtomicBool,
     /// Счётчик кадров включён на вкладке «Игра».
     fps_on: AtomicBool,
     /// Режим окна выделения области: area · text · qr · color.
@@ -88,6 +97,49 @@ struct Shared {
     mark: Mutex<Option<(saar_sys::Shot, Option<(i32, i32)>)>>,
     /// Закреплённые поверх окон снимки: имя окна и картинка.
     pins: Mutex<Vec<Pin>>,
+}
+
+/// Игровая строка: видна (игра идёт, островок спрятан), с какой стороны экрана (left · center · right) и размер окна под неё
+/// в логических пикселях.
+#[derive(Clone, Default, PartialEq)]
+struct Bar {
+    on: bool,
+    side: String,
+    size: (f64, f64),
+}
+
+/// Звонок потокам, которым пока нечего делать: ждать его дешевле, чем по нескольку раз в секунду спрашивать самим.
+struct Bell(Mutex<u64>, std::sync::Condvar);
+
+impl Bell {
+    fn ring(&self) {
+        *self.0.lock().unwrap() += 1;
+        self.1.notify_all();
+    }
+
+    /// Ждать следующего звонка, но не дольше max; heard — до какого звонка этот поток уже дослушал.
+    fn wait(&self, heard: &mut u64, max: Duration) {
+        let (count, _) = self.1.wait_timeout_while(self.0.lock().unwrap(), max, |count| *count == *heard).unwrap();
+        *heard = *count;
+    }
+}
+
+/// Что-то включили или выключили: игра, музыка, счётчик кадров, сообщения.
+static BELL: Bell = Bell(Mutex::new(0), std::sync::Condvar::new());
+
+/// Дело, которое в цикле нужно делать не на каждом круге.
+#[derive(Default)]
+struct Every(Option<Instant>);
+
+impl Every {
+    /// Пора ли, если делать раз в every (круги цикла чуть гуляют — десятая доля секунды не в счёт).
+    fn due(&mut self, every: Duration) -> bool {
+        let due = self.0.map_or(true, |at| at.elapsed() + Duration::from_millis(100) >= every);
+        if due {
+            self.0 = Some(Instant::now());
+        }
+        due
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -121,6 +173,7 @@ fn island_up(app: AppHandle) {
 
 /// Проверочный режим (для сборки на GitHub): SAAR_SELFTEST=путь — писать туда, что видит программа.
 fn selftest(line: impl AsRef<str>) {
+    coach::trail(line.as_ref());
     if let Ok(path) = std::env::var("SAAR_SELFTEST") {
         use std::io::Write;
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
@@ -144,6 +197,8 @@ fn boot() -> serde_json::Value {
         "sceneTest": std::env::var("SAAR_SCENE_TEST").is_ok(),
         // Проверка раздач на GitHub: спросить магазины сразу. Без этого в проверочном запуске раздачи молчат.
         "freeTest": std::env::var("SAAR_FREE_TEST").is_ok(),
+        // Советы для игр на GitHub: demo — пример ПК, у которого есть что исправить; real — проверить этот, не выжидая.
+        "coachTest": std::env::var("SAAR_COACH_TEST").unwrap_or_default(),
         // Проверка новогоднего отсчёта на GitHub: сделать вид, что до полуночи столько секунд (0 — как в жизни).
         "nyTest": std::env::var("SAAR_NY_TEST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
     })
@@ -274,11 +329,11 @@ fn mini_hide(app: &AppHandle) {
     let current = app.state::<Shared>().mini.lock().unwrap().take();
     if let Some((id, _)) = current {
         if let Some(site) = app.get_webview_window(&mini_label(&id)) {
-            let _ = site.hide();
+            rest::hide(&site);
         }
     }
     if let Some(shell) = app.get_webview_window("shell") {
-        let _ = shell.hide();
+        rest::hide(&shell);
     }
     app.state::<Shared>().mini_full.store(false, Ordering::Relaxed);
     mini_emit(app);
@@ -294,19 +349,22 @@ fn mini_peek(app: &AppHandle, show: bool) {
     }
 }
 
-/// Открыть мини-окно сервиса; если оно уже открыто — закрыть.
+/// Открыть мини-окно сервиса; если оно уже открыто — закрыть. Окно, закрытое совсем (rest.rs), откроется на прежнем месте.
 fn mini_toggle_now(app: &AppHandle, id: &str, url: &str, title: &str) {
+    let _turn = rest::TURN.lock().unwrap();
     if mini_current(app).map(|c| c.0 == id).unwrap_or(false) {
         return mini_hide(app);
     }
     if let Some((other, _)) = mini_current(app) {
         // Показано другое — убрать только его сайт, оболочка остаётся.
         if let Some(site) = app.get_webview_window(&mini_label(&other)) {
-            let _ = site.hide();
+            rest::hide(&site);
         }
     }
     let Some(shell) = mini_shell(app) else { return };
     let label = mini_label(id);
+    let back = rest::place(&label);
+    let url = back.as_deref().unwrap_or(url);
     let site = match app.get_webview_window(&label) {
         Some(site) => Some(site),
         None => match url.parse() {
@@ -336,16 +394,26 @@ fn mini_toggle_now(app: &AppHandle, id: &str, url: &str, title: &str) {
         Some(site) => {
             *app.state::<Shared>().mini.lock().unwrap() = Some((id.to_string(), title.to_string()));
             mini_layout(app, &site);
-            let _ = shell.show();
-            let _ = site.show();
+            rest::show(&shell);
+            rest::show(&site);
             let _ = site.set_focus();
         }
         None => {
             *app.state::<Shared>().mini.lock().unwrap() = None;
-            let _ = shell.hide();
+            rest::hide(&shell);
         }
     }
     mini_emit(app);
+}
+
+/// Уже созданное окно — на новый адрес; адрес, на котором окно закрылось раньше, больше не нужен.
+fn mini_go(app: &AppHandle, id: &str, url: &str) {
+    let label = mini_label(id);
+    let _turn = rest::TURN.lock().unwrap();
+    rest::place(&label);
+    if let Some(site) = app.get_webview_window(&label) {
+        let _ = site.eval(format!("location.href = {}", serde_json::to_string(url).unwrap_or_default()));
+    }
 }
 
 fn mini_site(app: &AppHandle) -> Option<WebviewWindow> {
@@ -380,9 +448,7 @@ fn mini_open(app: AppHandle, id: String, url: String, title: String) {
         }
         // В журнал — только есть ли готовый текст и его длина, без самого текста.
         selftest(format!("mini_open {id} q={} len={}", url.contains("?q="), url.len()));
-        if let Some(site) = app.get_webview_window(&mini_label(&id)) {
-            let _ = site.eval(&format!("location.href = {}", serde_json::to_string(&url).unwrap_or_default()));
-        }
+        mini_go(&app, &id, &url);
         if !mini_current(&app).map(|c| c.0 == id).unwrap_or(false) {
             mini_toggle_now(&app, &id, &url, &title);
         }
@@ -439,6 +505,14 @@ fn snip_window(app: &AppHandle) -> Option<WebviewWindow> {
         .ok()
 }
 
+/// Выделение закончено; окно ещё немного ждёт наготове (rest.rs).
+fn snip_hide(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("snip") {
+        let _ = window.hide();
+        rest::idle("snip");
+    }
+}
+
 /// Запомнить окно, где работают сейчас, — свои окна не в счёт.
 fn snip_front(app: &AppHandle) {
     let prev = saar_sys::foreground_window();
@@ -480,7 +554,11 @@ fn snip_start(app: AppHandle, mode: String) {
             snip_finish(&app, "full", [0.0; 4]);
             return;
         }
-        let Some(window) = snip_window(&app) else { return };
+        let turn = rest::TURN.lock().unwrap();
+        rest::awake("snip");
+        let window = snip_window(&app);
+        drop(turn);
+        let Some(window) = window else { return };
         if let Ok(Some(monitor)) = window.primary_monitor() {
             let _ = window.set_position(*monitor.position());
             let _ = window.set_size(*monitor.size());
@@ -498,9 +576,7 @@ fn snip_mode(state: State<Shared>) -> String {
 
 #[tauri::command]
 fn snip_cancel(app: AppHandle) {
-    if let Some(window) = app.get_webview_window("snip") {
-        let _ = window.hide();
-    }
+    snip_hide(&app);
     if app.state::<Shared>().snip.lock().unwrap().as_str() == "ask" {
         // Передумал показывать экран — мини-окно возвращается как было.
         ASK_CLAUDE.store(false, Ordering::Relaxed);
@@ -630,9 +706,7 @@ fn ask_show(app: &AppHandle, ok: bool, text: bool) {
             let _ = site.set_focus();
         }
     } else {
-        if let Some(site) = app.get_webview_window(&mini_label("claude")) {
-            let _ = site.eval(&format!("location.href = {}", serde_json::to_string(CLAUDE_URL).unwrap_or_default()));
-        }
+        mini_go(app, "claude", CLAUDE_URL);
         mini_toggle_now(app, "claude", CLAUDE_URL, "Claude");
     }
     if ok {
@@ -698,7 +772,7 @@ fn snip_grab(app: &AppHandle, mode: &str, r: [f64; 4], island: bool, overlay: bo
     let shot = saar_sys::screen_grab();
     if let Some(main) = &main {
         // При фильме на весь экран островок и был спрятан; в игре его окно — это игровая строка.
-        if !saar_sys::fullscreen() || app.state::<Shared>().game.lock().unwrap().is_some() {
+        if !app.state::<Shared>().covered.load(Ordering::Relaxed) {
             let _ = main.show();
             let _ = main.set_always_on_top(true);
         }
@@ -716,9 +790,7 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
     // (WDA_EXCLUDEFROMCAPTURE) нельзя: спрятанное и показанное снова, такое окно закрывает снимок экрана чёрным.
     let tr = mode == "tr";
     if !tr {
-        if let Some(window) = app.get_webview_window("snip") {
-            let _ = window.hide();
-        }
+        snip_hide(app);
         if mode != "ask" {
             snip_back();
         }
@@ -1367,6 +1439,9 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
     let mut closed: Option<std::time::Instant> = None;
     let _ = app.emit("live-on", serde_json::json!({ "app": place.app }));
     while ours() {
+        if READ_FRESH.swap(false, Ordering::Relaxed) {
+            (reader, last) = (saar_sys::Reader::new(), Vec::new());
+        }
         if LIVE_PAUSED.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(200));
             continue;
@@ -1572,9 +1647,7 @@ fn live_place(window: &WebviewWindow, r: [f64; 4]) -> Option<[f64; 4]> {
 /// Следить за местом, которое только что перевели (кнопка «Следить» у перевода).
 #[tauri::command(async)]
 fn live_here(app: AppHandle, x: f64, y: f64, w: f64, h: f64) {
-    if let Some(window) = app.get_webview_window("snip") {
-        let _ = window.hide();
-    }
+    snip_hide(&app);
     snip_back();
     live_start(&app, [x, y, w, h]);
 }
@@ -1702,11 +1775,62 @@ fn words_remove(app: AppHandle) {
     let _ = app.emit("words", serde_json::json!({ "state": "none" }));
 }
 
+/* ---------- чтение английского ---------- */
+
+/// Точнее всего английский читает английское распознавание Windows. В русской Windows его может не быть: тогда читает русское,
+/// буквы на место возвращает словарь (sys/src/lexicon.rs), но отдельное слово иногда путается. Добавляет его сама Windows —
+/// по кнопке и через окно «Разрешить внести изменения?».
+const READ_EN_ARG: &str = "--saar-read-en";
+static READ_BUSY: AtomicBool = AtomicBool::new(false);
+/// Чтение английского только что появилось: идущему переводу пора взять его.
+static READ_FRESH: AtomicBool = AtomicBool::new(false);
+
+fn reads_english() -> bool {
+    saar_sys::init_thread();
+    saar_sys::read_langs().iter().any(|l| l.starts_with("en"))
+}
+
+#[tauri::command(async)]
+fn read_state() -> serde_json::Value {
+    serde_json::json!({ "en": reads_english(), "busy": READ_BUSY.load(Ordering::Relaxed) })
+}
+
+/// Добавить чтение английского. Чем кончилось — событие «read»: { en, busy, error }.
+#[tauri::command]
+fn read_add(app: AppHandle) {
+    if READ_BUSY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let _ = app.emit("read", serde_json::json!({ "en": false, "busy": true }));
+        let result = saar_sys::run_elevated(&exe_path(), READ_EN_ARG, 45 * 60_000);
+        READ_BUSY.store(false, Ordering::Relaxed);
+        let en = reads_english();
+        READ_FRESH.store(en, Ordering::Relaxed);
+        selftest(format!("read add {result:?} en={en}"));
+        let error = match result {
+            _ if en => String::new(),
+            Err(1223) => "ты нажал «Нет», можно попробовать ещё раз".to_string(),
+            Ok(259) => "Windows всё ещё скачивает, загляни сюда позже".to_string(),
+            Ok(code) => format!("Windows не смогла его добавить (код {code:X})"),
+            Err(code) => format!("окно разрешения не открылось (код {code})"),
+        };
+        let _ = app.emit("read", serde_json::json!({ "en": en, "busy": false, "error": error }));
+    });
+}
+
 /* ---------- запись экрана ---------- */
 
+/// Окно островка. Оно одно на всю жизнь программы: спросить о нём главный поток достаточно один раз.
 fn main_hwnd(app: &AppHandle) -> isize {
     #[cfg(windows)]
-    return app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    {
+        static MAIN: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+        if MAIN.load(Ordering::Relaxed) == 0 {
+            MAIN.store(app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize), Ordering::Relaxed);
+        }
+        MAIN.load(Ordering::Relaxed)
+    }
     #[cfg(not(windows))]
     {
         let _ = app;
@@ -1826,6 +1950,8 @@ struct DayClock {
     count: u32,
     /// С какого момента он за компьютером без перерыва (для мягкого «пора размяться»).
     streak: Option<SystemTime>,
+    /// Первые секунды программы на весь экран: подтвердится, что это игра, — они достанутся ей.
+    early: u32,
 }
 
 fn days_load(app: &AppHandle) {
@@ -1857,13 +1983,13 @@ fn days_save(app: &AppHandle) {
 }
 
 /// Один замер раз в 5 секунд: за компьютером ли он, что на переднем плане, идёт ли игра, играет ли музыка.
-fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: bool, fullscreen: bool) {
+fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: Option<GameNow>, fullscreen: bool) {
     let now = SystemTime::now();
     let gap = clock.last.and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
     clock.last = Some(now);
     let idle = Duration::from_millis(saar_sys::idle_ms() as u64);
     // Игра или видео на весь экран — он здесь, даже если играет с геймпада и не трогает мышь.
-    let present = game || fullscreen;
+    let present = game.is_some() || fullscreen;
     let input_at = if present { now } else { now.checked_sub(idle).unwrap_or(now) };
     if let Some(seen) = clock.seen {
         // Вернулся после долгого перерыва (или ПК спал): интерфейс поздоровается, если сегодня ещё не здоровался.
@@ -1888,8 +2014,17 @@ fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: 
     // После сна в счёт идёт только один обычный промежуток: время сна — не время за компьютером.
     let secs = gap.min(Duration::from_secs(10)).as_secs() as u32;
     let active = present || idle < AWAY_AFTER;
+    let film = fullscreen && game.is_none();
+    // В счёт игры — только пока перед ним она сама: Discord на втором мониторе — это уже Discord.
+    let game = game.filter(|g| saar_sys::foreground_pid() == Some(g.pid));
+    let mut early = 0;
+    match &game {
+        Some(g) if g.sure => early = std::mem::take(&mut clock.early),
+        Some(_) => clock.early += secs,
+        None => clock.early = 0,
+    }
     let mut name = None;
-    if active {
+    if active && game.is_none() {
         if let Some(path) = saar_sys::foreground_path() {
             let exe = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
             // Впереди мини-окно Saar (Claude, сайт из дока) — считать по сервису, а не «Saar».
@@ -1903,8 +2038,9 @@ fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: 
     }
     let sample = saar_sys::day::Sample {
         active,
-        game: game.then(|| name.as_deref().unwrap_or("Игра")),
-        app: if game { None } else { name.as_deref() },
+        game: game.as_ref().filter(|g| g.sure).map(|g| g.name.as_str()),
+        early,
+        app: name.as_deref(),
         track,
     };
     let (date, hhmm) = day_now();
@@ -1916,7 +2052,7 @@ fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: 
     // Сводка сегодняшнего дня для «Главной» и вечерних итогов — раз в 30 секунд; на диск — раз в минуту.
     if clock.count % 6 == 1 {
         let streak = clock.streak.and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
-        day_emit(app, idle, streak, fullscreen && !game, clock.count % 24 == 1);
+        day_emit(app, idle, streak, film, clock.count % 24 == 1);
     }
     if clock.count % 12 == 0 {
         days_save(app);
@@ -2002,9 +2138,10 @@ fn current_version() -> &'static str {
     }
 }
 
-fn update_check_now(app: &AppHandle) {
+/// Спросить GitHub про новую версию. Ответ — удалось ли спросить.
+fn update_check_now(app: &AppHandle) -> bool {
     if UPDATING.load(Ordering::Relaxed) {
-        return;
+        return true;
     }
     let _ = app.emit("update", serde_json::json!({ "state": "checking" }));
     let payload = match saar_sys::update::latest() {
@@ -2024,7 +2161,9 @@ fn update_check_now(app: &AppHandle) {
             serde_json::json!({ "state": "error", "error": error })
         }
     };
+    let ok = payload["state"] != "error";
     let _ = app.emit("update", payload);
+    ok
 }
 
 /// Раздачи: что сейчас бесплатно в Epic и Steam. Спрашивает сами магазины (до минуты), поэтому не в главном потоке.
@@ -2211,7 +2350,11 @@ fn shelf_reveal(path: String) -> bool {
 /// Миниатюра: у фото и видео — превью, у остальных — значок типа файла.
 #[tauri::command(async)]
 fn shelf_thumb(path: String) -> Option<String> {
-    saar_sys::file_thumb(&path, 128).map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+    let png = saar_sys::file_thumb(&path, 128);
+    if png.is_none() {
+        selftest(format!("thumb none {path}"));
+    }
+    png.map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
 /// Свой приёмник файлов на окне островка: тянешь файлы из Проводника — интерфейс узнаёт о них событием «file-drag».
@@ -2254,12 +2397,15 @@ fn shelf_drag(app: AppHandle, paths: Vec<String>) {
 #[tauri::command]
 fn peripherals_refresh(state: State<Shared>) {
     state.logi_refresh.store(true, Ordering::Relaxed);
+    BELL.ring();
 }
 
-/// Заряд устройств Logitech: раз в минуту, пока заряжается — раз в полминуты, по просьбе интерфейса — сразу.
+/// Заряд устройств Logitech: раз в минуту, пока заряжается — раз в полминуты, по просьбе интерфейса — сразу, а в игре —
+/// раз в пять минут: мышь там занята делом.
 fn logi_loop(app: AppHandle) {
     let mut last: Option<saar_sys::PeripheralScan> = None;
     let mut force = true;
+    let mut heard = 0;
     loop {
         let scan = saar_sys::peripherals();
         if force || last.as_ref() != Some(&scan) {
@@ -2269,13 +2415,13 @@ fn logi_loop(app: AppHandle) {
         let charging = scan.devices.iter().any(|d| d.charging);
         last = Some(scan);
         force = false;
-        let pause = if charging { 30 } else { 60 };
-        for _ in 0..pause {
-            std::thread::sleep(Duration::from_secs(1));
-            if app.state::<Shared>().logi_refresh.swap(false, Ordering::Relaxed) {
-                force = true;
-                break;
-            }
+        let read = Instant::now();
+        while !force {
+            let gaming = app.state::<Shared>().game.lock().unwrap().is_some();
+            let pause = Duration::from_secs(if gaming { 300 } else if charging { 30 } else { 60 });
+            let Some(left) = pause.checked_sub(read.elapsed()) else { break };
+            BELL.wait(&mut heard, left);
+            force = app.state::<Shared>().logi_refresh.swap(false, Ordering::Relaxed);
         }
     }
 }
@@ -2295,28 +2441,38 @@ const FPS_SESSION: &str = "SaarFPS";
 /// В игре: Ctrl+Shift+← → двигают строку, ↑ ↓ — больше или меньше данных. Только пока идёт игра.
 const BAR_KEYS: [&str; 4] = ["ctrl+shift+ArrowLeft", "ctrl+shift+ArrowRight", "ctrl+shift+ArrowUp", "ctrl+shift+ArrowDown"];
 
-/// Игра на весь экран: процесс, имя exe и монитор (x, y, ширина, высота в пикселях экрана).
+/// Игра на весь экран: процесс, имя exe, название и монитор (x, y, ширина, высота в пикселях экрана).
 #[derive(Clone, Debug)]
 struct GameNow {
     pid: u32,
-    monitor: Option<[i32; 4]>,
+    exe: String,
+    name: String,
+    monitor: [i32; 4],
+    since: Instant,
+    /// На весь экран уже минуту (GAME_SURE) — точно игра, а не просмотрщик или загрузчик: её запоминаем и считаем в «День в цифрах».
+    sure: bool,
 }
 
-/// Игровая строка: видна ли (в игре и островок спрятан) и с какой стороны экрана.
+/// Через сколько программа на весь экран считается игрой; в проверочном запуске ждать минуту незачем.
+fn game_sure_after() -> Duration {
+    Duration::from_secs(if std::env::var("SAAR_SELFTEST").is_ok() { 10 } else { saar_sys::day::GAME_SURE as u64 })
+}
+
+/// Игра ли это — по имени файла: страница перепроверяет «последнюю игру», сохранённую прежней версией.
 #[tauri::command]
-fn game_bar(app: AppHandle, state: State<Shared>, on: bool, side: String) {
+fn is_game(exe: String) -> bool {
+    saar_sys::who::who(&exe) == saar_sys::Who::Game
+}
+
+/// Игровая строка: видна ли (в игре и островок спрятан), с какой стороны экрана и сколько места ей нужно.
+#[tauri::command]
+fn game_bar(app: AppHandle, state: State<Shared>, on: bool, side: String, w: f64, h: f64) {
     let side = if matches!(side.as_str(), "left" | "right") { side } else { "center".to_string() };
-    let changed = {
-        let mut bar = state.bar.lock().unwrap();
-        let changed = bar.0 != on || bar.1 != side;
-        *bar = (on, side.clone());
-        changed
-    };
-    if changed {
-        selftest(format!("bar on={on} side={side}"));
-        if let Some(window) = app.get_webview_window("main") {
-            place(&window);
-        }
+    let bar = Bar { on, side, size: (w.clamp(60.0, WINDOW.0), h.clamp(20.0, WINDOW.1)) };
+    let was = std::mem::replace(&mut *state.bar.lock().unwrap(), bar.clone());
+    if was != bar {
+        selftest(format!("bar on={on} side={} room={:.0}x{:.0}", bar.side, bar.size.0, bar.size.1));
+        place(&app);
     }
 }
 
@@ -2324,6 +2480,7 @@ fn game_bar(app: AppHandle, state: State<Shared>, on: bool, side: String) {
 #[tauri::command]
 fn fps_enable(state: State<Shared>, on: bool) {
     state.fps_on.store(on, Ordering::Relaxed);
+    BELL.ring();
 }
 
 /// PresentMon кладёт рядом с программой установщик: bin\PresentMon.exe.
@@ -2379,6 +2536,8 @@ struct FpsFeed {
 struct FpsRun {
     child: std::process::Child,
     target: String,
+    /// Процесс игры — ему кадры и пойдут в «Разбор игры».
+    game: u32,
     feed: Arc<Mutex<FpsFeed>>,
     started: Instant,
     /// Только кадры, без слежения до экрана: так PresentMon видит кадры там, где полное слежение
@@ -2390,7 +2549,7 @@ struct FpsRun {
 const FPS_LITE_AFTER: Duration = Duration::from_secs(8);
 
 /// Запустить PresentMon для игры: target — id процесса (или имя exe — только в проверочном запуске).
-fn fps_start(tool: &std::path::Path, target: &str, lite: bool) -> Result<FpsRun, String> {
+fn fps_start(tool: &std::path::Path, target: &str, game: u32, lite: bool) -> Result<FpsRun, String> {
     use std::io::BufRead;
     use std::process::Stdio;
     let mut cmd = std::process::Command::new(tool);
@@ -2432,11 +2591,20 @@ fn fps_start(tool: &std::path::Path, target: &str, lite: bool) -> Result<FpsRun,
             }
         });
     }
-    Ok(FpsRun { child, target: target.to_string(), feed, started: Instant::now(), lite })
+    Ok(FpsRun { child, target: target.to_string(), game, feed, started: Instant::now(), lite })
+}
+
+/// Счётчик останавливается (игру закрыли или свернули) — его кадры остаются для «Разбора игры».
+fn fps_keep(run: &FpsRun) {
+    let frames = run.feed.lock().unwrap().frames.as_mut().map(|f| f.take_tally());
+    if let Some(frames) = frames {
+        coach::play(run.game, |game| game.frames.add(&frames));
+    }
 }
 
 /// Остановить PresentMon. Сеанс ETW переживает убитый процесс — закрываем его отдельной командой.
 fn fps_stop(tool: &std::path::Path, mut run: FpsRun) {
+    fps_keep(&run);
     let _ = run.child.kill();
     let _ = run.child.wait();
     let mut cmd = std::process::Command::new(tool);
@@ -2466,6 +2634,7 @@ fn fps_loop(app: AppHandle) {
     let mut emitted_at = Instant::now();
     let mut logged_at = Instant::now();
     let mut said = String::new();
+    let mut heard = 0;
     // Игра (процесс), для которой полное слежение не дало кадров: дальше — «только кадры».
     let mut lite_for: Option<String> = None;
     // Состояние без цифр («нет разрешения», «нет счётчика») — один раз, а не каждые полсекунды.
@@ -2477,8 +2646,14 @@ fn fps_loop(app: AppHandle) {
         }
     };
     loop {
-        std::thread::sleep(Duration::from_millis(250));
         let state = app.state::<Shared>();
+        if run.is_none() && (state.game.lock().unwrap().is_none() || !state.fps_on.load(Ordering::Relaxed)) {
+            said.clear();
+            lite_for = None;
+            BELL.wait(&mut heard, Duration::from_secs(60));
+            continue;
+        }
+        std::thread::sleep(Duration::from_millis(250));
         let game = state.game.lock().unwrap().clone();
         // В проверочном запуске на машине сборки «игра» ничего не рисует — можно считать кадры другой программы.
         let want = match (&game, state.fps_on.load(Ordering::Relaxed)) {
@@ -2504,7 +2679,7 @@ fn fps_loop(app: AppHandle) {
         if run.is_none() && Instant::now() >= retry_at {
             let target = want.clone().unwrap_or_default();
             match saar_sys::perf_access() {
-                "ok" => match fps_start(&tool, &target, lite_for.as_deref() == Some(target.as_str())) {
+                "ok" => match fps_start(&tool, &target, game.as_ref().map_or(0, |g| g.pid), lite_for.as_deref() == Some(target.as_str())) {
                     Ok(r) => {
                         selftest(format!("fps start target={target} lite={}", r.lite));
                         say(&app, &mut said, "wait", "");
@@ -2528,6 +2703,7 @@ fn fps_loop(app: AppHandle) {
             let notes = r.feed.lock().unwrap().notes.join(" / ");
             let denied = notes.to_lowercase().contains("access denied");
             selftest(format!("fps exited {status:?}: {notes}"));
+            fps_keep(r);
             run = None;
             said.clear();
             say(&app, &mut said, if denied { "denied" } else { "stopped" }, &notes.chars().take(300).collect::<String>());
@@ -2580,11 +2756,13 @@ fn tcp_ping(addr: &str) -> Option<u32> {
 /// Пинг до сервера самой игры показывает игра — у каждой свой сервер и свой способ связи.
 fn ping_loop(app: AppHandle) {
     let mut logged = 0;
+    let mut heard = 0;
     loop {
-        std::thread::sleep(Duration::from_secs(2));
-        if app.state::<Shared>().game.lock().unwrap().is_none() {
+        let Some(pid) = app.state::<Shared>().game.lock().unwrap().as_ref().map(|g| g.pid) else {
+            BELL.wait(&mut heard, Duration::from_secs(60));
             continue;
-        }
+        };
+        std::thread::sleep(Duration::from_secs(2));
         let (ms, via) = match saar_sys::ping_ms([1, 1, 1, 1], 1000) {
             Some(ms) => (Some(ms), "icmp"),
             None => (tcp_ping("1.1.1.1:443"), "tcp"),
@@ -2593,6 +2771,7 @@ fn ping_loop(app: AppHandle) {
             logged += 1;
             selftest(format!("ping ms={ms:?} via={via}"));
         }
+        coach::play(pid, |game| game.heard(ms));
         let _ = app.emit("ping", serde_json::json!({ "ms": ms, "via": via }));
     }
 }
@@ -2705,26 +2884,15 @@ fn power_get() -> Option<String> {
     guid
 }
 
-/// Вернуть схему питания, что была до игры; в проверочном запуске только записывается в журнал.
+/// Включить схему питания: вернуть ту, что была до игры, или исправить из «Проверки ПК». В проверочном запуске только
+/// записывается в журнал — кроме части про советы: там схема меняется по-настоящему.
 #[tauri::command(async)]
 fn power_set(guid: String) -> bool {
     selftest(format!("power_set {guid}"));
-    if std::env::var("SAAR_SELFTEST").is_ok() {
+    if std::env::var("SAAR_SELFTEST").is_ok() && std::env::var("SAAR_COACH_TEST").as_deref() != Ok("real") {
         return true;
     }
     saar_sys::power_set(&guid)
-}
-
-/// Браузеры, плееры, звонки и программы на весь экран — не игра: там островок прячется целиком.
-fn is_video_app(exe: &str) -> bool {
-    matches!(
-        exe,
-        "msedge.exe" | "chrome.exe" | "firefox.exe" | "opera.exe" | "opera_gx.exe" | "brave.exe" | "vivaldi.exe" | "browser.exe" | "vlc.exe"
-            | "mpc-hc64.exe" | "mpc-hc.exe" | "mpc-be64.exe" | "potplayermini64.exe" | "wmplayer.exe" | "video.ui.exe" | "applicationframehost.exe"
-            | "powerpnt.exe" | "explorer.exe" | "discord.exe" | "telegram.exe" | "zoom.exe" | "ms-teams.exe" | "teams.exe" | "slack.exe"
-            | "skype.exe" | "whatsapp.exe" | "webex.exe" | "code.exe" | "figma.exe" | "acrobat.exe" | "photos.exe" | "microsoft.photos.exe"
-            | "steam.exe" | "steamwebhelper.exe"
-    )
 }
 
 /* ---------- док приложений ---------- */
@@ -2744,6 +2912,7 @@ async fn running_apps() -> Vec<serde_json::Value> {
 
 /// Быстрая строка: карточка открывается на «Главной», курсор сразу в строке — можно печатать.
 fn quick_open(app: &AppHandle) {
+    unbar(app);
     if let Some(window) = app.get_webview_window("main") {
         let own = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
         let prev = saar_sys::foreground_window();
@@ -2818,6 +2987,13 @@ fn quit(app: AppHandle) {
 #[tauri::command]
 fn dance(state: State<Shared>, on: bool) {
     state.dancing.store(on, Ordering::Relaxed);
+    BELL.ring();
+}
+
+/// Карточку раскрыли или свернули: пока на неё смотрят, нагрузка меряется раз в 2 секунды, иначе — раз в 10.
+#[tauri::command]
+fn stats_watch(state: State<Shared>, on: bool) {
+    state.watching.store(on, Ordering::Relaxed);
 }
 
 /// Положить текст обратно в буфер обмена (из истории).
@@ -2856,55 +3032,81 @@ fn quick_forget() {
     QUICK_PREV.store(0, Ordering::Relaxed);
 }
 
+/// Размер окна островка в логических пикселях — как в tauri.conf.json и в app.js (WIN_W, WIN_H).
+const WINDOW: (f64, f64) = (760.0, 740.0);
+
 /// Держать окно по центру верхнего края главного экрана
 /// (после смены разрешения, масштаба или монитора оно возвращается на место).
-/// В игре, пока видна только игровая строка, окно стоит в углу монитора с игрой — там, где строка не мешает.
-fn place(window: &WebviewWindow) {
-    let state = window.app_handle().state::<Shared>();
-    let (bar_on, side) = state.bar.lock().unwrap().clone();
-    let game_monitor = state.game.lock().unwrap().as_ref().and_then(|g| g.monitor);
-    let (Ok(size), Ok(now)) = (window.outer_size(), window.outer_position()) else { return };
-    let w = size.width as i32;
-    let (x, y) = match (bar_on, game_monitor) {
+/// В игре, пока видна только игровая строка, окно стоит в углу монитора с игрой — там, где строка не мешает, — и размером
+/// с саму строку: пустое прозрачное окно поверх игры Windows всё равно накладывала бы на каждый её кадр.
+fn place(app: &AppHandle) {
+    let hwnd = main_hwnd(app);
+    let state = app.state::<Shared>();
+    let bar = state.bar.lock().unwrap().clone();
+    let game = state.game.lock().unwrap().as_ref().map(|g| g.monitor);
+    let (Some(now), Some(scale)) = (saar_sys::window_box(hwnd), saar_sys::window_scale(hwnd)) else { return };
+    let size = |(w, h): (f64, f64)| ((w * scale).round() as i32, (h * scale).round() as i32);
+    let want = match (bar.on, game) {
         (true, Some([mx, my, mw, _])) => {
-            let x = match side.as_str() {
+            let (w, h) = size(bar.size);
+            let x = match bar.side.as_str() {
                 "left" => mx,
                 "right" => mx + mw - w,
                 _ => mx + (mw - w) / 2,
             };
-            (x, my)
+            [x, my, w, h]
         }
         _ => {
-            let Ok(Some(monitor)) = window.primary_monitor() else { return };
-            (monitor.position().x + (monitor.size().width as i32 - w) / 2, monitor.position().y)
+            let Some([mx, my, mw, _]) = saar_sys::main_monitor() else { return };
+            let (w, h) = size(WINDOW);
+            [mx + (mw - w) / 2, my, w, h]
         }
     };
-    if now.x != x || now.y != y {
-        let _ = window.set_position(PhysicalPosition::new(x, y));
+    if now != want {
+        saar_sys::place_window(hwnd, want[0], want[1], want[2], want[3]);
     }
 }
 
-/// Пропускать клики сквозь окно везде, кроме самого островка.
+/// Островок возвращается из строки: окно — сразу прежнее, чтобы капсула и карточка появились уже на своём месте.
+fn unbar(app: &AppHandle) {
+    let was = std::mem::take(&mut app.state::<Shared>().bar.lock().unwrap().on);
+    if was {
+        place(app);
+    }
+}
+
+/// Пропускать клики сквозь окно везде, кроме самого островка. Курсор далеко — смотрим реже: пока он доедет, успеем.
+/// Заодно, раз уж проснулись, — язык ввода и Caps Lock.
 fn hit_loop(app: AppHandle) {
     let mut ignoring: Option<bool> = None;
+    let mut keys = Keys::default();
+    let mut keys_at = Every::default();
+    let mut wait = 25;
     loop {
-        std::thread::sleep(Duration::from_millis(25));
-        let Some(window) = app.get_webview_window("main") else { continue };
-        let Some((cx, cy)) = saar_sys::cursor() else { continue };
-        let (Ok(pos), Ok(scale)) = (window.outer_position(), window.scale_factor()) else { continue };
+        std::thread::sleep(Duration::from_millis(wait));
+        wait = 200;
+        let gaming = app.state::<Shared>().game.lock().unwrap().is_some();
+        if !gaming && keys_at.due(Duration::from_millis(200)) {
+            keys.look(&app);
+        }
+        let hwnd = main_hwnd(&app);
+        let (Some((cx, cy)), Some(at), Some(scale)) = (saar_sys::cursor(), saar_sys::window_box(hwnd), saar_sys::window_scale(hwnd)) else { continue };
         let [x, y, w, h] = *app.state::<Shared>().rect.lock().unwrap();
-        let left = pos.x as f64 + x * scale;
-        let top = pos.y as f64 + y * scale;
-        let inside = (cx as f64) >= left
-            && (cx as f64) < left + w * scale
-            && (cy as f64) >= top
-            && (cy as f64) < top + h * scale;
+        let (left, top, w, h) = (at[0] as f64 + x * scale, at[1] as f64 + y * scale, w * scale, h * scale);
+        // Сколько пикселей от курсора до островка по каждой оси; ноль — он внутри.
+        let (dx, dy) = ((left - cx as f64).max(cx as f64 - (left + w - 1.0)).max(0.0), (top - cy as f64).max(cy as f64 - (top + h - 1.0)).max(0.0));
+        let inside = w > 0.0 && h > 0.0 && dx == 0.0 && dy == 0.0;
+        // Быстрый рывок мыши — около 5 пикселей за миллисекунду.
+        if w > 0.0 && h > 0.0 {
+            wait = (dx.max(dy) / 5.0).clamp(25.0, 150.0) as u64;
+        }
         if ignoring != Some(!inside) {
+            let Some(window) = app.get_webview_window("main") else { continue };
             if window.set_ignore_cursor_events(!inside).is_ok() {
                 ignoring = Some(!inside);
                 // Ставшее сквозным окно не узнаёт, что мышь ушла (:hover залипает), — сказать интерфейсу самим.
                 let _ = app.emit_to("main", "hit", inside);
-                selftest(format!("hit: inside={inside} cursor=({cx},{cy}) rect=({left:.0},{top:.0},{:.0},{:.0})", w * scale, h * scale));
+                selftest(format!("hit: inside={inside} cursor=({cx},{cy}) rect=({left:.0},{top:.0},{w:.0},{h:.0})"));
             }
         }
     }
@@ -2914,12 +3116,13 @@ fn hit_loop(app: AppHandle) {
 fn level_loop(app: AppHandle) {
     saar_sys::init_thread();
     let mut meter: Option<saar_sys::Meter> = None;
+    let mut heard = 0;
     let mut opened = std::time::Instant::now();
     selftest(format!("probe meter={:?}", saar_sys::Meter::open().and_then(|m| m.peak())));
     loop {
         if !app.state::<Shared>().dancing.load(Ordering::Relaxed) {
             meter = None;
-            std::thread::sleep(Duration::from_millis(250));
+            BELL.wait(&mut heard, Duration::from_secs(60));
             continue;
         }
         // Устройство вывода могло смениться (наушники) — измеритель переоткрывается раз в 3 секунды.
@@ -2934,36 +3137,37 @@ fn level_loop(app: AppHandle) {
     }
 }
 
-/// Следить за музыкой, звуком, питанием и полноэкранным режимом.
 /* ---------- индикаторы в капсуле: язык ввода, Caps Lock, яркость ---------- */
 
-/// Язык ввода и Caps Lock: опрос 8 раз в секунду (пара дешёвых вызовов Windows).
+/// Язык ввода и Caps Lock (спрашивает hit_loop, пять раз в секунду — это пара дешёвых вызовов Windows; в игре молчит).
 /// Сменился язык в том же окне или нажат Caps Lock — капсула коротко покажет это.
 /// Смена окна с другой раскладкой — не событие: язык поменял не он, а Windows вместе с окном.
-fn kbd_loop(app: AppHandle) {
-    let mut last: Option<(u16, bool)> = None;
-    let mut last_fg = 0isize;
-    let mut names: std::collections::HashMap<u16, (String, String)> = std::collections::HashMap::new();
-    loop {
-        std::thread::sleep(Duration::from_millis(125));
-        let fg = saar_sys::foreground_window();
-        let same = fg == last_fg;
-        last_fg = fg;
-        if fg == 0 {
-            continue;
+#[derive(Default)]
+struct Keys {
+    last: Option<(u16, bool)>,
+    front: isize,
+    names: std::collections::HashMap<u16, (String, String)>,
+}
+
+impl Keys {
+    fn look(&mut self, app: &AppHandle) {
+        let front = saar_sys::foreground_window();
+        let same = front == std::mem::replace(&mut self.front, front);
+        if front == 0 {
+            return;
         }
         let (lang, caps) = saar_sys::keyboard();
-        if lang == 0 || last == Some((lang, caps)) {
-            continue;
+        if lang == 0 || self.last == Some((lang, caps)) {
+            return;
         }
-        let show = match last {
+        let show = match self.last {
             None => "",
             Some((_, was_caps)) if was_caps != caps => "caps",
             Some(_) if same => "lang",
             Some(_) => "",
         };
-        last = Some((lang, caps));
-        let (short, name) = names.entry(lang).or_insert_with(|| saar_sys::lang_name(lang)).clone();
+        self.last = Some((lang, caps));
+        let (short, name) = self.names.entry(lang).or_insert_with(|| saar_sys::lang_name(lang)).clone();
         selftest(format!("kbd lang={lang:04X} {short} caps={caps} show={show}"));
         let _ = app.emit("kbd", serde_json::json!({ "short": short, "name": name, "caps": caps, "show": show }));
     }
@@ -3031,8 +3235,26 @@ fn dl_loop(app: AppHandle) {
     // Новый файл пока без метки: Edge ставит её чуть позже, чем файл получает настоящее имя (21.12 на машине
     // проверки метку не застали дважды) — смотреть ещё 6 с. Имя файла → когда появился.
     let mut unmarked: std::collections::HashMap<String, Instant> = std::collections::HashMap::new();
+    let mut watch = saar_sys::FolderWatch::names(&dir);
+    selftest(format!("dl watch={}", watch.is_some()));
     loop {
-        std::thread::sleep(Duration::from_millis(if active.is_empty() && unmarked.is_empty() { 1500 } else { 1000 }));
+        if active.is_empty() && unmarked.is_empty() && known.is_some() {
+            // Тихо — ждать, пока Windows скажет, что в папке появился или пропал файл.
+            match &watch {
+                Some(w) => {
+                    if !w.wait(60_000) {
+                        continue;
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                None => {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    watch = saar_sys::FolderWatch::names(&dir);
+                }
+            }
+        } else if known.is_some() {
+            std::thread::sleep(Duration::from_millis(1000));
+        }
         let now = Instant::now();
         // Временные файлы сейчас: имя файла → (имя будущего файла, имя ещё не выбрано, размер).
         let mut temps: Vec<(String, String, bool, u64)> = Vec::new();
@@ -3042,7 +3264,10 @@ fn dl_loop(app: AppHandle) {
             for entry in read.flatten() {
                 let file = entry.file_name().to_string_lossy().to_string();
                 if let Some((name, unconfirmed)) = saar_sys::download_target(&file) {
-                    temps.push((file, name, unconfirmed, entry.metadata().map(|m| m.len()).unwrap_or(0)));
+                    // Размер — у самого файла: в списке папки Windows держит прежний, пока браузер не закроет файл,
+                    // и вместо «120 МБ · 9 МБ/с» всю загрузку стояло «0 Б · 0 КБ/с».
+                    let size = std::fs::metadata(entry.path()).map(|m| m.len()).unwrap_or(0);
+                    temps.push((file, name, unconfirmed, size));
                     continue;
                 }
                 let Ok(meta) = entry.metadata() else { continue };
@@ -3149,6 +3374,7 @@ fn dl_loop(app: AppHandle) {
             .filter(|(_, d)| now.duration_since(d.since) >= Duration::from_millis(900))
             .map(|(file, d)| {
                 let name = if d.unconfirmed { "" } else { d.name.as_str() };
+                selftest(format!("dl going name={name} size={} speed={}", d.size, d.speed.round()));
                 serde_json::json!({ "id": d.id, "name": name, "path": dir.join(file).to_string_lossy(), "size": d.size, "speed": d.speed.round() as u64 })
             })
             .collect();
@@ -3206,12 +3432,13 @@ fn toast_loop(app: AppHandle) {
     let mut last_err = String::new();
     let mut checked = Instant::now();
     let mut read_at = Instant::now();
+    let mut heard = 0;
     loop {
         let state = app.state::<Shared>();
         if !(test || state.toasts_on.load(Ordering::Relaxed)) {
             first = true;
             seen.clear();
-            std::thread::sleep(Duration::from_millis(1000));
+            BELL.wait(&mut heard, Duration::from_secs(60));
             continue;
         }
         match &watch {
@@ -3305,6 +3532,7 @@ fn toast_ask(app: &AppHandle) {
 #[tauri::command]
 fn toasts_enable(app: AppHandle, state: State<Shared>, on: bool) -> String {
     state.toasts_on.store(on, Ordering::Relaxed);
+    BELL.ring();
     let access = saar_sys::toast_access();
     *state.toast_access.lock().unwrap() = access.clone();
     selftest(format!("toasts enable on={on} access={access}"));
@@ -3324,19 +3552,27 @@ fn toast_open(aumid: String) {
     });
 }
 
+/// Следить за музыкой, звуком, питанием, буфером обмена и полноэкранным режимом. Круг — полсекунды, в игре — секунда;
+/// всё, что меняется редко или сейчас никому не нужно, спрашивается не на каждом круге.
 fn poll_loop(app: AppHandle) {
     saar_sys::init_thread();
+    let test = std::env::var("SAAR_SELFTEST").is_ok();
     let mut last_audio = None;
     let mut last_power = None;
+    let mut last_media: Option<Option<saar_sys::Media>> = None;
     let mut last_track = (String::new(), String::new());
-    let mut last_media_none = false;
-    let mut last_playing = false;
     let mut last_fg = String::new();
     let mut last_clip = saar_sys::clipboard_seq();
     let mut last_mic: Option<(Vec<String>, Option<bool>)> = None;
     selftest(format!("probe mic={:?} muted={:?} clip_seq={}", saar_sys::mics_in_use(), saar_sys::mic_muted(), last_clip));
-    let mut was_fullscreen = false;
-    let mut tick: u64 = 0;
+    let mut was_full = None;
+    let [mut stats_at, mut mic_at, mut sound_at, mut power_at, mut media_at, mut day_at, mut rest_at, mut thrift_at, mut over_at]: [Every; 9] = Default::default();
+    let (mut speaker, mut mic, mut player) = (saar_sys::Speaker::default(), saar_sys::Speaker::mic(), saar_sys::Player::default());
+    let mut watched = false;
+    let mut samples = 0;
+    let mut stats_last = Instant::now();
+    let mut thrifty = false;
+    let mut doze = rest::Doze::default();
     // «День в цифрах»: что играет сейчас и память замеров.
     let mut now_track: Option<String> = None;
     let mut day_clock = DayClock::default();
@@ -3348,26 +3584,38 @@ fn poll_loop(app: AppHandle) {
     selftest(format!("probe radios={:?}", saar_sys::radios()));
     selftest(format!("probe power={:?}", saar_sys::power()));
     selftest(format!("probe media={:?}", saar_sys::media()));
-    selftest(format!("probe fullscreen={} cursor={:?}", saar_sys::fullscreen(), saar_sys::cursor()));
+    selftest(format!("probe fullscreen={} cursor={:?}", saar_sys::fullscreen(None).is_some(), saar_sys::cursor()));
+    let secs = Duration::from_secs;
     loop {
-        std::thread::sleep(Duration::from_millis(500));
-        tick += 1;
         let state = app.state::<Shared>();
+        let playing = state.game.lock().unwrap().as_ref().map(|g| g.pid);
+        let gaming = playing.is_some();
+        std::thread::sleep(Duration::from_millis(if gaming { 1000 } else { 500 }));
         if state.resend.swap(false, Ordering::Relaxed) {
             last_audio = None;
             last_power = None;
+            last_media = None;
             last_track = (String::new(), String::new());
-            last_media_none = false;
             last_mic = None;
+            stats_at = Every::default();
         }
 
-        if tick % 4 == 0 {
+        // Нагрузка: на неё смотрят (карточка раскрыта или строка в игре) — раз в 2 с, иначе — раз в 10, только ради
+        // сообщений о перегреве и памяти.
+        let watching = gaming || state.watching.load(Ordering::Relaxed);
+        if stats_at.due(secs(if watching || samples < 2 { 2 } else { 10 })) || (watching && !watched) {
             let stats = monitor.sample();
-            if tick == 8 {
+            samples += 1;
+            if samples == 2 {
                 selftest(format!("probe stats={stats:?}"));
             }
             let _ = app.emit("stats", &stats);
+            if let Some(pid) = playing {
+                coach::play(pid, |game| game.tick(&stats, stats_last.elapsed().as_secs_f64()));
+            }
+            stats_last = Instant::now();
         }
+        watched = watching;
 
         // Буфер обмена: новый текст — в историю островка (хранится только в памяти программы).
         let seq = saar_sys::clipboard_seq();
@@ -3391,87 +3639,78 @@ fn poll_loop(app: AppHandle) {
             }
         }
 
-        if tick % 4 == 1 {
-            let mic = (saar_sys::mics_in_use(), saar_sys::mic_muted());
+        if mic_at.due(secs(if gaming { 4 } else { 2 })) {
+            let mic = (saar_sys::mics_in_use(), mic.read(true).map(|m| m.muted));
             if last_mic.as_ref() != Some(&mic) {
                 let _ = app.emit("mic", serde_json::json!({ "apps": mic.0, "muted": mic.1, "initial": last_mic.is_none() }));
                 last_mic = Some(mic);
             }
         }
 
-        let audio = saar_sys::audio();
-        if audio != last_audio {
-            // Первое значение — тихо, дальше — как событие.
-            let _ = app.emit("audio", serde_json::json!({ "value": audio, "initial": last_audio.is_none() }));
-            last_audio = audio;
+        // Туда ли идёт звук, сверяем раз в секунду, саму громкость — на каждом круге; в игре её показывать негде.
+        if !gaming {
+            let audio = speaker.read(sound_at.due(secs(1)));
+            if audio != last_audio {
+                // Первое значение — тихо, дальше — как событие.
+                let _ = app.emit("audio", serde_json::json!({ "value": audio, "initial": last_audio.is_none() }));
+                last_audio = audio;
+            }
         }
 
-        let power = saar_sys::power();
-        if power != last_power {
-            let _ = app.emit("power", serde_json::json!({ "value": power, "initial": last_power.is_none() }));
-            last_power = power;
+        if power_at.due(secs(2)) {
+            let power = saar_sys::power();
+            if power != last_power {
+                let _ = app.emit("power", serde_json::json!({ "value": power, "initial": last_power.is_none() }));
+                last_power = power;
+            }
         }
 
-        let fullscreen = saar_sys::fullscreen();
-        if tick % 4 == 0 && std::env::var("SAAR_SELFTEST").is_ok() {
+        let full = saar_sys::fullscreen(was_full);
+        let fullscreen = full.is_some();
+        if test {
             let now = saar_sys::foreground_debug();
             if now != last_fg {
                 selftest(format!("foreground={now}"));
                 last_fg = now;
             }
         }
-        if let Some(window) = app.get_webview_window("main") {
-            if fullscreen != was_fullscreen {
-                was_fullscreen = fullscreen;
-                selftest(format!("fullscreen={fullscreen}"));
-                if fullscreen {
-                    let exe = saar_sys::foreground_exe().unwrap_or_default();
-                    let game = app.state::<Shared>().game_mode.load(Ordering::Relaxed) && !is_video_app(&exe);
-                    selftest(format!("fullscreen exe={exe} game={game}"));
-                    if game {
-                        let found = saar_sys::foreground_game();
-                        selftest(format!("game monitor={:?}", found.map(|g| g.1)));
-                        *app.state::<Shared>().game.lock().unwrap() = Some(GameNow { pid: found.map_or(0, |g| g.0), monitor: found.map(|g| g.1) });
-                        bar_keys(&app, true);
-                        let _ = window.set_always_on_top(true);
-                        let _ = app.emit("game", serde_json::json!({ "on": true, "exe": exe, "pid": found.map_or(0, |g| g.0) }));
-                    } else {
-                        let _ = window.hide();
-                    }
-                } else {
-                    if app.state::<Shared>().game.lock().unwrap().take().is_some() {
-                        bar_keys(&app, false);
-                    }
-                    let _ = window.show();
-                    let _ = window.set_always_on_top(true);
-                    if app.state::<Shared>().recorder.lock().unwrap().is_some() {
-                        selftest(format!("rec island unseen={}", island_unseen(&app, true)));
-                    }
-                    let _ = app.emit("game", serde_json::json!({ "on": false }));
-                }
-            }
-            if !fullscreen || app.state::<Shared>().game.lock().unwrap().is_some() {
-                place(&window);
-            }
+        if full != was_full {
+            was_full = full;
+            selftest(format!("fullscreen={fullscreen}"));
+            full_screen(&app, full);
+        }
+        let sure = state.game.lock().unwrap().as_mut().filter(|g| !g.sure && g.since.elapsed() >= game_sure_after()).map(|g| {
+            g.sure = true;
+            (g.pid, g.exe.clone())
+        });
+        if let Some((pid, exe)) = sure {
+            state.game_sure.store(pid, Ordering::Relaxed);
+            selftest(format!("game sure exe={exe}"));
+            let _ = app.emit("game-sure", exe);
+        }
+        if !state.covered.load(Ordering::Relaxed) {
+            place(&app);
         }
 
-        if tick % 2 == 0 {
-            match saar_sys::media() {
-                Some(media) => {
-                    last_media_none = false;
-                    now_track = media.playing.then(|| {
-                        if media.artist.trim().is_empty() { media.title.clone() } else { format!("{} — {}", media.artist.trim(), media.title.trim()) }
+        // Играет — раз в секунду (место в песне), на паузе и в игре — реже; одно и то же второй раз не шлём.
+        let paused = last_media.as_ref().is_some_and(|m| m.as_ref().is_some_and(|m| !m.playing));
+        if media_at.due(secs(if gaming || paused { 2 } else { 1 })) {
+            let media = player.now();
+            if last_media.as_ref() != Some(&media) {
+                let playing = |m: &Option<saar_sys::Media>| m.as_ref().is_some_and(|m| m.playing);
+                if last_media.as_ref().map_or(playing(&media), |last| playing(last) != playing(&media)) {
+                    selftest(match &media {
+                        Some(m) => format!("media playing={} pos={} dur={}", m.playing, m.position_ms, m.duration_ms),
+                        None => "media none".to_string(),
                     });
-                    let track = (media.title.clone(), media.artist.clone());
-                    let _ = app.emit("media", &media);
-                    if media.playing != last_playing {
-                        last_playing = media.playing;
-                        selftest(format!("media playing={} pos={} dur={}", media.playing, media.position_ms, media.duration_ms));
-                    }
-                    if track != last_track {
-                        last_track = track;
+                }
+                let _ = app.emit("media", &media);
+                let track = media.as_ref().map(|m| (m.title.clone(), m.artist.clone())).unwrap_or_default();
+                if track != last_track {
+                    last_track = track;
+                    if let Some(m) = &media {
                         let art = saar_sys::media_art();
-                        selftest(format!("media track={:?} app={:?} art_bytes={:?}", last_track, media.app, art.as_ref().map(|a| a.len())));
+                        selftest(format!("media track={:?} app={:?} art_bytes={:?}", last_track, m.app, art.as_ref().map(|a| a.len())));
                         let art = art.map(|bytes| {
                             let mime = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else { "image/jpeg" };
                             format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
@@ -3479,22 +3718,105 @@ fn poll_loop(app: AppHandle) {
                         let _ = app.emit("media-art", art);
                     }
                 }
-                None => {
-                    now_track = None;
-                    if !last_media_none {
-                        last_media_none = true;
-                        last_track = (String::new(), String::new());
-                        let _ = app.emit("media", Option::<saar_sys::Media>::None);
-                    }
-                }
+                now_track = media.as_ref().filter(|m| m.playing).map(|m| {
+                    if m.artist.trim().is_empty() { m.title.clone() } else { format!("{} — {}", m.artist.trim(), m.title.trim()) }
+                });
+                last_media = Some(media);
             }
         }
 
-        if tick % 10 == 5 {
-            let game = app.state::<Shared>().game.lock().unwrap().is_some();
+        if day_at.due(secs(5)) {
+            let game = state.game.lock().unwrap().clone();
             day_sample(&app, &mut day_clock, now_track.as_deref(), game, fullscreen);
         }
+
+        if rest_at.due(secs(15)) {
+            rest::tick(&app, gaming);
+        }
+        let busy = state.watching.load(Ordering::Relaxed) || LIVE_ON.load(Ordering::Relaxed) || mini_current(&app).is_some() || state.recorder.try_lock().map_or(true, |rec| rec.is_some());
+        doze.tick(busy, gaming);
+
+        if over_at.due(secs(2)) {
+            coach::play_over(&app);
+        }
+
+        // Играют — процессор игре: Saar и его страницы работают в экономном режиме, пока им самим нечего делать на экране.
+        let want = gaming && state.bar.lock().unwrap().on && !LIVE_ON.load(Ordering::Relaxed) && state.recorder.lock().unwrap().is_none() && mini_current(&app).is_none();
+        if want != thrifty || (want && thrift_at.due(secs(30))) {
+            let own = saar_sys::own_processes(std::process::id());
+            let done = saar_sys::thrift(&own, want);
+            if want != thrifty {
+                selftest(format!("thrift on={want} processes={done}/{}", own.len()));
+                if let Some(window) = app.get_webview_window("main") {
+                    rest::lean(&window, want);
+                }
+            }
+            thrifty = want;
+        }
     }
+}
+
+/// На весь экран что-то открылось, сменилось другим или закрылось. Игра — островок сменяется строкой; фильм, созвон,
+/// презентация — прячется совсем, и страница об этом знает: рисовать ей пока не для кого.
+fn full_screen(app: &AppHandle, now: Option<saar_sys::Full>) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    let state = app.state::<Shared>();
+    let path = now.and_then(|full| saar_sys::process_path(full.pid)).unwrap_or_default();
+    let exe = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+    // Режим презентации — без программы (pid 0) и точно не игра.
+    let game = now.filter(|full| full.pid != 0 && state.game_mode.load(Ordering::Relaxed) && saar_sys::who::who(&exe) == saar_sys::Who::Game);
+    if now.is_some() {
+        selftest(format!("fullscreen exe={exe} game={}", game.is_some()));
+    }
+    let was = state.game.lock().unwrap().clone();
+    // Фильм на втором мониторе островку не мешает: он на главном.
+    let covered = game.is_none() && now.is_some_and(|full| full.pid == 0 || saar_sys::main_monitor().map_or(true, |main| main == full.monitor));
+    let was_covered = state.covered.swap(covered, Ordering::Relaxed);
+    let next = game.map(|full| {
+        // Та же игра сменила разрешение или монитор — она продолжается.
+        let same = was.as_ref().filter(|g| g.pid == full.pid);
+        GameNow {
+            pid: full.pid,
+            exe: exe.clone(),
+            name: if path.is_empty() { "Игра".to_string() } else { saar_sys::app_name(&path) },
+            monitor: full.monitor,
+            since: same.map_or_else(Instant::now, |g| g.since),
+            sure: same.is_some_and(|g| g.sure) || state.game_sure.load(Ordering::Relaxed) == full.pid,
+        }
+    });
+    // Сначала записать, потом звонить: кто проснётся раньше, увидит прежнее и проспит ещё минуту без FPS и пинга.
+    *state.game.lock().unwrap() = next;
+    if was.is_some() != game.is_some() {
+        BELL.ring();
+        bar_keys(app, game.is_some());
+    }
+    if let Some(full) = game {
+        selftest(format!("game monitor={:?}", full.monitor));
+        coach::play_open(full.pid, &exe, path, full.monitor);
+        if was_covered {
+            let _ = window.show();
+            let _ = app.emit_to("main", "unseen", false);
+        }
+        let _ = window.set_always_on_top(true);
+        let _ = app.emit("game", serde_json::json!({ "on": true, "exe": exe, "pid": full.pid }));
+        return;
+    }
+    if covered {
+        if was.is_some() {
+            let _ = app.emit("game", serde_json::json!({ "on": false }));
+        }
+        let _ = window.hide();
+        let _ = app.emit_to("main", "unseen", true);
+        return;
+    }
+    unbar(app);
+    let _ = window.show();
+    let _ = window.set_always_on_top(true);
+    if state.recorder.lock().unwrap().is_some() {
+        selftest(format!("rec island unseen={}", island_unseen(app, true)));
+    }
+    let _ = app.emit_to("main", "unseen", false);
+    let _ = app.emit("game", serde_json::json!({ "on": false }));
 }
 
 fn tray(app: &tauri::App) -> tauri::Result<()> {
@@ -3647,9 +3969,12 @@ fn phone_grant() -> serde_json::Value {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Копия, запущенная через окно UAC кнопкой «Разрешить» (счётчик кадров, телефон): только сделать это одно
+    // Копия, запущенная через окно UAC кнопкой «Разрешить» (счётчик кадров, телефон, чтение английского): только сделать это одно
     // и выйти — раньше, чем второй экземпляр успеет что-то открыть.
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == READ_EN_ARG) {
+        std::process::exit(saar_sys::add_english_reading() as i32);
+    }
     if args.iter().any(|a| a == PHONE_WALL_ARG) {
         std::process::exit(saar_sys::phone_wall_open(&exe_path()).err().map_or(0, |code| code.max(1) as i32));
     }
@@ -3669,14 +3994,15 @@ pub fn run() {
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, set_bar_rect, island_up, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
-            running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
-            salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
+            running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance, stats_watch,
+            salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, is_game, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, app_sounds, set_app_sound, music_duck, music_back, windows_ducking, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkeys, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
-            live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove
+            live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove, read_state, read_add,
+            coach::checkup, coach::checkup_set, coach::rate_try, coach::rate_keep, coach::own_size, coach::about
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -3696,6 +4022,8 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            std::sync::LazyLock::force(&coach::START);
+            coach::faults_watch(app.handle());
             // При самом первом запуске включить автозапуск; дальше решает галочка в трее.
             if let Ok(dir) = app.path().app_config_dir() {
                 let marker = dir.join("first-run-done");
@@ -3748,7 +4076,7 @@ pub fn run() {
             let _ = tray(app);
 
             if let Some(window) = app.get_webview_window("main") {
-                place(&window);
+                place(app.handle());
                 let _ = window.set_ignore_cursor_events(true);
                 let _ = window.show();
             }
@@ -3767,19 +4095,17 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || ping_loop(handle));
             let handle = app.handle().clone();
-            std::thread::spawn(move || kbd_loop(handle));
-            let handle = app.handle().clone();
             std::thread::spawn(move || dl_loop(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || toast_loop(handle));
-            // Новая версия на GitHub: первый раз — когда островок уже нарисован, дальше раз в 6 часов.
+            // Новая версия на GitHub: первый раз — когда островок уже нарисован, дальше раз в 6 часов (не было интернета — через 15 минут).
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let first = if std::env::var("SAAR_SELFTEST").is_ok() { 8 } else { 40 };
                 std::thread::sleep(Duration::from_secs(first));
                 loop {
-                    update_check_now(&handle);
-                    std::thread::sleep(UPDATE_EVERY);
+                    let ok = update_check_now(&handle);
+                    std::thread::sleep(if ok { UPDATE_EVERY } else { Duration::from_secs(15 * 60) });
                 }
             });
             // Свой приёмник файлов — когда окна WebView2 уже созданы.

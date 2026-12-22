@@ -14,13 +14,14 @@ const Snow = (() => {
     up.push(Math.max(1, Math.round(0.9 + Math.sin(i / 5.2 + a) * 0.9 + Math.sin(i / 2.1 + b) * 0.5)));
     down.push(Math.max(2, Math.round(2.1 + Math.sin(i / 3.4 + b) * 0.8 + Math.sin(i / 1.3 + a) * 0.6)));
   }
-  let flakes = [], lie = 0, want = false, waitAt = 0, running = false, last = 0, box = null, drawn = '', kind = '', gone = 0;
+  let flakes = [], lie = 0, want = false, waitAt = 0, running = false, last = 0, box = null, drawn = '', kind = '', gone = 0, stirred = 0;
   const rnd = (x, y) => x + Math.random() * (y - x);
 
   function size() {
     if (cv.width === Math.ceil(innerWidth / C) && cv.height === Math.ceil(innerHeight / C)) return;
     cv.width = Math.ceil(innerWidth / C); cv.height = Math.ceil(innerHeight / C);
     cv.style.width = cv.width * C + 'px'; cv.style.height = cv.height * C + 'px';
+    drawn = '';      // новый размер — холст пуст
   }
   // Где у капсулы край: по бокам она скруглена, на самом скруглении снег не лежит.
   function pile(draw) {
@@ -59,13 +60,12 @@ const Snow = (() => {
     lie = 0;
   }
   function tick(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    if (now - last < 30) { requestAnimationFrame(tick); return; }        // 30 кадров снегу хватает
+    const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     const open = kind === 'open' && box && NY.on() && Motion.on();
     if (open) {
       // Идёт лёгкий снег: хлопьев столько, чтобы не мешать читать.
-      const need = Math.min(46, Math.round(box.h / 13));
+      const need = lively() ? Math.min(46, Math.round(box.h / 13)) : 0;
       // Улетевшие сменяются новыми сверху, а пока карточка растёт — добавляются по всей её высоте.
       while (flakes.length < need) {
         const big = Math.random() < 0.3;
@@ -81,17 +81,22 @@ const Snow = (() => {
     gone = before - flakes.length;
     if (want && lie < 1 && now > waitAt) lie = Math.min(1, lie + dt / 2.2);
     render();
-    if (open || flakes.length || (want && lie < 1)) requestAnimationFrame(tick); else running = false;
+    if ((open && lively()) || flakes.length || (want && lie < 1)) later(open ? 62 : 28); else running = false;
   }
+  // Хлопья ложатся по клеткам в 2 px: в карточке они падают на клетку раз в 50–130 мс, и 16 кадров в секунду хватает.
+  const later = (ms) => setTimeout(() => requestAnimationFrame(tick), ms);
+  // Мышь не двигалась полминуты (карточку читают или забыли) — снег доидёт и перестанет, тронут — пойдёт снова.
+  const lively = () => Date.now() - stirred < 30e3;
   function run() { if (!running) { running = true; last = performance.now() - 40; requestAnimationFrame(tick); } }
 
   return {
     // Зовёт жидкий слой на каждом своём кадре: где сейчас капсула или карточка.
     follow(r, radius) {
-      const on = NY.on() && S.mode !== 'hidden';
+      const on = NY.on() && S.mode !== 'hidden' && !S.unseen;
       if (!on) { if (box) { box = null; flakes = []; lie = 0; want = false; drawn = ''; size(); render(); } return; }
       size();
       const mode = S.mode, was = kind;
+      if (mode !== was) stirred = Date.now();
       kind = mode; box = { x: r.left, y: r.top, w: r.width, h: r.height, r: radius };
       // Снег лежит, пока капсула спокойна: под музыку танцует, с контуром таймера и шапкой мини-окна — стряхивает.
       const calm = mode === 'compact' && r.height < 60 && !D.on && S.kind !== 'mini' && ring.style.opacity !== '1';
@@ -108,6 +113,7 @@ const Snow = (() => {
       if (key !== drawn) { drawn = key; render(); }
       if (Motion.on() && (mode === 'open' || flakes.length || (want && lie < 1))) run();
     },
+    wake() { stirred = Date.now(); if (!running && kind === 'open' && box && NY.on() && Motion.on()) run(); },
     state: () => ({ lie: +lie.toFixed(2), flakes: flakes.length, running, want }),
   };
 })();
@@ -160,7 +166,7 @@ function pageNy() {
     <div class="buttons"><button class="cap fill grow nygo" data-a="ny-salute">${icon('spark', 16)}${met ? 'Ещё салют' : 'Показать салют сейчас'}</button></div>
     ${nySet()}`;
 }
-const nySet = () => (NY.season() ? `<div class="set">${nyTree(18)}<span class="grow">Новогодний островок<small>${NY.on() && !Motion.on() ? 'снег лежит, но не идёт: движение выключено, оно — в «Настройках»' : 'шапка у жучка, снег, отсчёт и салют в полночь · 7 января уберётся сам'}</small></span><button class="switch ${NY.on() ? 'on' : ''}" data-a="ny-on" role="switch" aria-checked="${NY.on()}" aria-label="Новогодний островок"><i></i></button></div>` : '');
+const nySet = (where = 'в «Настройках»') => (NY.season() ? `<div class="set">${nyTree(18)}<span class="grow">Новогодний островок<small>${NY.on() && !Motion.on() ? `снег лежит, но не идёт: движение выключено, включить — ${where}` : 'шапка у жучка, снег, отсчёт и салют в полночь · 7 января уберётся сам'}</small></span><button class="switch ${NY.on() ? 'on' : ''}" data-a="ny-on" role="switch" aria-checked="${NY.on()}" aria-label="Новогодний островок"><i></i></button></div>` : '');
 
 const nyGreet = () => (!NY.on() ? '' : nyIs(11, 31) ? 'С наступающим!' : nyIs(0, 1) ? 'С Новым годом!' : '');
 const nyDate = () => { const { d } = nyParts(); return NY.on() && NY.left() > 0 && d > 0 ? ` · до Нового года ${nyDays(d)}` : ''; };

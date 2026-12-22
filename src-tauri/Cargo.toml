@@ -1,6 +1,6 @@
 [package]
 name = "saar"
-version = "0.36.0"
+version = "0.37.0"
 description = "Saar — островок для Windows"
 edition = "2021"
 
@@ -20,6 +20,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 saar-sys = { path = "sys" }
+
+# Те же версии, что у самого Tauri: попросить движок держать для закрытых окон меньше памяти (src/rest.rs).
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
 
 [profile.release]
 opt-level = "s"

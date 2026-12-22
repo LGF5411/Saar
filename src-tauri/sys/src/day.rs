@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 pub const KEEP_DAYS: usize = 35;
 /// Сколько программ, игр и песен держать за день: при переполнении отбрасываются самые короткие.
 const KEEP_NAMES: usize = 24;
+/// Сколько секунд программа должна пробыть на весь экран, чтобы считаться игрой.
+pub const GAME_SURE: u32 = 60;
 /// С какого часа начинается новый день.
 pub const DAY_STARTS: u32 = 5;
 
@@ -43,6 +45,8 @@ pub struct Sample<'a> {
     pub active: bool,
     /// Идёт игра: её название.
     pub game: Option<&'a str>,
+    /// Сколько секунд она шла до того, как стало ясно, что это игра: в счёт игр они идут, за компьютером уже посчитаны.
+    pub early: u32,
     /// Программа на переднем плане.
     pub app: Option<&'a str>,
     /// Играет музыка: «Исполнитель — Название».
@@ -54,6 +58,8 @@ pub struct Sample<'a> {
 #[serde(default)]
 pub struct Days {
     pub off: bool,
+    /// Записи до 0.37 уже почищены от «игр», которые играми не были.
+    pub tidy: bool,
     pub days: Vec<Day>,
 }
 
@@ -98,13 +104,32 @@ fn bump(map: &mut BTreeMap<String, u32>, key: &str, secs: u32) {
     }
 }
 
+impl Day {
+    /// До 0.37 игрой считалось всё, что на миг заняло весь экран: сам Saar, Проводник, рамка снимка. Меньше минуты за
+    /// день — это они.
+    fn tidy(&mut self) {
+        let mut brief = 0;
+        self.games.retain(|name, secs| {
+            let game = *secs >= GAME_SURE && name != "Saar";
+            brief += if game { 0 } else { *secs };
+            game
+        });
+        self.game = self.game.saturating_sub(brief);
+    }
+}
+
 impl Days {
     /// Прочитать сохранённое; битый или чужой файл — начать заново, а не падать.
     pub fn from_json(text: &str) -> Days {
-        serde_json::from_str(text).unwrap_or_default()
+        let mut days: Days = serde_json::from_str(text).unwrap_or_default();
+        if !std::mem::replace(&mut days.tidy, true) {
+            days.days.iter_mut().for_each(Day::tidy);
+        }
+        days
     }
 
-    pub fn to_json(&self) -> String {
+    pub fn to_json(&mut self) -> String {
+        self.tidy = true;
         serde_json::to_string(self).unwrap_or_default()
     }
 
@@ -134,8 +159,8 @@ impl Days {
             }
             day.last = hhmm.to_string();
             if let Some(game) = s.game {
-                day.game += secs;
-                bump(&mut day.games, game, secs);
+                day.game += secs + s.early;
+                bump(&mut day.games, game, secs + s.early);
             } else if let Some(app) = s.app {
                 bump(&mut day.apps, app, secs);
             }
@@ -261,11 +286,42 @@ mod tests {
         days.add("2026-12-21", "10:00", &Sample { active: true, app: Some("Блокнот"), ..Default::default() }, 30);
         let back = Days::from_json(&days.to_json());
         assert_eq!(back, days);
-        assert_eq!(Days::from_json(""), Days::default());
-        assert_eq!(Days::from_json("{не json"), Days::default());
+        assert!(Days::from_json("").days.is_empty());
+        assert!(Days::from_json("{не json").days.is_empty());
         // Старый или неполный файл: недостающее — по умолчанию.
         let partial = Days::from_json(r#"{"days":[{"date":"2026-12-20","pc":60}]}"#);
         assert_eq!(partial.days[0].pc, 60);
         assert!(!partial.off && partial.days[0].apps.is_empty());
+    }
+
+    #[test]
+    fn first_minute_joins_the_game_once_it_is_sure() {
+        let mut days = Days::default();
+        let d = "2026-12-21";
+        // Первая минута: он за компьютером, но игра ли это — ещё неизвестно.
+        for _ in 0..12 {
+            days.add(d, "20:00", &at(true), 5);
+        }
+        assert_eq!((days.get(d).unwrap().pc, days.get(d).unwrap().game), (60, 0));
+        days.add(d, "20:01", &Sample { active: true, game: Some("Terraria"), early: 60, ..Default::default() }, 5);
+        days.add(d, "20:01", &Sample { active: true, game: Some("Terraria"), ..Default::default() }, 5);
+        let day = days.get(d).unwrap();
+        assert_eq!((day.pc, day.game, day.games["Terraria"]), (70, 70, 70));
+    }
+
+    #[test]
+    fn old_brief_games_are_dropped_once() {
+        let mut days = Days::from_json(
+            r#"{"days":[{"date":"2026-12-20","pc":9000,"game":7498,"games":{"Counter-Strike 2":7378,"Проводник":55,"Игра":40,"Ножницы":25}},
+                        {"date":"2026-12-21","pc":500,"game":90,"games":{"Saar":90}}]}"#,
+        );
+        let day = days.get("2026-12-20").unwrap();
+        assert_eq!((day.pc, day.game, day.games.len()), (9000, 7378, 1));
+        let day = days.get("2026-12-21").unwrap();
+        assert_eq!((day.pc, day.game, day.games.len()), (500, 0, 0));
+        // Своё, уже новое, при следующем запуске не трогает.
+        days.add("2026-12-22", "20:00", &Sample { active: true, game: Some("Terraria"), ..Default::default() }, 5);
+        let again = Days::from_json(&days.to_json());
+        assert_eq!(again.get("2026-12-22").unwrap().games["Terraria"], 5);
     }
 }

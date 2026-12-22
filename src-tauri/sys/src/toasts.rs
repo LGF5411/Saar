@@ -105,43 +105,18 @@ pub fn toast_logo(id: u32) -> Option<Vec<u8>> {
 
 /// Ждать перемен в папке Windows с базой уведомлений (%LOCALAPPDATA%\Microsoft\Windows\Notifications):
 /// новое уведомление записывается туда — так Saar читает список по событию, а не каждую секунду.
-pub struct ToastWatch(windows::Win32::Foundation::HANDLE);
-
-unsafe impl Send for ToastWatch {}
+pub struct ToastWatch(crate::FolderWatch);
 
 impl ToastWatch {
     pub fn new() -> Option<Self> {
-        use windows::core::HSTRING;
-        use windows::Win32::Storage::FileSystem::{FindFirstChangeNotificationW, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE};
+        use windows::Win32::Storage::FileSystem::{FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE};
         let dir = std::env::var_os("LOCALAPPDATA")?;
         let dir = std::path::Path::new(&dir).join("Microsoft").join("Windows").join("Notifications");
-        if !dir.is_dir() {
-            return None;
-        }
-        let flags = FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_FILE_NAME;
-        let h = unsafe { FindFirstChangeNotificationW(&HSTRING::from(dir.as_os_str()), false, flags) }.ok()?;
-        Some(ToastWatch(h))
+        crate::FolderWatch::new(&dir, FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_FILE_NAME).map(ToastWatch)
     }
 
     /// true — в папке что-то записали; false — прошло ms без перемен.
     pub fn wait(&self, ms: u32) -> bool {
-        use windows::Win32::Foundation::WAIT_OBJECT_0;
-        use windows::Win32::Storage::FileSystem::FindNextChangeNotification;
-        use windows::Win32::System::Threading::WaitForSingleObject;
-        let hit = unsafe { WaitForSingleObject(self.0, ms) } == WAIT_OBJECT_0;
-        if hit {
-            unsafe {
-                let _ = FindNextChangeNotification(self.0);
-            }
-        }
-        hit
-    }
-}
-
-impl Drop for ToastWatch {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = windows::Win32::Storage::FileSystem::FindCloseChangeNotification(self.0);
-        }
+        self.0.wait(ms)
     }
 }

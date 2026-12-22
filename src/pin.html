@@ -54,6 +54,7 @@ addEventListener('wheel', (e) => {
   invoke('pin_zoom', { up, fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height });
 }, { passive: true });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('dragstart', (e) => e.preventDefault());      // двигаем окно, а не тянем из него картинку
 $('close').addEventListener('click', () => invoke('pin_close'));
 $('copy').addEventListener('click', () => { invoke('pin_copy').then((ok) => say(ok === false ? 'буфер занят' : 'скопировано')); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') invoke('pin_close'); });

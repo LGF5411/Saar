@@ -30,7 +30,7 @@ const GROUPS = [
   ['sys', 'cpu', 'Система', [['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['scenes', 'wand', 'Сценарии']]],
 ];
 // Страницы без своей подвкладки подсвечивают ту, из которой в них попадают.
-const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home' };
+const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home', checkup: 'game', play: 'game', report: 'settings' };
 const groupOf = (page) => GROUPS.find((g) => g[3].some((x) => x[0] === (PAGE_AS[page] || page))) || null;
 const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, tel: 316, call: 132, live: 236 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
@@ -118,6 +118,9 @@ const S = {
   live: null, liveCopied: 0,      // живой перевод — src/live.js, реплики только в памяти
   tel: { state: '', link: '', why: '' }, telNear: [], telMore: false, telBusy: false, telMsg: '', telGot: [], telIn: null, telTexts: [], telTook: {},      // телефон — src/phone.js, всё только в памяти
   freeOn: store.get('freeOn', true), free: store.get('free', { at: 0, list: [], errors: {} }), freeSeen: store.get('freeSeen', []), freeGot: store.get('freeGot', {}), freeLook: store.get('freeLook', []),
+  // Советы для игр (coach.js): что нашла проверка ПК, что поменяно отсюда, разборы последних игр и о чём уже сказал.
+  coachOn: store.get('coachOn', true), ck: null, ckTrial: null, ckMsg: '', ckDone: store.get('ckDone', {}), ckSaid: store.get('ckSaid', []),
+  plays: store.get('plays', []), play: 0, playSaid: store.get('playSaid', {}), report: null, reportDone: false, ownMb: 0,
   nyMet: store.get('nyMet', 0), nySaw: store.get('nySaw', false),      // Новый год (ny.js): какой уже встретили, смотрел ли салют сам
 };
 
@@ -169,10 +172,10 @@ async function findCity(name) {
   const hit = ((await r.json()).results || [])[0];
   return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude } : null;
 }
-let weatherBusy = false, rainTold = 0;
+let weatherBusy = false, weatherMiss = 0, weatherNext = 0, rainTold = 0;
 async function loadWeather() {
   if (weatherBusy) return;
-  weatherBusy = true;
+  weatherBusy = true; clearTimeout(weatherNext);
   try {
     if (!T) {            // просмотр в браузере: пример
       S.city = S.city || { name: 'Рига' };
@@ -211,12 +214,16 @@ async function loadWeather() {
       rainTold = Date.now();
       notify('rain', S.weather.t <= 0 ? 'snow' : 'rain', `${S.weather.t <= 0 ? 'Снег' : 'Дождь'} через ~${rainIn} мин`, S.city.name, 20 * 60e3);
     }
+    weatherMiss = 0;
   } catch (e) {
     invoke('note', { text: 'weather error ' + e });
+    // Saar запускается вместе с Windows и бывает раньше Wi-Fi: спросить снова через 4 секунды, потом всё реже.
+    weatherNext = setTimeout(loadWeather, Math.min(15 * 60e3, 4000 * 2 ** weatherMiss++));
   } finally {
     weatherBusy = false; render();
   }
 }
+window.addEventListener('online', () => loadWeather());
 
 /* ---------- устройства: куда идёт звук, заряд мыши Logitech ---------- */
 const outIcon = (name) => (/науш|headphone|headset|airpods|buds|гарнитур/i.test(name) ? 'headphones'
@@ -439,7 +446,7 @@ async function shelfRefresh(only) {
   list.forEach(shelfThumb);
 }
 // Миниатюры по три за раз; готовая сразу встаёт на место, без перерисовки всей карточки.
-const thumbQueue = [];
+const thumbQueue = [], thumbMiss = {};
 let thumbBusy = 0;
 function shelfThumb(path) {
   if (!T || isDemo || path in S.thumbs) return;
@@ -452,7 +459,7 @@ function pumpThumbs() {
     const path = thumbQueue.shift();
     thumbBusy++;
     invoke('shelf_thumb', { path }).then((url) => {
-      if (!url) return;
+      if (!url) { if ((thumbMiss[path] = (thumbMiss[path] || 0) + 1) < 4) delete S.thumbs[path]; return; }      // не вышло — спросить ещё, когда файл снова понадобится
       S.thumbs[path] = url;
       document.querySelectorAll('[data-thumb]').forEach((el) => { if (el.dataset.thumb === path) el.innerHTML = `<img src="${url}" alt="">`; });
     }).catch(() => {}).finally(() => { thumbBusy--; pumpThumbs(); });
@@ -510,6 +517,8 @@ function shelfRow() {
   return `<button class="devrow shelfrow" data-a="page" data-v="shelf" data-drag="every" title="Нажми — открыть полку · потяни — перенести все файлы">${icon('tray', 16)}<span class="grow">На полке ${files(S.shelf.length)}${liveShelf().length ? ' · ' + bytes(shelfSize()) : ''}</span><span class="sr-strip">${strip}</span></button>`;
 }
 // Тянем с полки наружу: после сдвига на 7 px отдаём перетаскивание Windows — дальше всё как в Проводнике.
+// Браузер сам умеет тянуть картинки — миниатюру он успевал утащить раньше, и файл с полки не переносился.
+document.addEventListener('dragstart', (e) => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.nodeName)) e.preventDefault(); });
 let shelfPress = null, shelfDragEnd = 0;
 document.addEventListener('pointerdown', (e) => {
   const el = e.button === 0 && e.target.closest('[data-drag]');
@@ -701,7 +710,7 @@ function quickTry(raw, again) {
     const v = Math.min(100, Number(m[1]));
     return { kind: 'vol', ic: 'volume', text: `Громкость: ${v}%`, hint: 'Enter — поставить', v };
   }
-  const mix = mixQuick(t) || liveQuick(t);
+  const mix = mixQuick(t) || liveQuick(t) || coachQuick(t);
   if (mix) return mix;
   if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(\d{1,2})\s*(?:мин\S*|хв\S*|m|min)?)?$/i))) {
     const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
@@ -784,7 +793,7 @@ function quickRun() {
   if (q.kind === 'askscreen') { done('askscreen'); setTimeout(() => invoke('snip_start', { mode: 'ask' }), 150); return true; }
   if (q.kind === 'claude') { if (el) el.value = ''; S.quick = null; tellClaude(q.q, 'quick'); return true; }
   // Открыла страницу — она остаётся, пока он не нажмёт Esc или другое окно (как сама строка).
-  if (q.kind === 'free' || q.kind === 'ny' || q.kind === 'phone') { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
+  if (['free', 'ny', 'phone', 'checkup', 'play', 'report'].includes(q.kind)) { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
   if (q.kind === 'app') { launchStart(q.app); return true; }
   return false;
 }
@@ -1019,7 +1028,7 @@ function barHTML(mode, d) {
 function gameBar() {
   if (!S.game) return;
   const html = barHTML(S.barMode, { stats: S.stats, fps: S.fps, ping: S.ping, periph: S.periph, power: S.power });
-  if (html !== barText) { barText = html; gamebar.innerHTML = html; barBox(); }
+  if (html !== barText) { barText = html; gamebar.innerHTML = html; syncBar(); }
 }
 // Где строка стоит в окне: перевод с экрана и живой перевод свою же строку не читают (island_shapes в lib.rs).
 let boxSent = '0,0,0,0';
@@ -1027,13 +1036,17 @@ function barBox() {
   const r = gamebar.getBoundingClientRect(), box = [r.x, r.y, r.width, r.height].map(Math.round);      // спрятана — нули
   if (String(box) !== boxSent) { boxSent = String(box); invoke('set_bar_rect', { x: box[0], y: box[1], w: box[2], h: box[3] }); }
 }
-// Окно в игре переезжает в угол монитора с игрой, пока видна только строка; показал островок — он снова по центру.
-let barSent = '';
+window.addEventListener('resize', () => { barBox(); flow(); });
+// Окно в игре — в углу монитора с игрой и размером с саму строку (place в lib.rs); показал островок — оно снова прежнее.
+// Место берётся с запасом: из-за каждой лишней цифры окно не дёргаем.
+let barSent = '', barRoom = [0, 0];
 function syncBar() {
   const on = !!(S.game && S.mode === 'hidden'), side = barSide();
   gamebar.dataset.side = side; gamebar.dataset.mode = S.barMode;
-  const key = `${on}:${side}`;
-  if (key !== barSent) { barSent = key; invoke('game_bar', { on, side }); }
+  const w = gamebar.offsetWidth + 16, h = gamebar.offsetHeight + 8;
+  if (on && gamebar.offsetWidth && (w > barRoom[0] || w < barRoom[0] - 120 || h !== barRoom[1])) barRoom = [Math.ceil(w / 20) * 20 + 20, h];
+  const key = `${on}:${side}:${barRoom}`;
+  if (key !== barSent) { barSent = key; invoke('game_bar', { on, side, w: barRoom[0], h: barRoom[1] }); }
   barBox();
 }
 // Место для игры (exe) или общее. Совпало с тем, что и так было бы, — своё место не хранится.
@@ -1053,12 +1066,19 @@ function setBarMode(mode) {
 listen('game', (e) => {
   const p = e.payload, on = p && typeof p === 'object' ? !!p.on : !!p;
   S.game = on;
-  if (on) { S.gameExe = (p && p.exe) || ''; S.fps = null; S.ping = null; if (S.gameExe) store.set('lastGame', S.gameExe); }      // имя игры остаётся после неё — для настроек на вкладке
+  if (on) { S.gameExe = (p && p.exe) || ''; S.fps = null; S.ping = null; } else S.gameExe = store.get('lastGame', '');
   if (on) gameStart(S.gameExe, (p && p.pid) || 0); else gameAt = 0;
   invoke('note', { text: 'game=' + S.game + (on ? ` exe=${S.gameExe} side=${barSide()} mode=${S.barMode}` : '') });
   if (S.game) setMode('hidden'); else if (S.mode === 'hidden') setMode('compact');
   barText = ''; gameBar(); layout();
 });
+// Пробыла на весь экран минуту — точно игра: её имя остаётся и после неё, для настроек на вкладке «Игра».
+listen('game-sure', (e) => { if (e.payload) store.set('lastGame', e.payload); });
+// До 0.37 «последней игрой» мог стать и сам Saar, и рамка снимка: сохранённое имя перепроверяется при запуске.
+function gameRecall() {
+  if (!S.gameExe || !T) return;
+  invoke('is_game', { exe: S.gameExe }).then((ok) => { if (ok === false && !S.game) { S.gameExe = ''; store.set('lastGame', ''); render(); } }).catch(() => {});
+}
 // Ctrl+Shift+стрелки в игре: ← → двигают строку (место запоминается для этой игры), ↑ ↓ — больше или меньше данных.
 listen('bar-key', (e) => {
   const k = e.payload;
@@ -1081,6 +1101,8 @@ listen('fps', (e) => {
   if (S.mode === 'open' && S.page === 'game') render();
 });
 listen('ping', (e) => { S.ping = e.payload; gameBar(); });
+listen('played', (e) => playGot(e.payload));
+listen('rate-back', () => ckRateBack());
 // Разрешение Windows на счётчик кадров и сам счётчик (PresentMon рядом с программой).
 function loadPm() {
   invoke('perf_access').then((r) => { if (r) { S.pmAccess = r.access; S.pmTool = !!r.tool; render(); } }).catch(() => {});
@@ -1144,6 +1166,7 @@ function barSettings() {
 function pageGame() {
   const sw = (a, on, label) => `<button class="switch ${on ? 'on' : ''}" data-a="${a}" role="switch" aria-checked="${!!on}" aria-label="${label}"><i></i></button>`;
   const mem = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' ГБ' : mb + ' МБ');
+  const share = (v) => (v >= 10 || v === 0 ? Math.round(v) : String(v).replace('.', ','));      // на 24 потоках и занятая программа берёт доли процента
   const rows = S.procs == null ? `<div class="hint pad">${icon('gauge', 13)}замеряю нагрузку…</div>`
     : !S.procs.length ? `<div class="hint pad">${icon('check', 13)}Тяжёлых программ в фоне нет</div>`
     : S.procs.map((p) => {
@@ -1151,10 +1174,11 @@ function pageGame() {
       // Сценарий «Игра»: отметить, что закрывать при запуске этой игры (саму игру — нельзя).
       const mine = S.sc.game && S.gameExe && p.name.toLowerCase() !== S.gameExe.toLowerCase(), can = mine && !p.keep, picked = can && (S.gameClose[S.gameExe] || []).includes(p.name);
       const pick = mine && p.keep ? '<span class="p-keep" title="Магазин игр или античит: закрыть его — закрыть и игру">нужна игре</span>' : can ? `<button class="cap small ${picked ? 'on' : ''}" data-a="game-pick" data-v="${esc(p.name)}" title="${picked ? 'Не закрывать' : 'Закрывать'} при запуске ${esc(gameName(S.gameExe))}">${icon(picked ? 'check' : 'gamepad', 14)}При игре</button>` : '';
-      return `<div class="proc"><span class="p-name">${esc(p.name.replace(/\.exe$/i, ''))}${p.count > 1 ? `<small>×${p.count}</small>` : ''}</span><span class="p-val">${icon('cpu', 13)}${p.cpu}%</span><span class="p-val">${icon('ram', 13)}${mem(p.ram_mb)}</span>${pick}<button class="cap small ${ask ? 'ask' : ''}" data-a="proc-close" data-v="${esc(p.name)}">${icon('x', 14)}${ask ? 'Точно закрыть?' : 'Закрыть'}</button></div>`;
+      return `<div class="proc"><span class="p-name">${esc(p.name.replace(/\.exe$/i, ''))}${p.count > 1 ? `<small>×${p.count}</small>` : ''}</span><span class="p-val">${icon('cpu', 13)}${share(p.cpu)}%</span><span class="p-val">${icon('ram', 13)}${mem(p.ram_mb)}</span>${pick}<button class="cap small ${ask ? 'ask' : ''}" data-a="proc-close" data-v="${esc(p.name)}">${icon('x', 14)}${ask ? 'Точно закрыть?' : 'Закрыть'}</button></div>`;
     }).join('');
   return `
     ${freeTop()}
+    ${coachTop()}
     <div class="set">${icon('gamepad', 18)}<span class="grow">Игровой режим<small>в игре вместо капсулы строка с FPS и нагрузкой, сообщения молчат; показать островок — Ctrl+Shift+Пробел</small></span>${sw('game-toggle', S.gameOn, 'Игровой режим')}</div>
     ${S.gameOn ? barSettings() : ''}
     <div class="set">${icon('bolt', 18)}<span class="grow">Максимальная производительность<small>${S.perfFail ? 'в этой Windows такой схемы питания нет — включить не удалось' : S.sc.game ? 'схема питания Windows — включить сейчас вручную' : 'схема питания Windows на время игры; потом выключи — меньше шума и нагрева'}</small></span>${sw('perf-toggle', S.perf, 'Максимальная производительность')}</div>
@@ -1296,10 +1320,12 @@ function ownShotOffer() {
   imageOffer(img, own);
 }
 // Запись экрана: строка с кнопкой, звук системы — переключателем; после записи — что получилось и куда.
+// Записали без звука — почему; 0x80070490 — Windows не нашла ни колонок, ни наушников.
+const recNote = (why) => (/0x80070490/.test(why) ? 'без звука: колонок и наушников нет' : `без звука: ${why}`);
 function recHTML() {
   const L = S.recLast;
   const last = L && L.ok ? `<div class="res"><div class="res-head">${icon('check', 16)}<b>Запись сохранена</b><span>${fmt(L.secs * 1000)} · ${bytes(L.size)}${L.audio ? ' · со звуком' : ''}</span></div>
-      <div class="res-sub">${icon('folder', 13)}${esc(L.path.split(/[\\/]/).slice(-2).join(' → '))}${L.note ? ` · ${esc(L.note)}` : ''}</div>
+      <div class="res-sub">${icon('folder', 13)}${esc(L.path.split(/[\\/]/).slice(-2).join(' → '))}${L.note ? ` · ${esc(recNote(L.note))}` : ''}</div>
       <div class="buttons"><button class="cap small" data-a="rec-open">${icon('open', 14)}Открыть</button><button class="cap small" data-a="rec-folder">${icon('folder', 14)}Папка</button><button class="cap small" data-a="rec-shelf">${icon('tray', 14)}На полку</button></div></div>`
     : L && !L.ok ? `<div class="res"><div class="res-head bad">${icon('info', 16)}<b>Запись не получилась</b><span>${esc(L.error || '')}</span></div></div>` : '';
   const on = !!S.rec;
@@ -1446,7 +1472,14 @@ function lyricTick() {
   next.textContent = at(i + 1);
   cur.classList.remove('in'); void cur.offsetWidth; cur.classList.add('in');
 }
-setInterval(lyricTick, 200);
+// Часы у текста идут, только пока карточка раскрыта (setMode).
+let lyrTimer = 0;
+function lyricRun() {
+  clearTimeout(lyrTimer);
+  if (S.mode !== 'open') return;
+  lyricTick();
+  lyrTimer = setTimeout(lyricRun, 200);
+}
 
 /* ---------- перемотка трека ---------- */
 // Полоску времени можно нажать или потянуть: плеер переходит на это место (если умеет).
@@ -1484,6 +1517,7 @@ function dayKey(d = new Date()) { const x = new Date(d.getTime() - 5 * 3600e3); 
 const hm = (secs) => { const m = Math.round((secs || 0) / 60); return m < 1 ? 'меньше минуты' : m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ' ' + (m % 60) + ' мин' : ''}`; };
 const hmShort = (secs) => { const m = Math.round((secs || 0) / 60); return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ' ' + (m % 60) + ' м' : ''}`; };
 const greet = (h = new Date().getHours()) => (h >= 5 && h < 12 ? 'Доброе утро' : h >= 12 && h < 17 ? 'Добрый день' : h >= 17 && h < 23 ? 'Добрый вечер' : 'Доброй ночи');
+const eveNow = (h = new Date().getHours()) => h >= 17 && h < 23;      // первый раз за день сел за ПК вечером — и планы на вечер
 const topOfMap = (map, n = 3) => Object.entries(map || {}).sort((a, b) => b[1] - a[1]).slice(0, n);
 function todayReminders() {
   const end = new Date(); end.setHours(23, 59, 59, 999);
@@ -1603,7 +1637,7 @@ function morningStory() {
   if (rems.length) lines.push(`напоминания: ${rems.map((r) => `${clock(new Date(r.at))} ${r.text}`).join('; ')}`);
   const y = dayOf(dayKey(new Date(Date.now() - 864e5)));
   if (y && y.pc >= 60) lines.push(`вчера за компьютером ${hm(y.pc)}${y.game >= 60 ? `, из них игры ${hm(y.game)}` : ''}`);
-  return `${greet()}! Помоги мне спланировать день. Сегодня ${date}.${lines.length ? '\n' + lines.map((l) => '— ' + l).join('\n') : ''}\nСпроси, что у меня сегодня главное, и давай вместе составим простой план.`;
+  return `${greet()}! Помоги мне спланировать ${eveNow() ? 'вечер' : 'день'}. Сегодня ${date}.${lines.length ? '\n' + lines.map((l) => '— ' + l).join('\n') : ''}\nСпроси, что у меня сегодня главное, и давай вместе составим простой план.`;
 }
 // Открыть Claude с готовым текстом (адрес claude.ai/new?q= только подставляет его в поле).
 function tellClaude(text, why) {
@@ -1680,8 +1714,8 @@ function pageHello(cur) {
     </div>
     <div class="tiles ${tiles.length === 3 ? 'three' : 'two'}">${tiles.join('')}</div>
     ${freeRow()}
-    <div class="buttons"><button class="cap claude grow" data-a="claude-plan" data-v="${cur.id}" title="Откроется чат с Claude: погода и напоминания уже в поле. Поправишь и отправишь сам">${bugIcon(22, 'hello')}Спланировать день с Claude</button>
-      <button class="cap" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего дня</button></div>`;
+    <div class="buttons"><button class="cap claude grow" data-a="claude-plan" data-v="${cur.id}" title="Откроется чат с Claude: погода и напоминания уже в поле. Поправишь и отправишь сам">${bugIcon(22, 'hello')}Спланировать ${eveNow() ? 'вечер' : 'день'} с Claude</button>
+      <button class="cap" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего ${eveNow() ? 'вечера' : 'дня'}</button></div>`;
 }
 function dayFoot() {
   if (S.dayOff) return '';
@@ -1934,6 +1968,7 @@ function gameOffer(g) {
   const back = [...g.closed.filter((c) => c.path), ...old.filter((c) => !g.closed.some((x) => x.name === c.name))];
   if (!back.length) return;
   S.gameBack = back;
+  if (S.mode !== 'open') S.notices = S.notices.filter((n) => n.key !== 'play');      // разбор этой игры — строкой в этой же карточке
   const names = closedNames(back);
   notify('game-over', 'gamepad', `Игра закрыта · ${gameName(g.exe)}`, `Вернуть ${names}?`, 30 * 60e3, true,
     { plan: g.plan != null, left: closedNames(g.left) });
@@ -1948,6 +1983,7 @@ function pageGameOver(cur) {
       <div class="art">${icon('gamepad', 26)}</div>
       <div class="grow"><div class="title">${esc(cur.n.title)}</div><div class="sub wrap">закрыто перед игрой: ${esc(closedNames(back))}${left ? ` · осталось открытым: ${esc(left)} — похоже, спрашивает про сохранение` : ''}${cur.n.plan ? ' · схема питания уже как была' : ''}</div></div>
     </div>
+    ${playLine()}
     <div class="buttons">
       <button class="cap fill grow" data-a="game-back" data-v="${cur.id}">${icon('restart', 16)}Вернуть ${back.length === 1 ? esc(closedNames(back)) : 'программы'}</button>
       <button class="cap" data-a="dismiss" data-v="${cur.id}">Не надо</button>
@@ -2243,6 +2279,7 @@ const HINTS = [
   { id: 'wheel', used: 'wheel', ic: 'up', title: 'Колесо мыши над островком', text: 'Вниз — раскрыть, вверх — свернуть и спрятать, вбок — листать задачи' },
   { id: 'color', used: 'color', ic: 'pipette', title: 'Пипетка: цвет с экрана', text: 'На «Экране» — «Цвет»: наведи на любой пиксель, HEX сразу в буфере', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'color' }) },
   { id: 'mark', used: 'mark', ic: 'marker', title: 'Стрелка на снимке, пароль размыт', text: 'Сними область: рядом с островком будет «Пометить». Рисуй, подписывай, размывай — или закрепи снимок поверх окон', try: 'Попробовать', run: () => markArea() },
+  { id: 'checkup', used: 'checkup', ic: 'gauge', title: 'Проверка ПК для игр', text: 'Монитор на полной частоте? Память на своей скорости? Saar посмотрит за секунду, и что можно — исправит кнопкой', try: 'Проверить', run: () => { go('checkup'); setMode('open'); } },
   { id: 'phone', used: 'phone', ic: 'phone', title: 'Фото с телефона — без проводов', text: 'Наведи камеру телефона на код: фото, файлы и текст пойдут в обе стороны по домашнему Wi-Fi', try: 'Показать код', run: () => { go('phone'); setMode('open'); } },
   { id: 'qr', used: 'qr', ic: 'qr', title: 'Ссылку — на телефон', text: 'Скопируй ссылку — в капле рядом с островком будет QR-код: наведи камеру телефона' },
   { id: 'remind', used: 'remind', ic: 'bell', title: 'Напоминания словами', text: '«напомни в 18:00 позвонить» или «через 20 мин выключить плиту» — в строке Alt+Пробел', try: 'Написать', run: () => quickOpen('напомни ') },
@@ -2357,7 +2394,7 @@ const QUICK_HELP = [
   ['timer', 'таймер 25', 'таймер 25'], ['focus', 'фокус 50', 'фокус 50', 'сообщения ждут'], ['bell', 'напомни в 18:00 позвонить', 'напомни в 18:00 …'],
   ['gauge', '15% от 2400', '15% от 2400'], ['gauge', '100 usd в eur', '100 usd в eur'], ['translate', 'перевод good morning', 'перевод good morning'],
   ['crop', 'перевод', 'перевод', 'с экрана'], ['translate', 'живой перевод', 'живой перевод', 'субтитры'], ['spark', 'claude ', 'claude …', 'вопрос Claude'], ['crop', 'claude экран', 'claude экран'], ['marker', 'пометки', 'пометки', 'стрелка, размыть'],
-  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['volume', 'громкость хром 30', 'громкость хром 30', 'одной программе'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
+  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['volume', 'громкость хром 30', 'громкость хром 30', 'одной программе'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['gauge', 'проверка пк', 'проверка пк', 'для игр'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
 ];
 
 /* ---------- загрузки из браузера ---------- */
@@ -2394,6 +2431,7 @@ listen('download-done', (e) => {
 listen('phone', (e) => telEvent(e.payload || {}));
 listen('words-ask', (e) => wordsAnswer(e.payload));
 listen('words', (e) => wordsEvent(e.payload));
+listen('read', (e) => { S.read = { ...e.payload, added: e.payload.en }; render(); });
 invoke('words_state').then((w) => { S.words = w || {}; }).catch(() => {});
 ['on', 'off', 'paused', 'wait', 'black', 'said'].forEach((name) => listen('live-' + name, (e) => liveEvent(name, e.payload == null ? {} : e.payload)));
 listen('download-gone', (e) => { S.dls = S.dls.filter((d) => d.id !== e.payload); if (S.current === 'dl' + e.payload) S.current = null; render(); });
@@ -2438,6 +2476,7 @@ function showMood() {
   // Вернулся после перерыва — жучок машет: рад видеть.
   if (Date.now() - lastTouch > 5 * 60e3 && Date.now() > petUntil) { petMood = 'hello'; petUntil = Date.now() + 2400; }
   lastTouch = Date.now();
+  Snow.wake();
 }, true));
 // Жучок следит глазами за курсором над островком.
 document.addEventListener('mousemove', (e) => {
@@ -2523,15 +2562,18 @@ function quietYield() {
   invoke('note', { text: `notice yield key=${cur.n.key} to=${live.kind}` });
   render();
 }
+let statsAt = 0;
 function watchStats(s) {
-  S.cpuHist.push(s.cpu); if (S.cpuHist.length > 60) S.cpuHist.shift();
-  S.gpuHist.push(s.gpu ? s.gpu.load : 0); if (S.gpuHist.length > 60) S.gpuHist.shift();
+  // Замеры приходят раз в 2 с, пока на них смотрят, и раз в 10 с, пока нет; точка графика — всегда 2 секунды.
+  const now = Date.now(), steps = Math.max(1, Math.min(60, Math.round((now - statsAt) / 2000)));
+  statsAt = now;
+  [[S.cpuHist, s.cpu], [S.gpuHist, s.gpu ? s.gpu.load : 0]].forEach(([hist, v]) => { for (let i = 0; i < steps; i++) hist.push(v); hist.splice(0, Math.max(0, hist.length - 60)); });
   const once = (key, cond, make) => {      // условие держится 20 с → одно сообщение в 15 минут
-    told[key] = told[key] || { n: 0, at: 0 };
-    told[key].n = cond ? told[key].n + 1 : 0;
-    if (told[key].n >= 10 && Date.now() - told[key].at > 15 * 60e3) { told[key].at = Date.now(); make(); }
+    told[key] = told[key] || { since: 0, at: 0 };
+    if (!cond) told[key].since = 0; else if (!told[key].since) told[key].since = now;
+    if (cond && now - told[key].since >= 19e3 && now - told[key].at > 15 * 60e3) { told[key].at = now; make(); }
   };
-  once('ram', s.ram >= 92, () => notify('ram', 'ram', `Память почти заполнена · ${s.ram}%`, `${s.ram_used_gb.toFixed(1)} из ${Math.round(s.ram_total_gb)} ГБ занято`));
+  once('ram', s.ram >= 92, () => notify('ram', 'ram', `Память почти заполнена · ${s.ram}%`, `${s.ram_used_gb.toFixed(1).replace('.', ',')} из ${Math.round(s.ram_total_gb)} ГБ занято`));
   once('gpu', s.gpu && s.gpu.temp >= 87, () => notify('gpu', 'temp', `Видеокарта нагрелась · ${s.gpu.temp}°`, s.gpu.name));
   once('cpu', s.cpu >= 97, () => notify('cpu', 'cpu', `Процессор загружен · ${s.cpu}%`, 'Уже больше 20 секунд'));
 }
@@ -2592,9 +2634,8 @@ function tickTimers() {
     }
   }
   if (changed) saveTimers();
-  const before = S.notices.length;
+  // Открытую страницу ушедшее сообщение не трогает: с 0.4 карточка в этот миг прыгала на «Главную» прямо под курсором.
   S.notices = S.notices.filter((n) => n.until > Date.now());
-  if (before !== S.notices.length && !S.notices.length && S.mode === 'open' && !stack().length) S.page = null;
 }
 let audioCtx;
 function beep() {
@@ -2870,13 +2911,25 @@ function imageOffer(img, own) {
 /* ---------- жидкое движение ---------- */
 // Чёрные формы живут в отдельном слое с «жидким» фильтром и каждый кадр повторяют
 // положение капсулы и кружков. Цикл работает только пока что-то движется.
-let flowUntil = 0, flowing = false;
+// Раскрытие, капли и нажатия — на полной частоте монитора. Танец под музыку (dance.js) идёт часами, и на мониторе 144–240 Гц
+// столько кадров ему не нужно: между ними не меньше DANCE_GAP мс, выходит 30–40 в секунду. Сами формы в танце стоят.
+const DANCE_GAP = 24;
+let flowUntil = 0, flowing = false, danceTimer = 0, shapeNow = null, roundNow = 0;
 function flow(ms = 1500) {
   flowUntil = Math.max(flowUntil, performance.now() + ms);
-  if (!flowing) { flowing = true; requestAnimationFrame(sync); }
+  if (danceTimer) { clearTimeout(danceTimer); danceTimer = 0; flowing = false; }
+  if (!flowing) { flowing = true; goo.classList.remove('still'); requestAnimationFrame(sync); }
 }
-function sync() {
-  let shape = null, radius = 0;
+function sync(now) {
+  const moving = performance.now() < flowUntil || !shapeNow;
+  if (moving) measure(); else if (!goo.classList.contains('still')) settle();
+  danceFrame(shapeNow, roundNow, moving);
+  if (moving) requestAnimationFrame(sync);
+  else if (D.on) danceTimer = setTimeout(() => { danceTimer = 0; requestAnimationFrame(sync); }, Math.max(0, DANCE_GAP - (performance.now() - now)));
+  else flowing = false;
+}
+function measure() {
+  let shape = null, radius = 0, l = 1e4, t = 1e4, right = 0, b = 0;
   for (const [el, twin] of twins) {
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
     const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
@@ -2886,81 +2939,43 @@ function sync() {
     twin.style.borderRadius = round + 'px';
     twin.style.opacity = cs.opacity;
     if (el === island) { shape = r; radius = round; }
+    if (r.width && +cs.opacity) { l = Math.min(l, r.left); t = Math.min(t, r.top); right = Math.max(right, r.right); b = Math.max(b, r.bottom); }
   }
-  danceFrame(shape);
+  shapeNow = shape; roundNow = radius;
+  if (l < right) gooArea(l, t, right, b);
   Snow.follow(shape, radius);
-  if (performance.now() < flowUntil) requestAnimationFrame(sync); else flowing = false;
 }
-['transitionrun', 'animationstart', 'mouseover', 'mouseout', 'pointerdown', 'pointerup'].forEach((type) => document.addEventListener(type, () => flow(900), true));
+// Всё замерло — фильтр больше не нужен, те же формы и тень рисуются без него (#goo.still). Под фильтром прямой край стоит на
+// 1 px дальше самой формы, а круглые бока капсулы и кружки — вровень: чтобы ничего не дрогнуло, форма берёт этот вид на себя.
+function settle() {
+  if (S.mode === 'hidden') return;      // тонкая полоска спрятанного и так без фильтра (.flat)
+  for (const [el, twin] of twins) {
+    const r = el.getBoundingClientRect(), side = S.mode === 'open' ? 1 : 0;
+    if (Math.abs(r.width - r.height) < 2) continue;
+    twin.style.transform = `translate(${r.left - side}px, ${r.top - 1}px)`;
+    twin.style.width = r.width + side * 2 + 'px'; twin.style.height = r.height + 2 + 'px';
+    twin.style.borderRadius = (parseFloat(twin.style.borderRadius) || 0) + 1 + side + 'px';
+  }
+  goo.classList.add('still');
+}
+// «Жидкий» фильтр просчитывает каждую точку своей области. Всё окно ради капсулы в 36 px — это в 30 раз больше работы, чем
+// нужно, поэтому область идёт за формами: растёт сразу, сжимается с запасом. По 40 px вокруг — на само размытие.
+const gooey = document.getElementById('gooey');
+let gooBox = null;
+function gooArea(l, t, r, b) {
+  const box = [Math.floor(l / 20 - 2) * 20, Math.max(0, Math.floor(t / 20 - 2) * 20), Math.ceil(r / 20 + 2) * 20, Math.ceil(b / 20 + 2) * 20];
+  const size = (x) => (x[2] - x[0]) * (x[3] - x[1]);
+  const fits = gooBox && box[0] >= gooBox[0] && box[1] >= gooBox[1] && box[2] <= gooBox[2] && box[3] <= gooBox[3];
+  if (fits && size(gooBox) <= size(box) * 1.7) return;
+  gooBox = box;
+  Object.entries({ filterUnits: 'userSpaceOnUse', x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] }).forEach(([k, v]) => gooey.setAttribute(k, v));
+}
+// Следить за формами нужно, только когда двигаются они сами: контур таймера, полоска трека и кнопки в карточке их не меняют.
+['transitionrun', 'animationstart'].forEach((type) => document.addEventListener(type, (e) => { if (twins.some(([el]) => el === e.target)) flow(900); }, true));
 window.addEventListener('resize', () => flow(300));
-/* ---------- танец под музыку ---------- */
-// Когда в капсуле играет музыка, её кромка идёт волнами в такт настоящему звуку:
-// программа 25 раз в секунду сообщает громкость («level»), капли по краю поднимаются и опускаются.
-// Если уровень узнать нельзя (нет звукового устройства) — мягкий запасной ритм.
-const waves = [...document.querySelectorAll('#goo .wave')];
-const D = { on: false, level: 0, smooth: 0, avg: 0, kick: 0, lastLevelAt: 0, start: 0 };
-function wantDance() {
-  return !!(S.media && S.media.playing && S.mode !== 'hidden' && S.kind === 'media' && Motion.on());
-}
-function danceCheck() {
-  const want = wantDance();
-  if (want === D.on) return;
-  D.on = want; D.start = performance.now();
-  island.classList.toggle('live', want);
-  invoke('dance', { on: want });
-  if (want) danceLoop(); else flow(600);
-}
-Motion.onChange(() => { danceCheck(); render(); });   // движение сменили в «Настройках» или в Windows
 NY.onChange(() => { lastMood = ''; showMood(); flow(300); render(); });
-function danceLoop() {
-  if (!D.on) return;
-  flow(200);
-  requestAnimationFrame(danceLoop);
-}
-function danceFrame(r) {
-  const t = performance.now() / 1000;
-  if (D.on && performance.now() - D.lastLevelAt > 600) {
-    // Запасной ритм ~110 ударов в минуту.
-    const beat = (t * 1.83) % 1;
-    D.level = 0.22 + 0.5 * Math.exp(-beat * 5) + 0.08 * Math.sin(t * 7.3);
-  }
-  const target = D.on ? Math.min(1, D.level * 1.9) : 0;
-  D.smooth += (target - D.smooth) * (target > D.smooth ? 0.45 : 0.12);      // быстро вверх, плавно вниз
-  D.avg += (target - D.avg) * 0.04;
-  if (target - D.avg > 0.16 && D.kick < 0.4) D.kick = 1;                     // удар: резкий скачок громкости
-  D.kick *= 0.9;
-  const L = D.smooth, amp = 3 + 9 * L + 5 * D.kick;
-  const live = r && L > 0.02;
-  const wide = S.mode === 'open';      // раскрытая карточка музыки: вся нижняя кромка идёт крупной волной
-  waves.forEach((w, i) => {
-    if (!live) { w.style.opacity = 0; return; }
-    w.style.width = w.style.height = (wide ? 46 : 22) + 'px';
-    if (wide) {
-      const x = r.left + 42 + (r.width - 84) * (i / (waves.length - 1));
-      const out = (3 + 13 * L + 7 * D.kick) * (0.5 + 0.5 * Math.sin(t * (2.6 + (i % 5) * 0.55) + i * 1.3));
-      w.style.opacity = 1;
-      w.style.transform = `translate(${x - 23}px, ${r.bottom - 46 + out}px)`;
-      return;
-    }
-    const bottom = i < 7, n = bottom ? 7 : 5, k = bottom ? i : i - 7;
-    const x = r.left + 20 + (r.width - 40) * (k / (n - 1));
-    const out = amp * L * (0.5 + 0.5 * Math.sin(t * (4.2 + k * 0.9) + k * 1.7 + (bottom ? 0 : 2))) * (bottom ? 1 : 0.5);
-    const y = bottom ? r.bottom - 22 + 1 + out : r.top - 1 - out;
-    w.style.opacity = 1;
-    w.style.transform = `translate(${x - 11}px, ${y}px)`;
-  });
-  // Эквалайзер и кружок музыки дышат тем же звуком.
-  if (D.on) {
-    document.querySelectorAll('#island .eq i').forEach((bar, i) => bar.style.setProperty('--v', (0.22 + 0.78 * L * (0.55 + 0.45 * Math.sin(t * (9 + i * 2.3) + i))).toFixed(3)));
-  }
-  const g = twins[0][1];
-  if (live && r) {       // капсула слегка раздувается на ударе
-    const dx = 0.8 * D.kick, dy = 1.2 * D.kick;      // вбок почти не растёт — иначе тянется к соседним кружкам
-    g.style.transform = `translate(${r.left - dx}px, ${r.top - dy}px)`;
-    g.style.width = r.width + dx * 2 + 'px'; g.style.height = r.height + dy * 2 + 'px';
-  }
-}
-listen('level', (e) => { D.level = Number(e.payload) || 0; D.lastLevelAt = performance.now(); });
+Motion.onChange(() => { danceCheck(); render(); });      // движение сменили в «Настройках» или в Windows
+listen('level', (e) => { D.level = Number(e.payload) || 0; D.heardAt = performance.now(); });
 
 function jelly() {
   island.classList.remove('jelly'); void island.offsetWidth; island.classList.add('jelly');
@@ -3007,7 +3022,7 @@ function signature(list, cur) {
     JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
-    mixSig(), duckSig(), liveSig(),
+    mixSig(), duckSig(), liveSig(), coachSig(),
     S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
     S.tel.state, S.tel.link, S.tel.why, S.telNear.map((n) => n.name + n.on), S.telMore, S.telBusy, S.telMsg, S.telGot.length, S.telIn && [S.telIn.id, S.telIn.n], S.telTexts, Object.keys(S.telTook).length,
   ]);
@@ -3060,7 +3075,9 @@ function render() {
     const field = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) ? document.activeElement : null;
     const typed = field && { id: field.id, value: field.value, at: field.selectionStart };
     compact.innerHTML = compactHTML(cur);
-    card.innerHTML = cardHTML(list, cur, page);
+    // Свёрнутой карточки не видно: не собираем её заново при каждой перемене (cardRest опустошит её, когда погаснет).
+    if (S.mode === 'open') card.innerHTML = cardHTML(list, cur, page);
+    Beat.wake();
     motion(cur, page);
     const area = card.querySelector('.scroll'); if (area) area.scrollTop = scrollTop;
     const again = typed && typed.id && document.getElementById(typed.id);
@@ -3174,6 +3191,9 @@ function compactHTML(cur) {
   } else if (cur.kind === 'notice' && cur.n.key === 'free') {
     const g = freeById(cur.n.game) || { store: 'epic', to: 0 };
     ic = `<span class="c-gift">${icon('gift')}</span>`; label = `${cur.n.last ? 'Скоро кончится' : 'Бесплатно'} <span>· ${esc(cur.n.title)}</span>`; val = `<span class="c-gift">${FREE_NAME[g.store]}</span>`;
+  } else if (cur.kind === 'notice' && cur.n.key === 'play') {
+    const p = S.plays[0] || {};
+    ic = icon('gamepad'); label = `Разбор <span>· ${esc(p.name || '')}</span>`; val = p.fps ? `<b>${p.fps} FPS</b>` : icon('info', 16);
   } else if (cur.kind === 'notice') {
     ic = icon(cur.n.ic); label = esc(cur.n.title); val = icon('info', 16);
   } else if (cur.kind === 'alarm') {
@@ -3243,6 +3263,8 @@ function pageAct(cur) {
   if (cur.kind === 'notice' && cur.n.key === 'game-over') return pageGameOver(cur);
   if (cur.kind === 'notice' && cur.n.key === 'hint') return pageHint(cur);
   if (cur.kind === 'notice' && cur.n.key === 'free') return pageFree();
+  if (cur.kind === 'notice' && cur.n.key === 'checkup') return pageCheckup();
+  if (cur.kind === 'notice' && cur.n.key === 'play') return pagePlay();
   if (cur.kind === 'notice' && cur.n.key === 'eve-first') {
     return `
       <div class="row"><div class="art">${icon('moon', 26)}</div><div class="grow"><div class="title">${esc(cur.n.title)}</div><div class="sub wrap">${esc(cur.n.text)} · ползунок «Яркость» — в «Управлении»</div></div></div>
@@ -3501,23 +3523,26 @@ function trKeys() {
 function pageSettings() {
   const key = (k) => `<kbd>${k}</kbd>`;
   return `
-    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}</small></span>${updButton(false)}${updBar()}</div>
+    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}${S.ownMb ? ` · занимает ${S.ownMb} МБ памяти${S.mini.id ? ' вместе с окном сайта' : ''}` : ''}</small></span>${updButton(false)}${updBar()}</div>
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок<small>или колесом мыши над островком: вверх — спрятать, вниз — раскрыть</small></span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы, «claude …»<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('translate', 18)}<span class="grow">Перевод с экрана: выдели текст — перевод появится рядом<small>${!S.trKey ? 'клавиша выключена · переводи из «Экрана» или словом «перевод» в строке' : S.trHot === false ? 'Ctrl + Alt + T занята другой программой · переводи из «Экрана» или словом «перевод» в строке' : 'и в играх в окне без рамки · Enter — скопировать, Esc — закрыть'}</small></span>${key('Ctrl')}${key('Alt')}${key('T')}<button class="switch ${S.trKey ? 'on' : ''}" data-a="tr-key" role="switch" aria-checked="${S.trKey}" aria-label="Клавиша перевода с экрана"><i></i></button></div>
     ${wordsSet()}
+    ${readSet()}
     <div class="set">${icon('clip', 18)}<span class="grow">Капля с действиями<small>скопировал, снял экран, скачал — рядом с островком кнопки: перевести, Claude, в заметку, на полку; сумма — в моей валюте (кнопка рядом)</small></span><button class="cap small" data-a="home-cur" aria-label="Моя валюта: сменить" title="Моя валюта: в неё переводятся суммы из буфера">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Капля с действиями"><i></i></button></div>
     <div class="set">${icon('sunrise', 18)}<span class="grow">Утро: погода, напоминания и заряд мыши<small>при первом включении за день, тихо в капсуле</small></span><button class="switch ${S.helloOn ? 'on' : ''}" data-a="hello-on" role="switch" aria-checked="${S.helloOn}" aria-label="Утренняя сводка"><i></i></button></div>
     <div class="set">${icon('chart', 18)}<span class="grow">Вечер: «День в цифрах»<small>${S.dayOff ? 'подсчёт выключен — включается на странице «Сегодня»' : 'время за ПК, в играх и с музыкой · считается только на этом ПК'}</small></span><button class="cap small" data-a="eve-at" aria-label="Во сколько показывать итоги">${icon('clock', 14)}${S.eveAt}:00</button><button class="switch ${S.eveOn ? 'on' : ''}" data-a="eve-on" role="switch" aria-checked="${S.eveOn}" aria-label="Вечерние итоги"><i></i></button></div>
     <div class="set">${icon('clock', 18)}<span class="grow">Перерывы: жучок напомнит размяться<small>${S.breakOn ? `после ${hm(S.breakEvery * 60)} за компьютером без перерыва · молчит в играх, звонках и кино` : 'выключено'}</small></span><button class="cap small" data-a="break-every" aria-label="Через сколько напоминать">${icon('timer', 14)}${hmShort(S.breakEvery * 60)}</button><button class="switch ${S.breakOn ? 'on' : ''}" data-a="break-on" role="switch" aria-checked="${S.breakOn}" aria-label="Напоминать о перерывах"><i></i></button></div>
     <div class="set">${icon('gift', 18)}<span class="grow">Раздачи игр: сказать, что стало бесплатно<small>${S.freeOn ? 'Epic и Steam · тихо, один раз про каждую · во время игры молчу' : 'выключено — магазины не спрашиваю'}</small></span><button class="cap small" data-a="page" data-v="free">${icon('chev', 14)}Открыть</button><button class="switch ${S.freeOn ? 'on' : ''}" data-a="free-on" role="switch" aria-checked="${S.freeOn}" aria-label="Раздачи игр"><i></i></button></div>
-    ${nySet()}
+    ${nySet('ниже, в строке «Движение»')}
     <div class="set">${icon('bell', 18)}<span class="grow">Сообщения из мессенджеров в островке<small>${esc(msgSub())}${S.msgMute.length ? ` · скрыто программ: ${S.msgMute.length}` : ''}</small></span>${S.msgMute.length ? '<button class="cap small" data-a="msg-unmute">Показывать все</button>' : ''}${S.msgOn && S.msgAccess === 'denied' ? `<button class="cap small" data-a="msg-settings">${icon('gear', 14)}Параметры</button>` : ''}<button class="switch ${S.msgOn ? 'on' : ''}" data-a="msg-on" role="switch" aria-checked="${S.msgOn}" aria-label="Сообщения из мессенджеров"><i></i></button></div>
+    ${coachSet()}
     <div class="set">${icon('wand', 18)}<span class="grow">Сценарии: игра, вечер, фокус, созвон<small>что Saar делает сам — включить и выключить по одному</small></span><button class="cap small" data-a="page" data-v="scenes">${icon('chev', 14)}Открыть</button></div>
     <div class="set">${bugIcon(20, 'curious')}<span class="grow">Подсказки жучка<small>не чаще раза в день — функция, которой ты ещё не пользовался; знакомое не повторяет</small></span><button class="switch ${S.hintsOn ? 'on' : ''}" data-a="hints" role="switch" aria-checked="${S.hintsOn}" aria-label="Подсказки жучка"><i></i></button></div>
     <div class="set">${icon('drop', 18)}<span class="grow">Движение: жидкие формы, пружина, танец под музыку<small>${motionSub()}</small></span><button class="switch ${Motion.on() ? 'on' : ''}" data-a="motion" role="switch" aria-checked="${Motion.on()}" aria-label="Движение островка"><i></i></button></div>
+    ${reportSet()}
     <div class="buttons"><span class="grow"></span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
 }
 
@@ -3619,13 +3644,14 @@ function cardHTML(list, cur, page) {
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl()
-    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : page === 'free' ? pageFree() : page === 'ny' ? pageNy() : page === 'phone' ? pagePhone() : pageHome();
+    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : page === 'free' ? pageFree() : page === 'ny' ? pageNy() : page === 'phone' ? pagePhone()
+    : page === 'checkup' ? pageCheckup() : page === 'play' ? pagePlay() : page === 'report' ? pageReport() : pageHome();
   // Вкладки сверху: пять дел с подписями и шестерёнка «Настроек»; под ними — подвкладки этого дела.
   const as = page === 'ny' ? page : PAGE_AS[page] || page, grp = groupOf(page);      // у «Нового года» горит своя кнопка справа
   const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
   const pageV = (v) => (v === 'weather' && !S.city && T ? 'city' : v);
   const nav = GROUPS.map(([g, ic, label, pages]) => `<button class="nt ${grp && grp[0] === g ? 'on' : ''}" data-a="page" data-v="${pageV(pages[0][0])}">${icon(ic, 21)}<span>${label}</span></button>`).join('')
-    + `<button class="nt gear ${page === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Настройки" title="Настройки">${icon('gear', 22)}${updDot ? '<i class="nt-dot" aria-label="Есть обновление"></i>' : ''}</button>`;
+    + `<button class="nt gear ${as === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Настройки" title="Настройки">${icon('gear', 22)}${updDot ? '<i class="nt-dot" aria-label="Есть обновление"></i>' : ''}</button>`;
   const count = (v) => { const n = v === 'clip' ? S.clips.length + S.clipImgs.length : v === 'shelf' ? S.shelf.length : 0; return n ? `<small>${n}</small>` : v === 'phone' && telOn() ? '<i class="teldot on"></i>' : ''; };
   const sub = grp && grp[3].length > 1 ? `<div class="subnav" data-g="${grp[0]}">${grp[3].map(([v, ic, label]) => `<button class="st ${as === v ? 'on' : ''}" data-a="page" data-v="${pageV(v)}">${icon(ic, 15)}<span>${label}</span>${count(v)}</button>`).join('')}${grp[0] === 'home' ? nyPill() : ''}</div>` : '';
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
@@ -3640,6 +3666,7 @@ function update(list = stack(), cur = topOf(list)) {
   const width = (key, p) => document.querySelectorAll(`[data-b="${key}"]`).forEach((el) => { el.style.width = `${clamp(p) * 100}%`; el.classList.toggle('hot', p >= 0.9); });
   set('now', clock(new Date()));
   if (S.rec) set('recft', fmt(Date.now() - S.rec.at));
+  if (S.ckTrial) set('ckleft', String(ckLeft()));
   if (callNow()) set('callt', fmt(Date.now() - (S.callAt || Date.now())));
   gameBar();
   if (!S.textDone) set('textstats', textStats());
@@ -3647,7 +3674,7 @@ function update(list = stack(), cur = topOf(list)) {
   if (cur && cur.kind === 'timer') {
     const t = cur.t;
     set('left', fmt(leftOf(t)));
-    set('until', t.end ? `до ${clock(new Date(t.end))}` : 'на паузе');
+    set('until', (t.end ? `до ${clock(new Date(t.end))}` : 'на паузе') + (/^Таймер на /.test(t.name) ? '' : ` · ${t.name}`));
     width('tbar', progressOf(cur));
   } else if (cur && cur.kind === 'media' && S.media && S.media.duration_ms) {
     const m = S.media;
@@ -3658,7 +3685,7 @@ function update(list = stack(), cur = topOf(list)) {
   if (s && S.mode === 'open') {
     set('cpu', s.cpu + '%'); width('cpubar', s.cpu / 100);
     set('ram', s.ram + '%'); width('rambar', s.ram / 100);
-    set('ramgb', `${s.ram_used_gb.toFixed(1)} из ${Math.round(s.ram_total_gb)} ГБ`);
+    set('ramgb', `${s.ram_used_gb.toFixed(1).replace('.', ',')} из ${Math.round(s.ram_total_gb)} ГБ`);
     if (s.gpu) {
       set('gpu', s.gpu.load + '%'); width('gpubar', s.gpu.load / 100);
       set('gpuinfo', `${s.gpu.temp}° · память ${s.gpu.vram}%`);
@@ -3673,12 +3700,22 @@ function update(list = stack(), cur = topOf(list)) {
   S.dls.forEach((d) => set('dl' + d.id, `${bytes(d.size)} · ${speed(d.speed)}`));
   // Загрузка: сколько осталось, неизвестно — по контуру бежит огонёк.
   const spin = !!(cur && cur.kind === 'dl' && !S.toast && S.kind !== 'mini');
-  ring.classList.toggle('spin', spin);
+  if (spin !== ring.classList.contains('spin')) { ring.classList.toggle('spin', spin); if (spin) Beat.wake(); else ring.style.strokeDashoffset = ''; }
   const p = S.toast || S.kind === 'mini' ? 0 : clamp(progressOf(cur));
+  ringMove(spin ? 0 : p);
   ring.style.strokeDasharray = spin ? '' : `${p * 100} 100`;
   ring.style.opacity = spin || p > 0.012 ? 1 : 0;
   const b = $('[data-b="bring"]');
   if (b) b.style.strokeDasharray = `${clamp(progressOf(S.side)) * 100} 100`;
+}
+
+// На сколько пикселей сдвинулся контур капсулы: медленному переход не нужен, а сменилась задача — пусть перетечёт (style.css, #ring).
+let ringAt = 0;
+function ringMove(p) {
+  const px = Math.abs(p - ringAt) * 600;      // контур капсулы — около 600 px
+  ringAt = p;
+  const move = px > 12 ? 'sweep' : px > 1.5 ? 'quick' : '';
+  if (ring.dataset.move !== move) ring.dataset.move = move;
 }
 
 /* ---------- размеры и область нажатий ---------- */
@@ -3753,34 +3790,53 @@ function layout(list = stack()) {
 }
 function setMode(mode) {
   if (mode === S.mode) return;
+  if ((mode === 'open') !== (S.mode === 'open')) invoke('stats_watch', { on: mode === 'open' });
+  island.dataset.from = S.mode;
   S.mode = mode;
   if (mode !== 'compact') { S.toast = null; S.drop = null; S.dropHover = null; }
   if (mode !== 'open') { S.page = null; typing(false); tipDone(); }
   else invoke('island_up');
   island.dataset.mode = mode;
   gooMode(mode);
+  cardRest();
   render();
+  lyricRun();
+  Beat.wake();
   invoke('note', { text: `mode=${mode} kind=${S.kind}` });
+}
+Beat.rest(() => S.mode === 'hidden' || S.unseen);      // островок спрятан — жучку не для кого моргать
+// Фильм или созвон на весь экран: окна нет на экране вовсе. Время, таймеры и сообщения идут, рисование стоит.
+listen('unseen', (e) => { S.unseen = !!e.payload; invoke('note', { text: 'unseen=' + S.unseen }); danceCheck(); flow(); Beat.wake(); });
+// Карточка свернулась и погасла — её содержимое (картинки буфера, миниатюры полки, бегущие полоски) больше не держим.
+let restTimer;
+function cardRest() {
+  clearTimeout(restTimer);
+  if (S.mode !== 'open') restTimer = setTimeout(() => { card.textContent = ''; }, 500);
 }
 // keep — страницу открыла строка Alt+Пробел: клавиатура остаётся у Saar, закроет страницу Esc или другое окно.
 function go(page, keep) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
   if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); loadPm(); }
+  if (page === 'checkup') used('checkup');
+  if (page === 'play') { used('play'); loadPm(); }
+  if (/^(?:game|checkup|play)$/.test(page) && Date.now() - ckAt > (page === 'checkup' ? 20e3 : 10 * 60e3)) ckLoad(page);
+  if (page === 'report') reportLoad();
   if (page === 'control') { mixOpen(); loadOuts(); invoke('peripherals_refresh'); loadRadios(); loadScreens(); }
   if (page === 'pc') loadClean();
   if (page === 'free') { used('free'); if (T && Date.now() - Math.max(S.free.at, freeAskAt) > 20 * 60e3) loadFree('page'); }
   if (page === 'phone') telEnter();
+  if (page === 'weather' && !(S.weather && Date.now() - S.weather.stamp < 20 * 60e3)) loadWeather();
   if (page === 'day') { loadDays(); if (S.day) store.set('dayOpen', S.day.date); }
   if (page === 'scenes') { duckLoad(); used('scenes'); loadScreens(); }
   if (page !== 'note') S.noteRename = null;
   if (page === 'shelf') { S.shelfMsg = S.dropping ? null : S.shelfMsg; setTimeout(() => shelfRefresh(), 0); }
   if (page !== 'shelf') S.shelfSel = [];
   S.remError = false;
-  if (page === 'settings') { invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); }); invoke('quick_hotkey').then((ok) => { S.quickHot = !!ok; render(); }).catch(() => {}); }
+  if (page === 'settings') { S.ownMb = 0; if (T) invoke('own_size').then((mb) => { S.ownMb = mb || 0; render(); }).catch(() => {}); readLoad(); invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); }); invoke('quick_hotkey').then((ok) => { S.quickHot = !!ok; render(); }).catch(() => {}); }
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
   // Перешёл мышью на страницу без полей — строка Alt+Пробел закончилась, и её «ушёл в другое окно» карточку уже не свернёт.
-  if (!keep && !['city', 'add', 'note', 'new', 'clip', 'text', 'home', 'ai'].includes(page)) { quickSession = false; typing(false); }
+  if (!keep && !['city', 'add', 'note', 'new', 'clip', 'text', 'home', 'ai', 'report'].includes(page)) { quickSession = false; typing(false); }
   S.clipQuery = ''; S.textDone = ''; S.confirm = null;
   S.copied = -1;
   render();
@@ -3802,6 +3858,7 @@ document.addEventListener('pointerdown', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'ask') askShow();
+  if (e.target.id === 'report') S.report = e.target.value;
   if (e.target.id === 'aiq') { S.aiq = e.target.value; store.set('aiq', S.aiq); }
   if (e.target.id === 'note') { const n = curNote(); n.text = e.target.value; saveNotes(); }
   if (e.target.id === 'clipq') { S.clipQuery = e.target.value; render(); }
@@ -3858,6 +3915,7 @@ function togglePin(item) {
 }
 const actions = {
   ...LIVE_ACTS,
+  ...COACH_ACTS,
   'rec-start': () => {
     if (S.rec || S.recBusy) return;
     if (!T) { S.rec = { at: Date.now(), audio: S.recAudio }; S.current = 'rec'; setMode('compact'); return; }
@@ -4482,7 +4540,10 @@ function demo() {
 }
 
 showMood();
-setInterval(() => {
+// Общий ход страницы: дважды в секунду, пока на островке идут цифры или открыта карточка, иначе раз в секунду.
+const busyNow = () => S.mode === 'open' || S.toast || S.drop || S.rec || S.game || S.timers.length || (S.media && S.media.playing) || callNow() || nyHush();
+function pulse() {
+  setTimeout(pulse, S.mode !== 'hidden' && !S.unseen && busyNow() ? 500 : 1000);
   tickTimers();
   tickReminders();
   showMood();
@@ -4492,10 +4553,12 @@ setInterval(() => {
   if (S.mode === 'open' && S.page === 'control' && Date.now() - S.radiosAt > 6000) loadRadios();
   if (S.updLater && !S.game) updNotice();
   freeTick();
+  ckTick();
   nyTick();
   telTick();
   render();
-}, 500);
+}
+setTimeout(pulse, 500);
 setInterval(loadWeather, 15 * 60e3);
 
 (async () => {
@@ -4509,6 +4572,8 @@ setInterval(loadWeather, 15 * 60e3);
   breakTest = !!(boot && boot.breakTest) || (!T && qs.has('rest'));
   sceneTest = !!(boot && boot.sceneTest) || (!T && qs.has('scene'));
   freeTest = !!(boot && boot.freeTest);
+  ckTest = !!(boot && boot.coachTest === 'demo') || (!T && qs.has('coach')); ckSoon = !!(boot && boot.coachTest === 'real');
+  if (ckTest) { S.plays = PLAY_DEMO(); S.ckDone = {}; S.ckSaid = []; S.playSaid = {}; }
   // Просмотр в браузере: ?ny=70 — до Нового года 70 секунд (на GitHub — SAAR_NY_TEST).
   const nySec = (boot && boot.nyTest) || (!T && +qs.get('ny')) || 0;
   if (nySec) { nyTest = true; NY.pretend(nySec); }
@@ -4527,6 +4592,7 @@ setInterval(loadWeather, 15 * 60e3);
   invoke('peripherals_refresh');
   if (S.shelf.length) shelfRefresh();
   invoke('game_mode', { on: S.gameOn });
+  gameRecall();
   invoke('fps_enable', { on: S.fpsOn });
   loadPm();
   if (T) trKeys();
@@ -4539,6 +4605,7 @@ setInterval(loadWeather, 15 * 60e3);
   loadWeather();
   loadDays();
   freeStart();
+  ckStart();
   if (!T) telDemoStart();
   if (S.msgOn && T) msgEnable(true);
   // Первое включение за день: Saar запустился вместе с Windows — поздороваться (если сегодня ещё не здоровался).

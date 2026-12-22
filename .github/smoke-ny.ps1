@@ -13,7 +13,7 @@ $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 Start-Sleep 4; Click                            # раздачу Saar показывает, только когда человек за компьютером
 WaitLog '^free: epic=' 45 | Out-Null            # программа: сколько раздач у кого и кто не ответил
 WaitLog 'ui: free time now=' 10 | Out-Null
-$shown = WaitLog 'ui: free shown' 25
+$shown = WaitLog 'ui: free shown' 45
 $script:shotH = 140; Start-Sleep 1
 if ($shown) { Hover "drop:get" }
 Shot "150-free-capsule"
@@ -24,9 +24,6 @@ Tap "page:home" 3; Shot "152-free-home"
 Tap "page:game" 3; Shot "153-free-game"
 Tap "page:free" 3
 # «Забрать»: страница игры в браузере (на машине сборки Steam нет — и раздачи Steam открылись бы там же).
-# Первый запуск Edge закрывает страницу своим «Make Microsoft Edge your own» — отключить его политикой.
-New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
-New-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -PropertyType DWord -Force | Out-Null
 TapFirst "free-get:" 14; Full "154-free-store"
 "free: browser windows = $([M]::Titles('msedge'))" | Out-File -Append -Encoding utf8 shots\info.txt
 Stop-Process -Name msedge -Force -ErrorAction SilentlyContinue; Start-Sleep 2

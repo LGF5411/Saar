@@ -1,0 +1,226 @@
+//! Закрытые окна не держат память.
+//! Спрятанное мини-окно для браузера — всё ещё открытая вкладка: она считает, рисует и занимает сотню-другую мегабайт.
+//! Поэтому страница сразу узнаёт, что её не видно, а если окно долго не нужно (или идёт игра — память нужнее ей), оно
+//! закрывается совсем. Адрес остаётся в памяти программы, и следующее открытие вернёт тот же разговор.
+use super::*;
+use std::collections::BTreeMap;
+use std::sync::atomic::AtomicU64;
+
+/// Столько закрытое мини-окно ждёт наготове, чтобы открыться мгновенно.
+const SITE_REST: Duration = Duration::from_secs(30 * 60);
+const SITE_REST_GAME: Duration = Duration::from_secs(3 * 60);
+/// Разговор с ИИ без входа живёт только на странице: закрыть окно — потерять его, поэтому такое ждёт дольше.
+const CHAT_REST: Duration = Duration::from_secs(2 * 3600);
+/// Окно выделения открывается за доли секунды и без запаса.
+const SNIP_REST: Duration = Duration::from_secs(10 * 60);
+/// Столько островок не трогают — и память, к которой он сам не притрагивается, возвращается Windows. В игре она нужнее ей:
+/// ждать только, пока встанет на место строка с FPS.
+const DOZE: Duration = Duration::from_secs(5 * 60);
+const DOZE_GAME: Duration = Duration::from_secs(25);
+
+struct Nap {
+    since: Instant,
+    /// В окне остался неотправленный текст (или страница ещё не ответила) — такое окно не закрывать.
+    draft: bool,
+    /// Спрятали посреди игры — скорее всего, оно к ней и относится (прохождение, вопрос к ИИ) и скоро понадобится снова.
+    in_game: bool,
+}
+
+/// Идёт ли игра.
+static GAMING: AtomicBool = AtomicBool::new(false);
+/// Сколько окон закрылось совсем: каждое закрытие снова поднимает в память то, что лежало без дела.
+static CLOSED: AtomicU64 = AtomicU64::new(0);
+
+fn limit(label: &str, gaming: bool, in_game: bool) -> Duration {
+    match label {
+        "snip" => SNIP_REST,
+        _ if label.starts_with("mini-ai-") => CHAT_REST,
+        _ if gaming && !in_game => SITE_REST_GAME,
+        _ => SITE_REST,
+    }
+}
+
+static NAPS: Mutex<BTreeMap<String, Nap>> = Mutex::new(BTreeMap::new());
+/// Где стояли закрытые совсем окна: имя окна → адрес. Только в памяти.
+static PLACES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+/// Пока окно закрывается совсем, новое с тем же именем создать нельзя: открывает и закрывает кто-то один.
+pub static TURN: Mutex<()> = Mutex::new(());
+
+/// Написал ли он что-то, но не отправил: только да или нет, сам текст страницу не покидает.
+const DRAFT: &str = r#"(() => [...document.querySelectorAll('textarea, input:not([type]), input[type=text], input[type=email], [contenteditable=""], [contenteditable=true]')]
+  .some(e => { const now = (e.value ?? e.innerText ?? '').trim(); return e.offsetParent && now && now !== (e.defaultValue ?? '').trim(); }))()"#;
+
+/// Спрятать окно и сказать странице, что её не видно: она перестаёт рисовать и отдаёт лишнюю память.
+pub fn hide(window: &WebviewWindow) {
+    let label = window.label().to_string();
+    let _ = window.hide();
+    let _ = AsRef::<tauri::Webview>::as_ref(window).hide();
+    lean(window, true);
+    let site = label.starts_with("mini-");
+    NAPS.lock().unwrap().insert(label.clone(), Nap { since: Instant::now(), draft: site, in_game: GAMING.load(Ordering::Relaxed) });
+    if site {
+        let _ = window.eval_with_callback(DRAFT, move |answer| {
+            if let Some(nap) = NAPS.lock().unwrap().get_mut(&label) {
+                nap.draft = answer.trim() != "false";
+            }
+        });
+    }
+}
+
+/// Показать окно, спрятанное через hide (или только что созданное).
+pub fn show(window: &WebviewWindow) {
+    awake(window.label());
+    lean(window, false);
+    let _ = AsRef::<tauri::Webview>::as_ref(window).show();
+    let _ = window.show();
+}
+
+/// Окно спрятано, но страница пусть живёт как есть (окно выделения: ему важно открыться сразу).
+pub fn idle(label: &str) {
+    NAPS.lock().unwrap().insert(label.to_string(), Nap { since: Instant::now(), draft: false, in_game: false });
+}
+
+/// Окно снова нужно.
+pub fn awake(label: &str) {
+    NAPS.lock().unwrap().remove(label);
+}
+
+/// Адрес, на котором окно закрылось совсем: открыть его там же (один раз).
+pub fn place(label: &str) -> Option<String> {
+    let url = PLACES.lock().unwrap().remove(label)?;
+    selftest(format!("rest back {label} {}", url.split('?').next().unwrap_or_default()));
+    Some(url)
+}
+
+/// Время от времени: закрыть совсем то, что давно не нужно.
+pub fn tick(app: &AppHandle, gaming: bool) {
+    GAMING.store(gaming, Ordering::Relaxed);
+    // Проверка на GitHub: ждать не полчаса, а столько секунд.
+    let test = std::env::var("SAAR_REST_TEST").ok().and_then(|secs| secs.parse().ok()).map(Duration::from_secs);
+    let due: Vec<String> = NAPS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(label, nap)| !nap.draft && nap.since.elapsed() > test.unwrap_or(limit(label, gaming, nap.in_game)))
+        .map(|(label, _)| label.clone())
+        .collect();
+    if !due.is_empty() {
+        let app = app.clone();
+        std::thread::spawn(move || due.iter().for_each(|label| close(&app, label)));
+    }
+}
+
+/// Дремота: островок свёрнут, и его давно не трогали — лишняя память один раз отдаётся Windows. Тронули, началась или
+/// кончилась игра, закрылось окно — отсчёт заново.
+pub struct Doze {
+    calm: Instant,
+    seen: (bool, u64),
+    done: bool,
+}
+
+impl Default for Doze {
+    fn default() -> Self {
+        Self { calm: Instant::now(), seen: (false, 0), done: false }
+    }
+}
+
+impl Doze {
+    pub fn tick(&mut self, busy: bool, gaming: bool) {
+        let now = (gaming, CLOSED.load(Ordering::Relaxed));
+        if busy || now != self.seen {
+            *self = Self { seen: now, ..Default::default() };
+        }
+        // Проверка на GitHub: ждать не пять минут, а столько секунд.
+        let test = || std::env::var("SAAR_DOZE_TEST").ok().and_then(|secs| secs.parse().ok()).map(Duration::from_secs);
+        if self.done || self.calm.elapsed() < if gaming { DOZE_GAME } else { test().unwrap_or(DOZE) } {
+            return;
+        }
+        self.done = true;
+        let own = saar_sys::own_processes(std::process::id());
+        selftest(format!("dozed game={gaming} processes={}/{}", saar_sys::let_go(&own), own.len()));
+    }
+}
+
+fn close(app: &AppHandle, label: &str) {
+    let _turn = TURN.lock().unwrap();
+    // Пока ждали очереди, окно могли открыть снова.
+    if !NAPS.lock().unwrap().contains_key(label) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(label) else { return awake(label) };
+    if label.starts_with("mini-") {
+        if sounds(&window) {
+            return;
+        }
+        // Вопрос прямо в адресе чата при возвращении задался бы заново — такой чат откроется с начала.
+        let chat = label == "mini-claude" || label.starts_with("mini-ai-");
+        let asks = |url: &tauri::Url| chat && url.query_pairs().any(|(name, _)| name == "q");
+        if let Some(url) = window.url().ok().filter(|url| url.scheme().starts_with("http") && !asks(url)) {
+            PLACES.lock().unwrap().insert(label.to_string(), url.into());
+        }
+    }
+    awake(label);
+    gone(app, window);
+    CLOSED.fetch_add(1, Ordering::Relaxed);
+    selftest(format!("rest closed {label}"));
+    // Сайтов больше нет — рамка с шапкой тоже не нужна.
+    if label.starts_with("mini-") && mini_current(app).is_none() && !app.webview_windows().keys().any(|l| l.starts_with("mini-")) {
+        if let Some(shell) = app.get_webview_window("shell") {
+            awake("shell");
+            gone(app, shell);
+            selftest("rest closed shell");
+        }
+    }
+}
+
+/// Закрыть окно и дождаться, пока освободится его имя.
+fn gone(app: &AppHandle, window: WebviewWindow) {
+    let label = window.label().to_string();
+    let _ = window.destroy();
+    for _ in 0..60 {
+        if app.get_webview_window(&label).is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(windows)]
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_19, ICoreWebView2_8, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+};
+#[cfg(windows)]
+use windows_core::Interface;
+
+/// Попросить движок держать для окна поменьше памяти (или как обычно).
+pub fn lean(window: &WebviewWindow, on: bool) {
+    #[cfg(windows)]
+    let _ = window.with_webview(move |view| unsafe {
+        if let Ok(page) = view.controller().CoreWebView2().and_then(|page| page.cast::<ICoreWebView2_19>()) {
+            let _ = page.SetMemoryUsageTargetLevel(if on { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
+        }
+    });
+    #[cfg(not(windows))]
+    let _ = (window, on);
+}
+
+/// Звучит ли страница: музыку или видео закрывать нельзя. Не ответила — считаем, что звучит.
+fn sounds(window: &WebviewWindow) -> bool {
+    #[cfg(windows)]
+    {
+        let (tell, told) = std::sync::mpsc::channel();
+        let asked = window.with_webview(move |view| unsafe {
+            let playing = view.controller().CoreWebView2().and_then(|page| page.cast::<ICoreWebView2_8>()).and_then(|page| {
+                let mut on = windows_core::BOOL(0);
+                page.IsDocumentPlayingAudio(&mut on).map(|_| on.as_bool())
+            });
+            let _ = tell.send(playing.unwrap_or(false));
+        });
+        asked.is_err() || told.recv_timeout(Duration::from_secs(3)).unwrap_or(true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        false
+    }
+}
