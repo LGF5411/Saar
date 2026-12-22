@@ -24,15 +24,27 @@ LogMark
 Key 0x14
 WaitLog 'kbd .*caps=false show=caps' 5 | Out-Null
 Start-Sleep 3
+# На украинскую — просьбой к самому окну, как панель языков: клавиши из проверки Windows Server 2022 не слушает. Обратно — клавишами.
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class Lang {
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayoutW(string id, uint flags);
+  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  public static bool Ask(string id) { return PostMessageW(GetForegroundWindow(), 0x50, IntPtr.Zero, LoadKeyboardLayoutW(id, 0x80)); }
+}
+"@
 LogMark
-Chord 0x12 0x10
-if (-not (WaitLog 'kbd .*show=lang' 5)) { Chord 0x5B 0x20; Start-Sleep 1; Key 0x1B; WaitLog 'kbd .*show=lang' 5 | Out-Null }
+$asked = [Lang]::Ask('00000422')
+"language to Ukrainian: asked=$asked seen=$(WaitLog 'kbd lang=0422 .*show=lang' 6)" | Out-File -Append -Encoding utf8 shots\info.txt
 Start-Sleep -Milliseconds 300; Shot "112-lang"
 Start-Sleep 3
 # Назад на английскую раскладку: дальше строка Alt+Пробел печатает латиницей («volume 30», а не «мщдгьу 30»).
 LogMark
 Chord 0x12 0x10
-if (-not (WaitLog 'kbd lang=0409' 5)) { Chord 0x5B 0x20; Start-Sleep 1; Key 0x1B; WaitLog 'kbd lang=0409' 5 | Out-Null }
+$keys = WaitLog 'kbd lang=0409' 4
+if (-not $keys) { [Lang]::Ask('00000409') | Out-Null }
+"language back to English: keys=$keys seen=$(WaitLog 'kbd lang=0409' 5)" | Out-File -Append -Encoding utf8 shots\info.txt
 Start-Sleep 3
 # Загрузка: временный файл, как у Chrome, растёт 9 секунд и становится готовым файлом.
 "downloads dir: $dl" | Out-File -Append shots\info.txt
@@ -70,6 +82,7 @@ $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0, 0, 0, 0, $
 $bmp.Save("$PWD\shots\116a-toast-screen.png", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
 Tap "open" 3; Shot "116b-toast-card"
 TapFirst "msg-read:" 2      # прочитано: дальше впереди должно быть приглашение размяться, когда бы оно ни пришло
+Tap "open" 3      # с последним прочитанным сообщением карточка сворачивается
 # Яркость в «Управлении» (на машине сборки монитор без DDC/CI), новые строки «Настроек».
 Tap "page:control" 4; Shot "117-control"
 Tap "page:settings" 3

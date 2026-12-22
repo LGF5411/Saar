@@ -457,6 +457,20 @@ pub fn app_icon(path: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/* ---------- диски ---------- */
+/// Диски, что стоят в самом ПК: «C:\\», «D:\\». Флешки и сетевые папки — нет: они отвечают долго, а то и никогда.
+pub fn fixed_drives() -> Vec<std::path::PathBuf> {
+    use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    const FIXED: u32 = 3;
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| format!("{}:\\", (b'A' + i) as char))
+        .filter(|root| unsafe { GetDriveTypeW(&windows::core::HSTRING::from(root.as_str())) } == FIXED)
+        .map(Into::into)
+        .collect()
+}
+
 /* ---------- буфер обмена ---------- */
 const CF_UNICODETEXT: u32 = 13;
 

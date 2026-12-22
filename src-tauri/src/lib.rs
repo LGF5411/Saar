@@ -13,6 +13,7 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 
 mod coach;
 mod rest;
+mod seek;
 
 /// Горячая клавиша «спрятать / показать».
 const HOTKEY: &str = "ctrl+shift+space";
@@ -486,6 +487,9 @@ static OWN_CLIP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::ne
 /// Положить в буфер своё (`put`) и запомнить номер. Не вышло — буфер целую секунду держала другая программа, там по-прежнему чужое.
 fn own_clip(put: impl FnOnce() -> bool) -> bool {
     let start = Instant::now();
+    if !saar_sys::clipboard_ready() {
+        selftest("clip own waits".to_string());
+    }
     let ok = put();
     if ok {
         OWN_CLIP.store(saar_sys::clipboard_seq(), Ordering::Relaxed);
@@ -3736,6 +3740,7 @@ fn poll_loop(app: AppHandle) {
 
         if rest_at.due(secs(15)) {
             rest::tick(&app, gaming);
+            seek::forget();
         }
         let busy = state.watching.load(Ordering::Relaxed) || LIVE_ON.load(Ordering::Relaxed) || mini_current(&app).is_some() || state.recorder.try_lock().map_or(true, |rec| rec.is_some());
         doze.tick(busy, gaming);
@@ -4006,7 +4011,8 @@ pub fn run() {
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
             live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove, read_state, read_add,
-            coach::checkup, coach::checkup_set, coach::rate_try, coach::rate_keep, coach::own_size, coach::about
+            coach::checkup, coach::checkup_set, coach::rate_try, coach::rate_keep, coach::own_size, coach::about,
+            seek::files_find, seek::files_close
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
