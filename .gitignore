@@ -2,10 +2,10 @@ node_modules/
 target/
 src-tauri/gen/
 package-lock.json
-# Счётчик кадров PresentMon скачивает сборка (build.yml) с официального GitHub Intel
+# Счётчик кадров PresentMon скачивает сборка (make.yml) с официального GitHub Intel
 src-tauri/bin/
 
-# Движок перевода Firefox (Bergamot, MPL-2.0) скачивает сборка (build.yml) с официального npm
+# Движок перевода Firefox (Bergamot, MPL-2.0) скачивает сборка (make.yml) с официального npm
 src/tr/bergamot.js
 src/tr/bergamot.wasm
 
