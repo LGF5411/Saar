@@ -59,7 +59,8 @@ Start-Sleep 13
 Say "in front before: $([Front]::Name())"
 
 # --- Снимок области: рядом с островком «Пометить» ---
-Tap "open" 3; Tap "page:screen" 3; LogMark; Tap "snip:area" 4
+# Окошко — тоже «поверх всех» и открылось позже Saar: раскрытая карточка должна лечь на него, а не под него.
+Tap "open" 3; Tap "page:screen" 3; Full "199-mark-card"; LogMark; Tap "snip:area" 4
 Pull 152 152 788 468
 WaitLog 'drop img\S+ (acts|more)=' 12 | Out-Null; Start-Sleep 2; Hover "drop:mark"; Full "200-mark-drop"
 $plain = Newest 'Saar *.png'

@@ -98,6 +98,18 @@ fn set_hit_rect(state: State<Shared>, x: f64, y: f64, w: f64, h: f64) {
     *state.rect.lock().unwrap() = [x, y, w, h];
 }
 
+/// Раскрыли карточку: поднять островок над другими окнами «поверх всех» (видео в углу, виджеты) — иначе окно,
+/// открытое позже, закроет карточку и заберёт нажатия.
+#[tauri::command]
+fn island_up(app: AppHandle) {
+    #[cfg(windows)]
+    if let Some(hwnd) = app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
+        saar_sys::raise(hwnd.0 as isize);
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
 /// Проверочный режим (для сборки на GitHub): SAAR_SELFTEST=путь — писать туда, что видит программа.
 fn selftest(line: impl AsRef<str>) {
     if let Ok(path) = std::env::var("SAAR_SELFTEST") {
@@ -3137,7 +3149,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            set_hit_rect, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
+            set_hit_rect, island_up, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,

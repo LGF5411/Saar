@@ -3695,6 +3695,7 @@ function setMode(mode) {
   S.mode = mode;
   if (mode !== 'compact') { S.toast = null; S.drop = null; S.dropHover = null; }
   if (mode !== 'open') { S.page = null; typing(false); tipDone(); }
+  else invoke('island_up');
   island.dataset.mode = mode;
   gooMode(mode);
   render();
