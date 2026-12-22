@@ -64,23 +64,25 @@ pub fn awake(label: &str) {
 
 /// Адрес, на котором окно закрылось совсем: открыть его там же (один раз).
 pub fn place(label: &str) -> Option<String> {
-    PLACES.lock().unwrap().remove(label)
+    let url = PLACES.lock().unwrap().remove(label)?;
+    selftest(format!("rest back {label} {}", url.split('?').next().unwrap_or_default()));
+    Some(url)
 }
 
 /// Время от времени: закрыть совсем то, что давно не нужно.
 pub fn tick(app: &AppHandle, gaming: bool) {
-    let quick = std::env::var("SAAR_REST_TEST").is_ok();
+    // Проверка на GitHub: ждать не полчаса, а столько секунд.
+    let test = std::env::var("SAAR_REST_TEST").ok().and_then(|secs| secs.parse().ok()).map(Duration::from_secs);
     let due: Vec<String> = NAPS
         .lock()
         .unwrap()
         .iter()
         .filter(|(label, nap)| {
-            let limit = match (label.as_str(), gaming) {
-                _ if quick => Duration::from_secs(8),
+            let limit = test.unwrap_or(match (label.as_str(), gaming) {
                 ("snip", _) => SNIP_REST,
                 (_, true) => SITE_REST_GAME,
                 (_, false) => SITE_REST,
-            };
+            });
             !nap.draft && nap.since.elapsed() > limit
         })
         .map(|(label, _)| label.clone())
