@@ -6,6 +6,9 @@ use super::*;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
 
+/// Через столько закрытое окно сайта отдаёт свою память Windows (страница Claude занимает до 390 МБ), но живёт дальше
+/// и открывается так же мгновенно.
+const SITE_LEAN: Duration = Duration::from_secs(60);
 /// Столько закрытое мини-окно ждёт наготове, чтобы открыться мгновенно.
 const SITE_REST: Duration = Duration::from_secs(30 * 60);
 const SITE_REST_GAME: Duration = Duration::from_secs(3 * 60);
@@ -24,6 +27,8 @@ struct Nap {
     draft: bool,
     /// Спрятали посреди игры — скорее всего, оно к ней и относится (прохождение, вопрос к ИИ) и скоро понадобится снова.
     in_game: bool,
+    /// Память уже отдана.
+    lean: bool,
 }
 
 /// Идёт ли игра.
@@ -57,7 +62,7 @@ pub fn hide(window: &WebviewWindow) {
     let _ = AsRef::<tauri::Webview>::as_ref(window).hide();
     lean(window, true);
     let site = label.starts_with("mini-");
-    NAPS.lock().unwrap().insert(label.clone(), Nap { since: Instant::now(), draft: site, in_game: GAMING.load(Ordering::Relaxed) });
+    NAPS.lock().unwrap().insert(label.clone(), Nap { since: Instant::now(), draft: site, in_game: GAMING.load(Ordering::Relaxed), lean: !site });
     if site {
         let _ = window.eval_with_callback(DRAFT, move |answer| {
             if let Some(nap) = NAPS.lock().unwrap().get_mut(&label) {
@@ -77,7 +82,7 @@ pub fn show(window: &WebviewWindow) {
 
 /// Окно спрятано, но страница пусть живёт как есть (окно выделения: ему важно открыться сразу).
 pub fn idle(label: &str) {
-    NAPS.lock().unwrap().insert(label.to_string(), Nap { since: Instant::now(), draft: false, in_game: false });
+    NAPS.lock().unwrap().insert(label.to_string(), Nap { since: Instant::now(), draft: false, in_game: false, lean: true });
 }
 
 /// Окно снова нужно.
@@ -92,11 +97,20 @@ pub fn place(label: &str) -> Option<String> {
     Some(url)
 }
 
-/// Время от времени: закрыть совсем то, что давно не нужно.
-pub fn tick(app: &AppHandle, gaming: bool) {
+/// Время от времени: отдать память недавно закрытых окон и закрыть совсем то, что давно не нужно. busy — островок сейчас
+/// в руках: память подождёт, иначе он на миг замешкается.
+pub fn tick(app: &AppHandle, gaming: bool, busy: bool) {
     GAMING.store(gaming, Ordering::Relaxed);
     // Проверка на GitHub: ждать не полчаса, а столько секунд.
     let test = std::env::var("SAAR_REST_TEST").ok().and_then(|secs| secs.parse().ok()).map(Duration::from_secs);
+    if !busy {
+        let wait = test.map_or(SITE_LEAN, |test| test / 3);
+        let due = NAPS.lock().unwrap().values_mut().filter(|nap| !nap.lean && nap.since.elapsed() > wait).map(|nap| nap.lean = true).count();
+        if due > 0 {
+            let own = saar_sys::own_processes(std::process::id());
+            selftest(format!("rest let go windows={due} processes={}/{}", saar_sys::let_go(&own), own.len()));
+        }
+    }
     let due: Vec<String> = NAPS
         .lock()
         .unwrap()

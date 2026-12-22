@@ -71,7 +71,7 @@ $game | Out-File -Encoding utf8 "$env:TEMP\saar-light-game.ps1"
 $ps5 = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 function StartOne($exe, $wait) {
-  $env:SAAR_REST_TEST = "40"      # закрытые окна освобождают память не через полчаса, а через 40 секунд
+  $env:SAAR_REST_TEST = "75"      # закрытое окно отдаёт память не через минуту, а через 25 секунд, и закрывается совсем не через полчаса, а через 75
   $env:SAAR_DOZE_TEST = "90"      # нетронутый островок отдаёт лишнюю память не через 5 минут, а через полторы (в игре — как всегда, через 25 с)
   LogMark
   $script:p = Start-Process $exe -PassThru
@@ -91,8 +91,9 @@ function Measure-Calm($name, $exe) {
   [M]::SetCursorPos($cx - 20, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 3; Cost "карточка раскрыта" 15; Shot "301-$name-card"
   Wheel 120; Start-Sleep 1; Away; Start-Sleep 8; Cost "после карточки" 15
   Hotkey 0x20; Start-Sleep 14; Cost "Claude открыт" 10; Shot "302-$name-claude"
-  Hotkey 0x20; Start-Sleep 5; Cost "Claude закрыт" 10
-  WaitLog 'rest closed shell' 50 | Out-Null; Start-Sleep 6; Cost "Claude закрыт давно" 15
+  LogMark; Hotkey 0x20; Start-Sleep 5; Cost "Claude закрыт" 10
+  Say "let go: $(WaitLog '^rest let go' 30)"; Start-Sleep 2; Cost "Claude закрыт минуту" 10
+  WaitLog 'rest closed shell' 80 | Out-Null; Start-Sleep 6; Cost "Claude закрыт давно" 15
   Hotkey 0x20; Start-Sleep 10; Shot "302b-$name-claude-back"; Hotkey 0x20; Start-Sleep 3
   StopOne $name
 }

@@ -3808,11 +3808,11 @@ fn poll_loop(app: AppHandle) {
             day_sample(&app, &mut day_clock, now_track.as_deref(), game, fullscreen);
         }
 
+        let busy = state.watching.load(Ordering::Relaxed) || LIVE_ON.load(Ordering::Relaxed) || mini_current(&app).is_some() || state.recorder.try_lock().map_or(true, |rec| rec.is_some());
         if rest_at.due(secs(15)) {
-            rest::tick(&app, gaming);
+            rest::tick(&app, gaming, busy);
             seek::forget();
         }
-        let busy = state.watching.load(Ordering::Relaxed) || LIVE_ON.load(Ordering::Relaxed) || mini_current(&app).is_some() || state.recorder.try_lock().map_or(true, |rec| rec.is_some());
         doze.tick(busy, gaming);
 
         if over_at.due(secs(2)) {
