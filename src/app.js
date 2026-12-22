@@ -176,9 +176,10 @@ let weatherBusy = false, weatherMiss = 0, weatherNext = 0, rainTold = 0;
 async function loadWeather() {
   if (weatherBusy) return;
   weatherBusy = true; clearTimeout(weatherNext);
+  let asked = S.city;
   try {
     if (!T) {            // просмотр в браузере: пример
-      S.city = S.city || { name: 'Рига' };
+      S.city = asked = S.city || { name: 'Рига' };
       S.weather = { stamp: Date.now(), t: -2, feels: -6, code: 71, day: 0, wind: 5, hum: 86, press: 1012, rise: '2026-12-18T09:15', set: '2026-12-18T15:20', uv: 0.4, rain: 2.6,
         hours: [-2, -2, -3, -3, -4, -4, -3, -2].map((t, i) => ({ h: (new Date().getHours() + i) % 24, t, code: i < 3 ? 71 : 3, pp: i < 3 ? 70 : 20, day: 0 })),
         days: [[71, -5, -1], [3, -6, -2], [0, -9, -4], [73, -4, 0], [3, -2, 1], [61, 0, 3], [2, -3, 1]].map(([code, min, max], i) => ({ d: Date.now() + i * 864e5, code, min, max })), rainIn: null };
@@ -189,6 +190,7 @@ async function loadWeather() {
       const guess = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').split('/').pop().replace(/_/g, ' ');
       S.city = (guess && await findCity(guess)) || null;
       if (S.city) store.set('city', S.city);
+      asked = S.city;
     }
     if (!S.city) return;
     const q = `latitude=${S.city.lat}&longitude=${S.city.lon}&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m,surface_pressure`
@@ -196,6 +198,7 @@ async function loadWeather() {
       + '&minutely_15=precipitation&timezone=auto&forecast_days=7&forecast_hours=8&forecast_minutely_15=6&wind_speed_unit=ms';
     const j = await (await fetch('https://api.open-meteo.com/v1/forecast?' + q)).json();
     if (!j.current) throw new Error(j.reason || 'нет данных');
+    if (S.city !== asked) return;      // город сменили, пока шёл ответ, — это погода прежнего
     const H = j.hourly || { time: [] }, D = j.daily || { time: [] }, M = j.minutely_15 || { time: [] };
     let rainIn = null;
     const wet = (M.precipitation || []).findIndex((p) => p >= 0.1);
@@ -220,7 +223,9 @@ async function loadWeather() {
     // Saar запускается вместе с Windows и бывает раньше Wi-Fi: спросить снова через 4 секунды, потом всё реже.
     weatherNext = setTimeout(loadWeather, Math.min(15 * 60e3, 4000 * 2 ** weatherMiss++));
   } finally {
-    weatherBusy = false; render();
+    weatherBusy = false;
+    if (S.city !== asked) loadWeather();
+    render();
   }
 }
 window.addEventListener('online', () => loadWeather());
@@ -4356,7 +4361,7 @@ const actions = {
     try {
       const hit = await findCity(name);
       if (!hit) { S.cityError = `Не нашёл «${name}» — попробуй иначе`; return render(); }
-      S.city = hit; store.set('city', hit); S.weather = null; typing(false); S.page = 'weather'; render(); loadWeather();
+      S.city = hit; store.set('city', hit); S.weather = null; typing(false); S.page = 'weather'; loadWeather(); render();
     } catch { S.cityError = 'Нет связи с сервисом погоды'; render(); }
   },
 };
