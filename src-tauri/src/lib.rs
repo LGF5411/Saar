@@ -173,6 +173,13 @@ fn media_control(action: String) {
 fn focus_app(app: String) {
     std::thread::spawn(move || {
         saar_sys::init_thread();
+        if app.is_empty() {
+            // Windows не назвала плеер — вперёд выходит программа, чья музыка звучит.
+            if let Some(player) = saar_sys::sound_of("", &saar_sys::app_sounds()) {
+                saar_sys::launch_app(&player.key);
+            }
+            return;
+        }
         saar_sys::focus_app(&app);
     });
 }

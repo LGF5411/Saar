@@ -156,7 +156,7 @@ function mixRun(q) {
 // поэтому Saar убавляет музыку, только когда Windows этого не делает, и один раз, после созвона, предлагает поменять их местами.
 // Настройка Windows действует со следующего разговора: идущий он доглушит по-старому, Saar в него не вмешивается (duckSkip).
 const DUCK_ROWS = ['верхняя строка', 'вторая строка', 'третья строка', 'нижняя строка'];      // «Звук» → «Связь», сверху вниз: 0, 1, 2, 3
-let duckTried = '', duckBusy = false, duckAt = 0, duckWait = 0, duckCall = false, duckSkip = false, duckLoud = '', duckAskAt = 0, duckLook = 0;
+let duckTried = null, duckBusy = false, duckAt = 0, duckWait = 0, duckCall = false, duckSkip = false, duckLoud = '', duckAskAt = 0, duckLook = 0;
 const duckSave = () => store.set('duck', S.duck);
 const duckOn = () => S.duckTo > 0 && S.sc.call;
 const talking = () => !!(S.sc.call && S.callApp && S.micAt && Date.now() - S.micAt >= 4000);      // и во время игры тоже: callNow — только вне её
@@ -168,7 +168,7 @@ function duckTick() {
   if (!talking()) {
     if (duckCall) {      // только что договорили; спросить — чуть позже: сначала «Созвон окончен» и отложенные сообщения
       duckAskAt = duckLoud && !S.duckAsked ? Date.now() + 5000 : 0;
-      duckCall = duckSkip = false; duckTried = '';
+      duckCall = duckSkip = false; duckTried = null;
     }
     if (S.duck && Date.now() - duckAt >= duckWait) duckBack();
     else if (duckAskAt && S.game) duckAskAt = Date.now() + 5000;      // спрошу после игры
@@ -176,10 +176,10 @@ function duckTick() {
     return;
   }
   if (!duckCall) { duckCall = true; duckLoud = ''; duckAskAt = 0; duckBusy = true; duckLoad().finally(() => { duckBusy = false; }); return; }      // настройку Windows могли поменять
-  const player = S.media && S.media.playing && S.media.app;
+  const player = S.media && S.media.playing ? S.media.app || '' : null;      // '' — Windows не сказала, чья музыка: узнаем по звуку
   if (S.winDuck == null) return;
-  if (S.winDuck !== 3) { duckLoud = S.game ? 'game' : duckLoud || (player ? 'music' : ''); return; }      // глушит сам Windows
-  if (S.duck || duckSkip || S.game || !duckOn() || !player || duckTried === player) return;      // в игре музыку не трогаю
+  if (S.winDuck !== 3) { duckLoud = S.game ? 'game' : duckLoud || (player != null ? 'music' : ''); return; }      // глушит сам Windows
+  if (S.duck || duckSkip || S.game || !duckOn() || player == null || duckTried === player) return;      // в игре музыку не трогаю
   duckTried = player; duckBusy = true;
   invoke('music_duck', { player, call: S.callApp, percent: S.duckTo }).then((d) => {
     if (!d) return;
