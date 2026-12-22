@@ -44,7 +44,8 @@
     ],
     "resources": [
       "bin/PresentMon.exe",
-      "third-party/PresentMon-LICENSE.txt"
+      "third-party/PresentMon-LICENSE.txt",
+      "third-party/bergamot-LICENSE.txt"
     ],
     "windows": {
       "nsis": {

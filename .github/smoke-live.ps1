@@ -22,8 +22,6 @@ function Load($secs) {
   foreach ($q in $now) { $w = $was | Where-Object id -eq $q.id | Select-Object -First 1; $cpu[$q.name] += $q.cpu - [double]$w.cpu; $mb[$q.name] += $q.mb }
   ($cpu.Keys | Sort-Object | ForEach-Object { "$_ $([int](100 * $cpu[$_] / $secs))% $($mb[$_]) MB" }) -join ' · '
 }
-# Модель — прямо у Mozilla (официальный склад Firefox): выпуска words-1 в Saar ещё может не быть. Размер и SHA-256 сверяет сам Saar.
-$env:SAAR_WORDS_FROM = 'https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-ru/student_base_AYqN3ysXRp2EGkEqeaA5Rg/exported/'
 
 [M]::SetCursorPos(200, 700) | Out-Null
 if (-not (Test-Path shots\selftest.log)) { New-Item shots\selftest.log -ItemType File | Out-Null }
@@ -75,4 +73,3 @@ Stop-Process -Id $film.Id -Force -ErrorAction SilentlyContinue
 Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $mkLive | Where-Object { $_ -match 'live |words |snip ' } | Out-File -Encoding utf8 shots\live.txt
 Say "alive25=$(-not $p.HasExited)"
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-Remove-Item Env:SAAR_WORDS_FROM -ErrorAction SilentlyContinue

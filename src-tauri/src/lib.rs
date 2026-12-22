@@ -1331,7 +1331,9 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
     let (mut reader, mut watch) = (saar_sys::Reader::new(words_dir(&app).ok().and_then(|dir| EN_RU.lexicon(&dir))), saar_sys::live::Watch::default());
     let (mut last, mut placed, mut waiting) = (Vec::new(), None, false);
     let (mut n, mut reads, mut black) = (0u32, 0u32, 0u32);
-    selftest(format!("live on {r:?} owner={owner:#x}"));
+    // Время суток — чтобы в проверке сличить с часами «фильма», через сколько после реплики виден перевод.
+    let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis() % 86_400_000);
+    selftest(format!("live on {r:?} owner={owner:#x} clock={clock}"));
     let mut closed: Option<std::time::Instant> = None;
     let _ = app.emit("live-on", serde_json::json!({ "app": program, "place": place }));
     while ours() {
@@ -1515,11 +1517,7 @@ fn words_get(app: AppHandle) {
                     let _ = app.emit("words", serde_json::json!({ "state": "get", "pct": pct }));
                 }
             };
-            // Проверочный запуск может взять те же файлы прямо у Mozilla: размер и SHA-256 сверяются всё равно.
-            match std::env::var("SAAR_WORDS_FROM").ok().filter(|_| std::env::var_os("SAAR_SELFTEST").is_some()) {
-                Some(from) => EN_RU.download_from(&from, &dir, tell),
-                None => EN_RU.download(&dir, tell),
-            }
+            EN_RU.download(&dir, tell)
         });
         WORDS_BUSY.store(false, Ordering::Relaxed);
         selftest(format!("words get {}", got.as_ref().map_or_else(|e| e.as_str(), |_| "ready")));

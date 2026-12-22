@@ -1,5 +1,5 @@
-// Перевод на самом ПК: движок Firefox Translations (проект Bergamot, лицензия MPL-2.0 — third-party/bergamot.txt)
-// в отдельном потоке. Текст никуда не отправляется. Модели Mozilla скачивает Rust (sys/src/speech.rs), сюда они
+// Перевод на самом ПК: движок Firefox Translations (проект Bergamot, лицензия MPL-2.0 — third-party/bergamot-LICENSE.txt)
+// в отдельном потоке. Текст никуда не отправляется. Модели Mozilla скачивает Rust (sys/src/model.rs), сюда они
 // приходят как есть, сжатыми. Сообщения: { id, load: 'enru', model, vocab } и { id, tr: ['jaen', 'enru'], texts },
 // ответ — { id, out } или { id, error }.
 'use strict';

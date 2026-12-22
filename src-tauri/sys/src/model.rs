@@ -1,6 +1,7 @@
 //! Переводчик на самом ПК: файлы модели Mozilla — той же, что переводит страницы в Firefox (лицензия MPL-2.0).
 //! Скачиваются один раз и только по нажатию, лежат в папке данных Saar; сам текст никуда не отправляется.
-//! Берём их из выпусков Saar на GitHub: сервер Mozilla — для Firefox, гонять с него чужие программы нехорошо.
+//! Берём их из выпуска words-1 в репозитории Saar (его собирает .github/workflows/words.yml с официального склада Mozilla):
+//! сервер Mozilla — для Firefox, гонять с него чужие программы нехорошо.
 //! Размер и SHA-256 закреплены здесь: другой файл под тем же названием не подойдёт.
 use crate::update::{save, sha256_hex};
 use std::path::Path;
@@ -43,8 +44,7 @@ impl Model {
         self.download_from(FROM, dir, progress)
     }
 
-    /// То же из другого места (`from` кончается косой чертой) — для проверочных запусков.
-    pub fn download_from(&self, from: &str, dir: &Path, mut progress: impl FnMut(u64)) -> Result<(), String> {
+    fn download_from(&self, from: &str, dir: &Path, mut progress: impl FnMut(u64)) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("не создать папку для словаря: {e}"))?;
         let mut done = 0;
         for f in &self.files {
