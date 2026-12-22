@@ -25,6 +25,8 @@ function pretend([world, saved, base]) {
     // файлы в строке: W.files — что лежит на ПК, W.reading — имена ещё читаются, W.slow — сколько мс искать
     files_find: async ({ query }) => { await new Promise((r) => setTimeout(r, W.slow || 0)); return { done: !W.reading, hits: (W.files || []).filter((f) => query.toLowerCase().split(' ').every((w) => f.name.toLowerCase().includes(w))).slice(0, 5) }; },
     shelf_thumb: () => W.thumb || null,
+    // W.seen — какой текст Windows прочитает на скопированной картинке
+    clip_image_text: () => W.seen || '',
     // рабочие места: W.windows и W.screens — что открыто и на каких мониторах
     places_look: () => (W.windows ? JSON.parse(JSON.stringify({ spots: W.windows, screens: W.screens })) : null),
     day_get: () => ({ today: '', off: false, days: [] }),

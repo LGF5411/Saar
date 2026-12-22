@@ -100,6 +100,24 @@ module.exports = ({ open, check }) => ({
     s = await sample('open', 'hidden'); check('из карточки в полоску', s[s.length - 1][2] === 6, s[s.length - 1]);
     s = await sample('compact', 'open'); check('раскрылась', s[s.length - 1][2] > 200);
   },
+  async fresh() {
+    // Карточка «только что скопировал»: кнопки в один ряд, подписи в одну строку, всё внутри карточки.
+    const url = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', link = 'https://github.com/LGF5411/Saar/releases';
+    const own = ['Отчёт за декабрь готов, файлы в папке', 'The December report is ready, files are in the folder'];
+    for (const en of [false, true]) {
+      const p = await open(en ? { region: { country: 'US' } } : {}, en ? { file: 'en/index.html' } : {}), [mine, other] = en ? [...own].reverse() : own;
+      const see = async (what, send) => {
+        await p.w(send[0], send[1]); await p.waitForTimeout(250); await p.show('fresh'); await p.waitForTimeout(150);
+        const got = await p.w(() => { const card = document.querySelector('#card').getBoundingClientRect(), list = [...document.querySelectorAll('#card .buttons.wrap .cap')];
+          return { page: S.page, names: list.map((b) => b.textContent.trim()), rows: new Set(list.map((b) => Math.round(b.getBoundingClientRect().top))).size,
+            bad: list.filter((b) => { const r = document.createRange(); r.selectNodeContents(b.lastChild); return r.getClientRects().length > 1 || b.scrollWidth > b.clientWidth || b.getBoundingClientRect().right > card.right - 12; }).map((b) => b.textContent.trim()) }; });
+        check(`${en ? 'EN' : 'RU'} ${what}`, got.names.length && got.rows === 1 && !got.bad.length && got.page === 'fresh', got);
+      };
+      const text = (t) => [(t) => W.emit('clip', { text: t, own: false }), t], shot = (id, seen) => [([id, seen, url]) => { W.seen = seen; W.emit('clip-image', { id, w: 1920, h: 1080, url }); }, [id, seen, url]];
+      await see('снимок', shot('a', '')); await see('снимок с текстом', shot('b', mine)); await see('снимок с чужим текстом', shot('c', other));
+      await see('ссылка', text(link)); await see('текст', text(mine)); await see('чужой текст', text(other)); await see('цвет', text('#7ee0b5'));
+    }
+  },
   async eve() {
     for (const [h, w1, w2] of [[9, 'день', 'дня'], [18, 'вечер', 'вечера']]) {
       const p = await open();

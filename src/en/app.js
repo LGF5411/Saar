@@ -2416,7 +2416,7 @@ function pageFresh() {
   const art = img ? `<img class="art fresh-img" src="${img.url}" alt="">` : f.hex ? `<div class="art tipcolor" style="background:${f.hex}"></div>` : `<div class="art">${icon(f.ic || 'clip', 26)}</div>`;
   const title = img ? 'Screenshot copied' : f.title || (f.kind === 'link' ? 'Link copied' : 'Copied');
   const sub = img ? `${img.w}×${img.h}${f.text ? ' · there\'s text in the picture' : ''}` : cut(one, 150);
-  const acts = f.acts.map((a, i) => `<button class="cap ${i ? '' : 'fill grow'}" data-a="fresh" data-v="${esc(a.id)}">${a.text ? `<b>${esc(a.text)}</b>` : icon(a.ic, 16)}${esc(a.text ? a.label.replace(/^(?:Скопировать|Copy)\s*/, '') : a.label)}</button>`).join('');
+  const acts = f.acts.map((a, i) => `<button class="cap ${i ? '' : 'fill grow'}" data-a="fresh" data-v="${esc(a.id)}">${a.text ? `<b>${esc(a.text)}</b>` : icon(a.ic, 16)}${esc(a.text ? a.label.replace(/^(?:Скопировать|Copy)\s*/, '') : a.short || a.label)}</button>`).join('');
   return `
     <div class="row">${art}<div class="grow"><div class="title">${esc(title)}</div><div class="sub wrap">${esc(sub)}</div></div></div>
     <div class="buttons wrap">${acts}</div>
@@ -2913,7 +2913,7 @@ function clipActs(t, tip, fromTel) {
     const host = hostOf(t);
     return { kind: 'link', ic: 'globe', title: 'Link · ' + host, acts: [
       { id: 'open', ic: 'globe', label: 'Open in browser', run: () => invoke('launch_app', { path: t }) },
-      ...(fromTel ? [] : telOn() ? [{ id: 'tel', ic: 'phone', label: telTo(), run: () => telGive(t) }] : [{ id: 'qr', ic: 'qr', label: 'QR code: open on your phone', run: () => qrShow(t, host) }]),
+      ...(fromTel ? [] : telOn() ? [{ id: 'tel', ic: 'phone', label: telTo(), run: () => telGive(t) }] : [{ id: 'qr', ic: 'qr', label: 'QR code: open on your phone', short: 'QR code', run: () => qrShow(t, host) }]),
       { id: 'mini', ic: 'expand', label: 'Open in a mini window', run: () => { if (!T) S.mini = { id: 'link', title: host, full: false }; invoke('mini_open', { id: 'link', url: t, title: host }); } },
     ], say: { ic: 'globe', html: `Link <span>· ${esc(host)}</span>` } };
   }
@@ -2931,9 +2931,9 @@ function imageOffer(img, own) {
   if (S.game || S.mode === 'hidden' || (!own && shotSeen.has(img.id))) return;
   shotSeen.add(img.id);
   const key = 'img' + img.id;
-  const claude = { id: 'claude', ic: 'spark', label: 'Ask Claude about the picture', run: () => claudeClip(false) };
-  const mark = { id: 'mark', ic: 'marker', label: 'Mark up the picture', run: () => markOpen(img.id) };
-  const pin = { id: 'pin', ic: 'pinned', label: 'Pin on top of windows', run: () => pinClip(img.id) };
+  const claude = { id: 'claude', ic: 'spark', label: 'Ask Claude about the picture', short: 'Ask Claude', run: () => claudeClip(false) };
+  const mark = { id: 'mark', ic: 'marker', label: 'Mark up the picture', short: 'Mark up', run: () => markOpen(img.id) };
+  const pin = { id: 'pin', ic: 'pinned', label: 'Pin on top of windows', short: 'Pin', run: () => pinClip(img.id) };
   // Телефон на связи — снимок с полки он увидит сразу.
   const [to, ic, label] = telOn() ? ['tel', 'phone', telTo()] : ['shelf', 'tray', 'To Shelf'];
   const shelf = { id: to, ic, label, run: () => (own && own.path ? shotShelf(own.path, to) : cimgTo(to, img.id)) };
@@ -2947,8 +2947,8 @@ function imageOffer(img, own) {
     const { t, letters, tr } = shotText(text);
     if (!shotFresh(img)) return;
     invoke('note', { text: `drop ${key} text letters=${letters} foreign=${!!tr}` });
-    const copyText = { id: 'text', ic: 'text', label: 'Copy the text from the picture', run: () => copyOwn(t, 'text from the picture') };
-    const acts = tr ? [{ id: 'tr', ic: 'translate', label: 'Translate the text from the picture', run: () => tipOpen(tr) }, mark, copyText] : letters >= 12 ? [mark, copyText, claude] : null;
+    const copyText = { id: 'text', ic: 'text', label: 'Copy the text from the picture', short: 'Copy text', run: () => copyOwn(t, 'text from the picture') };
+    const acts = tr ? [{ id: 'tr', ic: 'translate', label: 'Translate the text from the picture', short: 'Translate', run: () => tipOpen(tr) }, mark, copyText] : letters >= 12 ? [mark, copyText, claude] : null;
     if (acts && S.fresh && S.fresh.id === img.id) { S.fresh.acts = acts; S.fresh.text = true; render(); }
     if (acts && dropped) dropUpdate(key, acts);
     else if (!dropped && tr) shotTipFrom(img, text);      // раскрытая карточка: тихая подсказка «Перевести скриншот?», как раньше

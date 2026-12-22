@@ -899,6 +899,9 @@ html.reduce-motion .dl-go i { animation: none; }
 .sc-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .sc-acts .cap.small { height: 32px; padding: 0 12px; color: var(--text); background: var(--fill-hover); }
 .buttons.wrap { flex-wrap: wrap; }
+/* Подпись не ломается на две строки: не поместилась — кнопка целиком уходит на следующий ряд. */
+.buttons.wrap .cap { white-space: nowrap; }
+.buttons.wrap .cap.grow { flex: 1 0 auto; }
 .buttons.wrap .cap b { font-weight: 700; font-size: 11px; letter-spacing: 0.04em; color: var(--system); }
 .buttons.wrap .cap.fill b { color: inherit; }
 img.art.fresh-img { width: 96px; height: 58px; object-fit: cover; }
