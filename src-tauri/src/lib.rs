@@ -76,6 +76,8 @@ struct Shared {
     /// Сообщения других программ в островке: включено ли и что Windows ответил про доступ.
     toasts_on: AtomicBool,
     toast_access: Mutex<String>,
+    /// Страница для телефона: открытый сервер.
+    phone: Mutex<Option<saar_sys::phone::Phone>>,
 }
 
 #[tauri::command]
@@ -2725,11 +2727,128 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/* ---------- телефон ---------- */
+
+/// Скрытый запуск через окно UAC: только разрешить телефону подключаться и выйти.
+const PHONE_WALL_ARG: &str = "--saar-phone-wall";
+
+/// Что лежит для телефона: файл с «Полки» или текст.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum PhoneItem {
+    File(String),
+    Text(String),
+}
+
+fn phone_items(items: Vec<PhoneItem>) -> Vec<saar_sys::phone::Give> {
+    items
+        .into_iter()
+        .map(|item| match item {
+            PhoneItem::File(path) => saar_sys::phone::Give::File(path),
+            PhoneItem::Text(text) => saar_sys::phone::Give::Text(text),
+        })
+        .collect()
+}
+
+fn exe_path() -> String {
+    std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Открыть страницу для телефона и дать ссылку для QR-кода. Повторный вызов — та же страница; сменился адрес
+/// ПК (другой Wi-Fi) — новая. state: on · net (нет домашней сети) · wall (нужно разрешение) · blocked · error.
+#[tauri::command(async)]
+fn phone_open(app: AppHandle, hat: bool, items: Vec<PhoneItem>) -> serde_json::Value {
+    let Some(ip) = saar_sys::phone::lan_pick(&saar_sys::adapters()) else {
+        app.state::<Shared>().phone.lock().unwrap().take();
+        return serde_json::json!({ "state": "net" });
+    };
+    match saar_sys::phone_wall(&exe_path()) {
+        "ok" => {}
+        wall => return serde_json::json!({ "state": if wall == "blocked" { "blocked" } else { "wall" } }),
+    }
+    let shared = app.state::<Shared>();
+    let mut slot = shared.phone.lock().unwrap();
+    if slot.as_ref().is_some_and(|p| !p.is_open() || p.addr().ip() != ip) {
+        slot.take();
+    }
+    if slot.is_none() {
+        let dir = match app.path().download_dir() {
+            Ok(dir) => dir.join("Saar"),
+            Err(e) => return serde_json::json!({ "state": "error", "why": e.to_string() }),
+        };
+        let page = include_str!("../../src/phone.html").replace("/*жучок*/", include_str!("../../src/bug.js")).replace("%HAT%", if hat { "1" } else { "" });
+        let to = app.clone();
+        let started = saar_sys::phone::Phone::start(saar_sys::phone::Setup {
+            ip,
+            ports: saar_sys::phone::PORTS,
+            dir,
+            page,
+            on: Box::new(move |event| {
+                let _ = to.emit_to("main", "phone", event);
+            }),
+            thumb: Box::new(|path| saar_sys::file_thumb(path, 160)),
+        });
+        match started {
+            Ok(phone) => {
+                selftest(format!("phone open {}", phone.addr()));
+                *slot = Some(phone);
+            }
+            Err(e) => {
+                selftest(format!("phone failed {e}"));
+                return serde_json::json!({ "state": "error", "why": e.to_string() });
+            }
+        }
+    }
+    let phone = slot.as_ref().unwrap();
+    phone.show(true);
+    phone.give(phone_items(items));
+    serde_json::json!({ "state": "on", "link": phone.link(), "near": phone.near() })
+}
+
+/// Код на экране или уже нет: без него и без телефонов страница закроется сама через 5 минут.
+#[tauri::command]
+fn phone_show(state: State<Shared>, on: bool) {
+    if let Some(phone) = state.phone.lock().unwrap().as_ref() {
+        phone.show(on);
+    }
+}
+
+/// Список «С компьютера» на телефоне.
+#[tauri::command]
+fn phone_give(state: State<Shared>, items: Vec<PhoneItem>) {
+    if let Some(phone) = state.phone.lock().unwrap().as_ref() {
+        phone.give(phone_items(items));
+    }
+}
+
+#[tauri::command]
+fn phone_close(state: State<Shared>) {
+    state.phone.lock().unwrap().take();
+}
+
+/// Кнопка «Разрешить»: окно Windows спросит разрешение один раз, правило добавит копия Saar с правами администратора.
+#[tauri::command(async)]
+fn phone_grant() -> serde_json::Value {
+    let exe = exe_path();
+    let result = saar_sys::run_elevated(&exe, PHONE_WALL_ARG, 60_000);
+    let wall = saar_sys::phone_wall(&exe);
+    selftest(format!("phone grant {result:?} wall={wall}"));
+    match result {
+        Ok(0) if wall == "ok" => serde_json::json!({ "ok": true }),
+        Ok(code) => serde_json::json!({ "ok": false, "error": format!("Windows не дала разрешить (код {code:X})") }),
+        Err(1223) => serde_json::json!({ "ok": false, "cancelled": true }),
+        Err(code) => serde_json::json!({ "ok": false, "error": format!("окно разрешения не открылось (код {code})") }),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Копия, запущенная через окно UAC кнопкой «Разрешить» (счётчик кадров): только добавить пользователя
-    // в группу и выйти — раньше, чем второй экземпляр успеет что-то открыть.
+    // Копия, запущенная через окно UAC кнопкой «Разрешить» (счётчик кадров, телефон): только сделать это одно
+    // и выйти — раньше, чем второй экземпляр успеет что-то открыть.
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == PHONE_WALL_ARG) {
+        std::process::exit(saar_sys::phone_wall_open(&exe_path()).err().map_or(0, |code| code.max(1) as i32));
+    }
     if let Some(i) = args.iter().position(|a| a == PERF_ACCESS_ARG) {
         let code = match saar_sys::perf_access_grant(args.get(i + 1).map(String::as_str).unwrap_or("")) {
             Ok(()) => 0,
@@ -2751,7 +2870,7 @@ pub fn run() {
             audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
-            screens_get, screen_set, toasts_enable, toast_open, free_games
+            screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

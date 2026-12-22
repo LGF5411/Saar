@@ -656,6 +656,13 @@ pub mod day;
 /// Раздачи: что сейчас отдают бесплатно Epic и Steam (разбор ответов — чистая логика, тесты и на Linux).
 pub mod free;
 
+/// Телефон и ПК: страница Saar для телефона в домашнем Wi-Fi (сервер без Windows API, тесты и на Linux).
+pub mod phone;
+#[cfg(windows)]
+mod wall;
+#[cfg(windows)]
+pub use wall::{adapters, phone_wall, phone_wall_open};
+
 #[cfg(windows)]
 mod rec;
 #[cfg(windows)]
@@ -823,6 +830,9 @@ mod stub {
     pub fn perf_access_grant(_user: &str) -> Result<(), u32> { Err(50) }
     pub fn run_elevated(_exe: &str, _args: &str, _wait_ms: u32) -> Result<u32, u32> { Err(50) }
     pub fn user_sid() -> Option<String> { None }
+    pub fn adapters() -> Vec<phone::Adapter> { Vec::new() }
+    pub fn phone_wall(_exe: &str) -> &'static str { "none" }
+    pub fn phone_wall_open(_exe: &str) -> Result<(), u32> { Err(50) }
     pub fn country() -> String { String::new() }
     pub fn handles_links(_protocol: &str) -> bool { false }
     pub fn ping_ms(_ip: [u8; 4], _timeout_ms: u32) -> Option<u32> { None }

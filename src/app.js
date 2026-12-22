@@ -25,14 +25,14 @@ const CARD_MAX = WIN_H - TOP - 32;
 const GROUPS = [
   ['home', 'home', 'Главная', [['home', 'grid', 'Обзор'], ['weather', 'cloud', 'Погода'], ['day', 'chart', 'Сегодня'], ['ai', 'spark', 'ИИ']]],
   ['screen', 'crop', 'Экран', [['screen', 'crop', 'Снимок и запись'], ['text', 'text', 'Текст']]],
-  ['pocket', 'pocket', 'Карман', [['clip', 'clip', 'Буфер'], ['shelf', 'tray', 'Полка']]],
+  ['pocket', 'pocket', 'Карман', [['clip', 'clip', 'Буфер'], ['shelf', 'tray', 'Полка'], ['phone', 'phone', 'Телефон']]],
   ['note', 'edit', 'Заметки', [['note', 'edit', 'Заметки']]],
   ['sys', 'cpu', 'Система', [['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['scenes', 'wand', 'Сценарии']]],
 ];
 // Страницы без своей подвкладки подсвечивают ту, из которой в них попадают.
 const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home' };
 const groupOf = (page) => GROUPS.find((g) => g[3].some((x) => x[0] === (PAGE_AS[page] || page))) || null;
-const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, call: 132 };
+const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, tel: 316, call: 132 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
 // Сервисы, которые удобно держать в мини-окне (предлагаются при добавлении в док).
@@ -114,6 +114,7 @@ const S = {
   hintsOn: store.get('hintsOn', true), hint: null, used: store.get('used', {}), hintsSeen: store.get('hintsSeen', []),   // подсказки жучка
   fresh: null,                              // только что скопировал или снял экран — карточка откроется на этом
   // Раздачи игр (free.js): последний ответ магазинов, о чём уже сказал, что открывал или не нужно, на что смотрел.
+  tel: { state: '', link: '', why: '' }, telNear: [], telMore: false, telBusy: false, telMsg: '', telGot: [], telIn: null, telTexts: [], telTook: {},      // телефон — src/phone.js, всё только в памяти
   freeOn: store.get('freeOn', true), free: store.get('free', { at: 0, list: [], errors: {} }), freeSeen: store.get('freeSeen', []), freeGot: store.get('freeGot', {}), freeLook: store.get('freeLook', []),
   nyMet: store.get('nyMet', 0), nySaw: store.get('nySaw', false),      // Новый год (ny.js): какой уже встретили, смотрел ли салют сам
 };
@@ -406,7 +407,7 @@ const plural = (n, [one, few, many]) => { const a = Math.abs(n) % 100, b = a % 1
 const files = (n) => `${n} ${plural(n, ['файл', 'файла', 'файлов'])}`;
 const liveShelf = () => S.shelf.filter((f) => !f.missing);
 const shelfSize = () => liveShelf().reduce((sum, f) => sum + (f.size || 0), 0);
-function saveShelf() { store.set('shelf', S.shelf.map(({ path, added }) => ({ path, added }))); }
+function saveShelf() { store.set('shelf', S.shelf.map(({ path, added }) => ({ path, added }))); telSync(); }
 // Короткий ответ полки: в раскрытой карточке — строкой под заголовком, в свёрнутой — всплывашкой.
 function shelfSay(text, ic = 'check') {
   const until = Date.now() + 3200;
@@ -719,6 +720,7 @@ function quickTry(raw) {
     const now = freeNow();
     return { kind: 'free', ic: 'gift', text: now.length ? `Бесплатно сейчас: ${cut(now.map((g) => g.title).join(', '), 60)}` : 'Раздачи игр: Epic и Steam', hint: 'Enter — открыть' };
   }
+  if (/^(?:телефон|(?:на|с)\s+телефона?|айфон|фото\s+с\s+телефона|phone|iphone)$/i.test(t)) return { kind: 'phone', ic: 'phone', text: 'Телефон: фото, файлы и текст в обе стороны', hint: 'Enter — показать код' };
   if (NY.season() && /^(?:до\s+)?(?:нов(?:ый|ого)\s+год[а]?|нов(?:ий|ого)\s+р[іо]к[у]?|нг|салют|new\s+year)$/i.test(t)) return { kind: 'ny', ic: 'spark', text: NY.left() > 0 ? `До Нового года ${nyShort()}` : `С Новым ${NY.year()} годом!`, hint: 'Enter — отсчёт и салют' };
   const c = calcTry(t);
   if (c) return { kind: 'calc', ic: 'gauge', text: c.text, hint: c.value ? 'Enter — скопировать' : '', value: c.value };
@@ -766,7 +768,7 @@ function quickRun() {
   if (q.kind === 'askscreen') { done('askscreen'); setTimeout(() => invoke('snip_start', { mode: 'ask' }), 150); return true; }
   if (q.kind === 'claude') { if (el) el.value = ''; S.quick = null; tellClaude(q.q, 'quick'); return true; }
   // Открыла страницу — она остаётся, пока он не нажмёт Esc или другое окно (как сама строка).
-  if (q.kind === 'free' || q.kind === 'ny') { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
+  if (q.kind === 'free' || q.kind === 'ny' || q.kind === 'phone') { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
   if (q.kind === 'app') { launchStart(q.app); return true; }
   return false;
 }
@@ -2176,6 +2178,7 @@ const HINTS = [
   { id: 'askscreen', used: 'askscreen', ic: 'spark', title: 'Спроси меня про кусок экрана', text: 'Напиши «claude экран» в строке: выделишь мышью — снимок вставится в чат по Ctrl+V', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'ask' }) },
   { id: 'wheel', used: 'wheel', ic: 'up', title: 'Колесо мыши над островком', text: 'Вниз — раскрыть, вверх — свернуть и спрятать, вбок — листать задачи' },
   { id: 'color', used: 'color', ic: 'pipette', title: 'Пипетка: цвет с экрана', text: 'На «Экране» — «Цвет»: наведи на любой пиксель, HEX сразу в буфере', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'color' }) },
+  { id: 'phone', used: 'phone', ic: 'phone', title: 'Фото с телефона — без проводов', text: 'Наведи камеру телефона на код: фото, файлы и текст пойдут в обе стороны по домашнему Wi-Fi', try: 'Показать код', run: () => { go('phone'); setMode('open'); } },
   { id: 'qr', used: 'qr', ic: 'qr', title: 'Ссылку — на телефон', text: 'Скопируй ссылку — в капле рядом с островком будет QR-код: наведи камеру телефона' },
   { id: 'remind', used: 'remind', ic: 'bell', title: 'Напоминания словами', text: '«напомни в 18:00 позвонить» или «через 20 мин выключить плиту» — в строке Alt+Пробел', try: 'Написать', run: () => quickOpen('напомни ') },
   { id: 'shelf', used: 'shelf', ic: 'tray', title: 'Полка: файлы под рукой', text: 'Перетащи файл на островок, потом тяни его с полки в любой чат или папку', try: 'Открыть полку', run: () => { go('shelf'); setMode('open'); } },
@@ -2289,7 +2292,7 @@ const QUICK_HELP = [
   ['timer', 'таймер 25', 'таймер 25'], ['focus', 'фокус 50', 'фокус 50', 'сообщения ждут'], ['bell', 'напомни в 18:00 позвонить', 'напомни в 18:00 …'],
   ['gauge', '15% от 2400', '15% от 2400'], ['gauge', '100 usd в eur', '100 usd в eur'], ['translate', 'перевод good morning', 'перевод good morning'],
   ['crop', 'перевод', 'перевод', 'с экрана'], ['spark', 'claude ', 'claude …', 'вопрос Claude'], ['crop', 'claude экран', 'claude экран'],
-  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['open', 'telegram', 'telegram', 'открыть программу'],
+  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
 ];
 
 /* ---------- загрузки из браузера ---------- */
@@ -2318,11 +2321,12 @@ listen('download-done', (e) => {
     offer('dl' + f.id, [
       { id: 'open', ic: 'open', label: 'Открыть', run: () => actions['dl-open'](n.id) },
       { id: 'folder', ic: 'folder', label: 'Показать в папке', run: () => actions['dl-folder'](f.path) },
-      { id: 'shelf', ic: 'tray', label: 'На полку', run: () => actions['dl-shelf'](n.id) },
+      { id: 'shelf', ic: telOn() ? 'phone' : 'tray', label: telOn() ? telTo() : 'На полку', run: () => actions['dl-shelf'](n.id) },
     ]);
   }
   render();
 });
+listen('phone', (e) => telEvent(e.payload || {}));
 listen('download-gone', (e) => { S.dls = S.dls.filter((d) => d.id !== e.payload); if (S.current === 'dl' + e.payload) S.current = null; render(); });
 
 /* ---------- язык ввода и Caps Lock ---------- */
@@ -2469,6 +2473,7 @@ function stack() {
   const timers = [...S.timers].sort((a, b) => (b.done - a.done) || (leftOf(a) - leftOf(b)));
   const list = [...notices, ...(S.rec ? [{ id: 'rec', kind: 'rec' }] : []), ...(callNow() ? [{ id: 'call', kind: 'call' }] : []), ...timers.map((t) => ({ id: t.id, kind: t.done ? 'alarm' : 'timer', t }))];
   S.dls.forEach((d) => list.push({ id: 'dl' + d.id, kind: 'dl', d }));
+  if (S.telIn) list.push({ id: 'tel', kind: 'tel' });
   if (S.media) list.push({ id: 'media', kind: 'media' });
   return list;
 }
@@ -2483,16 +2488,17 @@ function nextOf(list, cur) {
 function progressOf(a) {
   if (!a) return 0;
   if (a.kind === 'alarm') return 1;
-  if (a.kind === 'notice' || a.kind === 'rec' || a.kind === 'call') return 0;
+  if (a.kind === 'notice' || a.kind === 'rec' || a.kind === 'call' || a.kind === 'dl') return 0;
   if (a.kind === 'timer') return 1 - leftOf(a.t) / a.t.total;
+  if (a.kind === 'tel') return telShare();
   return S.media && S.media.duration_ms ? S.media.position_ms / S.media.duration_ms : 0;
 }
-const colorOf = (kind) => (kind === 'media' ? 'var(--media)' : kind === 'alarm' || kind === 'rec' ? 'var(--alarm)' : kind === 'notice' || kind === 'dl' || kind === 'call' ? 'var(--system)' : 'var(--timer)');
+const colorOf = (kind) => (kind === 'media' ? 'var(--media)' : kind === 'alarm' || kind === 'rec' ? 'var(--alarm)' : kind === 'notice' || kind === 'dl' || kind === 'tel' || kind === 'call' ? 'var(--system)' : 'var(--timer)');
 const msgLogo = (m) => (m && m.logo ? `<img class="c-art" src="${m.logo}" alt="">` : '');
 const iconOf = (a, size) => (a.kind === 'rec' ? icon('rec', size) : a.kind === 'call' ? icon(S.mic.muted ? 'micoff' : 'mic', size) : a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size))
-  : a.kind === 'dl' ? icon('download', size) : a.kind === 'notice' && a.n.key === 'msg' && S.msgs[0] && S.msgs[0].logo ? `<img src="${S.msgs[0].logo}" alt="">`
+  : a.kind === 'dl' ? icon('download', size) : a.kind === 'tel' ? icon('phone', size) : a.kind === 'notice' && a.n.key === 'msg' && S.msgs[0] && S.msgs[0].logo ? `<img src="${S.msgs[0].logo}" alt="">`
   : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : a.t.focus ? 'focus' : 'timer', size));
-const nameOf = (a) => (a.kind === 'rec' ? 'Запись экрана' : a.kind === 'call' ? 'Созвон' : a.kind === 'media' ? 'Музыка' : a.kind === 'dl' ? a.d.name || 'Загрузка' : a.kind === 'notice' ? a.n.title : a.t.name);
+const nameOf = (a) => (a.kind === 'rec' ? 'Запись экрана' : a.kind === 'call' ? 'Созвон' : a.kind === 'media' ? 'Музыка' : a.kind === 'dl' ? a.d.name || 'Загрузка' : a.kind === 'tel' ? telFrom() : a.kind === 'notice' ? a.n.title : a.t.name);
 
 /* ---------- таймеры ---------- */
 function addTimer(min, name) {
@@ -2690,12 +2696,12 @@ function tipDone() {
   if (S.current === n.id) S.current = null;
 }
 function cimgTo(what, id) {
-  const shelf = what === 'shelf';
-  if (!T) { toast(shelf ? 'tray' : 'check', shelf ? 'На полке' : 'Сохранено', shelf ? 'тяни в чат или папку' : 'Изображения → Saar'); return; }
+  const shelf = what !== 'save', done = what === 'tel' ? ['phone', telTo(), 'и на полке'] : shelf ? ['tray', 'На полке', 'тяни в чат или папку'] : ['check', 'Сохранено', 'Изображения → Saar'];
+  if (!T) { toast(...done); return; }
   invoke('clip_image_save', { id }).then((path) => {
     if (!path) { toast('info', 'Не сохранилось', 'попробуй ещё раз'); return; }
     if (shelf) shelfAdd([path], 'clip-image');
-    toast(shelf ? 'tray' : 'check', shelf ? 'На полке' : 'Сохранено', shelf ? 'тяни в чат или папку' : 'Изображения → Saar');
+    toast(...done);
   });
 }
 // QR-код ссылки: открыть её на телефоне, наведя камеру. Код рисует сам Saar (src/qr.js), ссылка никуда не уходит.
@@ -2725,7 +2731,7 @@ function pageQr() {
     </div>`;
 }
 // Скопировал текст: что предложить — по самому тексту. Те же кнопки — в капле и на карточке «только что скопировал».
-function clipActs(t, tip) {
+function clipActs(t, tip, fromTel) {
   const one = t.replace(/\s+/g, ' ');
   const said = (ic, what) => ({ ic, html: `${what} <span>· ${esc(cut(one, 60))}</span>` });
   const claude = { id: 'claude', ic: 'spark', label: 'Спросить Claude', run: () => (t.length <= 3000 ? tellClaude(t, 'drop') : claudeClip(true)) };
@@ -2745,12 +2751,14 @@ function clipActs(t, tip) {
     const host = hostOf(t);
     return { kind: 'link', ic: 'globe', title: 'Ссылка · ' + host, acts: [
       { id: 'open', ic: 'globe', label: 'Открыть в браузере', run: () => invoke('launch_app', { path: t }) },
-      { id: 'qr', ic: 'qr', label: 'QR-код: открыть на телефоне', run: () => qrShow(t, host) },
+      ...(fromTel ? [] : telOn() ? [{ id: 'tel', ic: 'phone', label: telTo(), run: () => telGive(t) }] : [{ id: 'qr', ic: 'qr', label: 'QR-код: открыть на телефоне', run: () => qrShow(t, host) }]),
       { id: 'mini', ic: 'expand', label: 'Открыть в мини-окне', run: () => { if (!T) S.mini = { id: 'link', title: host, full: false }; invoke('mini_open', { id: 'link', url: t, title: host }); } },
     ], say: { ic: 'globe', html: `Ссылка <span>· ${esc(host)}</span>` } };
   }
   const acts = [claude];
   if (one.length <= 120 && !/\n/.test(t)) acts.push({ id: 'google', ic: 'search', label: 'Найти в Google', run: () => googleFind(one) });
+  // Телефон на связи — скопированное можно сразу отдать ему.
+  if (telOn() && !fromTel) acts.push({ id: 'tel', ic: 'phone', label: telTo(), run: () => telGive(t) });
   acts.push(note);
   return { kind: 'text', ic: 'clip', title: 'Скопировано', acts, say: said('check', 'Скопировано') };
 }
@@ -2762,7 +2770,8 @@ function imageOffer(img) {
   const key = 'img' + img.id;
   const claude = { id: 'claude', ic: 'spark', label: 'Спросить Claude про снимок', run: () => claudeClip(false) };
   const shelf = { id: 'shelf', ic: 'tray', label: 'На полку', run: () => cimgTo('shelf', img.id) };
-  const save = { id: 'save', ic: 'down', label: 'Сохранить в «Изображения»', run: () => cimgTo('save', img.id) };
+  // Телефон на связи — снимок с полки он увидит сразу.
+  const save = telOn() ? { id: 'tel', ic: 'phone', label: telTo(), run: () => cimgTo('tel', img.id) } : { id: 'save', ic: 'down', label: 'Сохранить в «Изображения»', run: () => cimgTo('save', img.id) };
   const art = img.url ? `<img class="c-art" src="${img.url}" alt="">` : '';
   freshSet('image', { id: img.id, ic: 'image', acts: [claude, shelf, save] });
   const dropped = S.tips && S.mode === 'compact' && offer(key, [claude, shelf, save], { ic: 'image', art, html: `Снимок в буфере <span>· ${img.w}×${img.h}</span>` });
@@ -2920,6 +2929,7 @@ function signature(list, cur) {
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
     S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
+    S.tel.state, S.tel.link, S.tel.why, S.telNear.map((n) => n.name + n.on), S.telMore, S.telBusy, S.telMsg, S.telGot.length, S.telIn && [S.telIn.id, S.telIn.n], S.telTexts, Object.keys(S.telTook).length,
   ]);
 }
 
@@ -3028,6 +3038,11 @@ function compactHTML(cur) {
     ic = '<i class="recdot"></i>'; label = 'Запись'; val = '<span data-b="recft"></span>';
   } else if (cur.kind === 'dl') {
     ic = icon('download'); label = esc(cur.d.name || 'Загружается файл'); val = `<span data-b="dl${cur.d.id}"></span>`;
+  } else if (cur.kind === 'tel') {
+    const p = S.telIn;
+    ic = icon('phone'); label = p.of > 1 ? `${p.n} из ${p.of} <span>· ${esc(p.name)}</span>` : esc(p.name); val = '<span data-b="telpct"></span>';
+  } else if (cur.kind === 'notice' && cur.n.key === 'tel') {
+    ic = icon('phone'); label = `${esc(cur.n.title)} <span>· ${esc(cur.n.what)}</span>`; val = icon('check', 16);
   } else if (cur.kind === 'notice' && cur.n.file) {
     ic = icon('download'); label = 'Загружено <span>· ' + esc(cur.n.file.name) + '</span>'; val = icon('check', 16);
   } else if (cur.kind === 'call') {
@@ -3099,6 +3114,8 @@ function pageAct(cur) {
       <div class="track thin dl-go"><i></i></div>
       <div class="buttons"><span class="hint grow">${icon('info', 13)}сколько осталось, браузер не сообщает — видно размер и скорость</span><button class="cap" data-a="dl-folder" data-v="${esc(d.path)}">${icon('folder', 16)}Папка</button></div>`;
   }
+  if (cur.kind === 'tel') return telInCard();
+  if (cur.kind === 'notice' && cur.n.key === 'tel') return telCard(cur);
   if (cur.kind === 'notice' && cur.n.file) {
     const f = cur.n.file, th = S.thumbs[f.path];
     return `
@@ -3487,14 +3504,14 @@ function cardHTML(list, cur, page) {
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl()
-    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : page === 'free' ? pageFree() : page === 'ny' ? pageNy() : pageHome();
+    : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : page === 'free' ? pageFree() : page === 'ny' ? pageNy() : page === 'phone' ? pagePhone() : pageHome();
   // Вкладки сверху: пять дел с подписями и шестерёнка «Настроек»; под ними — подвкладки этого дела.
   const as = page === 'ny' ? page : PAGE_AS[page] || page, grp = groupOf(page);      // у «Нового года» горит своя кнопка справа
   const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
   const pageV = (v) => (v === 'weather' && !S.city && T ? 'city' : v);
   const nav = GROUPS.map(([g, ic, label, pages]) => `<button class="nt ${grp && grp[0] === g ? 'on' : ''}" data-a="page" data-v="${pageV(pages[0][0])}">${icon(ic, 21)}<span>${label}</span></button>`).join('')
     + `<button class="nt gear ${page === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Настройки" title="Настройки">${icon('gear', 22)}${updDot ? '<i class="nt-dot" aria-label="Есть обновление"></i>' : ''}</button>`;
-  const count = (v) => { const n = v === 'clip' ? S.clips.length + S.clipImgs.length : v === 'shelf' ? S.shelf.length : 0; return n ? `<small>${n}</small>` : ''; };
+  const count = (v) => { const n = v === 'clip' ? S.clips.length + S.clipImgs.length : v === 'shelf' ? S.shelf.length : 0; return n ? `<small>${n}</small>` : v === 'phone' && telOn() ? '<i class="teldot on"></i>' : ''; };
   const sub = grp && grp[3].length > 1 ? `<div class="subnav" data-g="${grp[0]}">${grp[3].map(([v, ic, label]) => `<button class="st ${as === v ? 'on' : ''}" data-a="page" data-v="${pageV(v)}">${icon(ic, 15)}<span>${label}</span>${count(v)}</button>`).join('')}${grp[0] === 'home' ? nyPill() : ''}</div>` : '';
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
   const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="Новый таймер">${icon('timer')}<sup>+</sup></button>`;
@@ -3537,6 +3554,7 @@ function update(list = stack(), cur = topOf(list)) {
     if (chart) chart.innerHTML = spark(S.cpuHist, 'var(--system)') + (s.gpu ? spark(S.gpuHist, 'var(--media-base)') : '');
   }
   nyUpdate(set);
+  telUpdate(set, width);
   S.dls.forEach((d) => set('dl' + d.id, `${bytes(d.size)} · ${speed(d.speed)}`));
   // Загрузка: сколько осталось, неизвестно — по контуру бежит огонёк.
   const spin = !!(cur && cur.kind === 'dl' && !S.toast && S.kind !== 'mini');
@@ -3636,6 +3654,7 @@ function go(page, keep) {
   if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); loadRadios(); loadScreens(); }
   if (page === 'pc') loadClean();
   if (page === 'free') { used('free'); if (T && Date.now() - Math.max(S.free.at, freeAskAt) > 20 * 60e3) loadFree('page'); }
+  if (page === 'phone') telEnter();
   if (page === 'day') { loadDays(); if (S.day) store.set('dayOpen', S.day.date); }
   if (page === 'scenes') { used('scenes'); loadScreens(); }
   if (page !== 'note') S.noteRename = null;
@@ -3874,6 +3893,23 @@ const actions = {
   'free-skip': (v) => { freeGone(v); render(); },
   'free-refresh': () => loadFree('page'),
   'free-on': () => { S.freeOn = !S.freeOn; store.set('freeOn', S.freeOn); if (S.freeOn) loadFree('page'); render(); },
+  'tel-grant': () => telGrant(),
+  'tel-try': () => telOpen(),
+  'tel-more': () => { S.telMore = !S.telMore; telSince = Date.now(); render(); if (S.telMore) telOpen(); },
+  'tel-close': () => telClose(),
+  'tel-link': () => { if (S.tel.link) copyOwn(S.tel.link, 'ссылка для телефона'); },
+  'tel-open': (v) => {
+    const g = S.telGot[+v];
+    if (!g) return;
+    if (g.kind === 'text') { copyOwn(g.text); setMode('compact'); return; }
+    if (telRisky(g)) actions['dl-folder'](g.path); else invoke('launch_app', { path: g.path });
+    setMode('compact');
+  },
+  'tel-one': (v) => { const n = S.notices.find((x) => x.id === v); if (!n) return; invoke('launch_app', { path: n.tel[0].path }); actions.dismiss(v); },
+  'tel-copy': (v) => { const n = S.notices.find((x) => x.id === v); if (!n) return; actions.dismiss(v); telCopy(n.tel); },
+  'tel-folder': () => { const g = S.telGot.find((x) => x.path); if (g) invoke('shelf_reveal', { path: g.path }); setMode('compact'); },
+  'tel-clip': () => { if (S.clipLast === 'image' && S.clipImgs[0]) cimgTo('tel', S.clipImgs[0].id); else if (S.clips[0]) telGive(S.clips[0]); render(); },
+  'tel-untext': (v) => { S.telTexts = S.telTexts.filter((_, i) => i !== +v); telSync(); render(); },
   'qr-open': () => { if (!S.qr) return; invoke('launch_app', { path: S.qr.url }); setMode('compact'); },
   'tip-copy': (v) => { const t = S.tip; const text = t && (v === 'out' ? t.out : t[v]); if (!text) return; ownCopy = text; invoke('copy_text', { text }); S.tipCopied = v; render(); },
   tips: () => { S.tips = !S.tips; store.set('tips', S.tips); render(); },
@@ -4189,7 +4225,7 @@ island.addEventListener('mouseleave', () => {
   if (S.mode !== 'open') return;
   leaveTimer = setTimeout(() => {
     const cur = topOf();
-    const busy = typingOn || (pageOf(cur) === 'act' && cur && cur.kind === 'alarm');
+    const busy = typingOn || telHold() || (pageOf(cur) === 'act' && cur && cur.kind === 'alarm');
     if (S.mode === 'open' && !busy) setMode('compact');
   }, Math.max(900, graceUntil - Date.now()));
 });
@@ -4333,6 +4369,7 @@ setInterval(() => {
   if (S.updLater && !S.game) updNotice();
   freeTick();
   nyTick();
+  telTick();
   render();
 }, 500);
 setInterval(loadWeather, 15 * 60e3);
@@ -4377,6 +4414,7 @@ setInterval(loadWeather, 15 * 60e3);
   loadWeather();
   loadDays();
   freeStart();
+  if (!T) telDemoStart();
   if (S.msgOn && T) msgEnable(true);
   // Первое включение за день: Saar запустился вместе с Windows — поздороваться (если сегодня ещё не здоровался).
   if (T || qs.has('hello')) setTimeout(() => helloCheck('start'), T ? 2500 : 300);

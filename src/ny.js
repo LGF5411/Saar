@@ -37,9 +37,12 @@ const Snow = (() => {
     g.clearRect(0, 0, cv.width, cv.height);
     if (!box) return;
     if (lie > 0 && kind === 'compact') pile((x, y, u, d, i) => {
-      if ((i * 0.618) % 1 > lie) return;                       // ложится клетка за клеткой
-      g.fillStyle = '#fff'; g.fillRect(x, y - u, 1, u + d);
-      if (u + d > 1) { g.fillStyle = '#b9cbe8'; g.fillRect(x, y + d - 1, 1, 1); }
+      // Ложится как настоящий: сначала отдельные снежинки, потом они срастаются в сугроб.
+      const from = ((i * 0.618) % 1) * 0.6, k = Math.min(1, (lie - from) / 0.4);
+      if (k <= 0) return;
+      const top = Math.round(u * k), low = Math.max(1, Math.round(d * k));
+      g.fillStyle = '#fff'; g.fillRect(x, y - top, 1, top + low);
+      if (top + low > 1) { g.fillStyle = '#b9cbe8'; g.fillRect(x, y + low - 1, 1, 1); }
     });
     if (!flakes.length) return;
     g.save();

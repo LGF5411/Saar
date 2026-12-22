@@ -50,7 +50,7 @@ function Shot($name) {
 function Click { [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
 # Нажать на кнопку островка по её имени: программа сама пишет в журнал, где какие кнопки (строка «ui: map»).
 # 0.30: пять вкладок по делам, остальные страницы — подвкладки внутри: нет страницы в карте — сначала её вкладка.
-$script:pageRoot = @{ weather = 'home'; city = 'home'; day = 'home'; ai = 'home'; add = 'home'; text = 'screen'; shelf = 'clip'; control = 'pc'; game = 'pc'; scenes = 'pc'; ny = 'home'; free = 'game' }
+$script:pageRoot = @{ weather = 'home'; city = 'home'; day = 'home'; ai = 'home'; add = 'home'; text = 'screen'; shelf = 'clip'; phone = 'clip'; control = 'pc'; game = 'pc'; scenes = 'pc'; ny = 'home'; free = 'game' }
 function Tap($key, $wait = 2) {
   $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
   if (-not $line) { "tap $key : no map" | Out-File -Append shots\info.txt; return }
@@ -1014,5 +1014,7 @@ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Remove-Item Env:SAAR_SCENE_TEST
 # --- Часть 21: раздачи игр и новогодний островок (0.32) ---
 . "$PSScriptRoot\smoke-ny.ps1"
+# --- Часть 22: телефон и ПК (0.33) ---
+. "$PSScriptRoot\smoke-phone.ps1"
 $script:shotH = 420
 . "$PSScriptRoot\smoke-update.ps1"

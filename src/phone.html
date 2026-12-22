@@ -1,0 +1,379 @@
+<!doctype html>
+<!-- Страница Saar на телефоне (0.33). Её отдаёт сам Saar по домашнему Wi-Fi: phone.rs, команды phone_* в lib.rs.
+     Всё внутри одного файла: вместо строки «жучок» сервер вставляет bug.js, вместо %HAT% — 1, если сейчас новогодняя шапка.
+     Адрес http, поэтому нет ни navigator.clipboard, ни wakeLock: копирование — через execCommand. -->
+<html lang="ru" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0d10">
+<meta name="format-detection" content="telephone=no">
+<title>Saar</title>
+<style>
+:root {
+  --text: #f5f5f7; --muted: #a1a1a8; --fill: rgba(255, 255, 255, 0.09); --press: rgba(255, 255, 255, 0.16);
+  --mint: #7ee0b5; --mint-ink: #06281a; --blue: #9ec0ff; --red: #ff8f7e; --bug: #f0a07c;
+  --spring: linear(0, 0.023 3%, 0.084 6%, 0.169 9%, 0.269 12%, 0.41 16%, 0.547 20%, 0.701 25%, 0.826 30%, 0.92 35%, 0.985 40%, 1.031 46%, 1.051 52%, 1.054 58%, 1.046 65%, 1.033 72%, 1.018 80%, 1.006 90%, 1);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { background: #0c0d10; color-scheme: dark; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh; color: var(--text);
+  font: 17px/1.35 -apple-system, "SF Pro Text", Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  background: radial-gradient(130% 420px at 50% -120px, rgba(126, 224, 181, 0.2), transparent) no-repeat;
+  padding: calc(env(safe-area-inset-top) + 84px) max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 28px) max(16px, env(safe-area-inset-left));
+}
+button, textarea { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; border-radius: 0; }
+button { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+svg { display: block; flex: none; }
+main { max-width: 520px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+h2 { margin: 14px 4px 0; font-size: 15px; font-weight: 600; color: var(--muted); }
+[hidden] { display: none !important; }
+
+/* Островок телефона: тот же, что на ПК, — кружок с жучком и капсула рядом; контур капсулы показывает, сколько ушло. */
+#isle { position: fixed; z-index: 3; top: calc(env(safe-area-inset-top) + 14px); left: 0; right: 0; display: flex; justify-content: center; gap: 9px; pointer-events: none; }
+#isle::before { content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: calc(-14px - env(safe-area-inset-top)); height: calc(env(safe-area-inset-top) + 84px); background: linear-gradient(#0c0d10 55%, rgba(12, 13, 16, 0)); opacity: 0; transition: opacity 0.2s; }
+#isle.over::before { opacity: 1; }
+#bug, #cap { height: 46px; background: #000; border-radius: 23px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
+#bug { width: 46px; display: grid; place-items: center; color: var(--bug); }
+#cap { position: relative; display: flex; align-items: center; max-width: calc(100vw - 100px); transition: width 0.56s var(--spring); }
+#cap span { padding: 0 20px; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+#cap svg { position: absolute; inset: 1.5px; width: calc(100% - 3px); height: calc(100% - 3px); overflow: visible; opacity: 0; transition: opacity 0.3s; }
+#cap.go svg { opacity: 1; }
+#cap rect { fill: none; stroke: var(--mint); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0 1; transition: stroke-dasharray 0.35s linear; }
+#cap.bad span { color: var(--red); }
+#cap.new span { animation: rise 0.45s var(--spring); }
+@keyframes rise { from { opacity: 0; transform: translateY(7px); filter: blur(4px); } }
+
+.send { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tile { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; min-height: 116px; padding: 18px; border-radius: 28px; background: var(--fill); font-size: 18px; font-weight: 600; text-align: left; transition: scale 0.35s var(--spring), background 0.2s; }
+.tile:active { scale: 0.965; background: var(--press); }
+.tile.main { background: var(--mint); color: var(--mint-ink); }
+.tile.main:active { background: #6fd3a7; }
+
+.text { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 18px; border-radius: 28px; background: var(--fill); }
+.text textarea { flex: 1; min-width: 0; height: 44px; max-height: 168px; padding: 10px 0; font-size: 17px; line-height: 24px; resize: none; outline: 0; }
+.text textarea::placeholder { color: var(--muted); opacity: 1; }
+.text:focus-within { box-shadow: 0 0 0 2px rgba(158, 192, 255, 0.55); }
+.round { flex: none; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; background: var(--fill); transition: scale 0.35s var(--spring), background 0.2s; }
+.round:active { scale: 0.92; background: var(--press); }
+.round.main { background: var(--mint); color: var(--mint-ink); }
+.round.main:disabled { background: transparent; color: var(--muted); }
+.hint { margin: -4px 4px 0; font-size: 14px; color: var(--muted); }
+
+.rows { display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 28px; overflow: hidden; background: var(--fill); }
+.row { display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 10px 12px 10px 14px; width: 100%; text-align: left; color: inherit; text-decoration: none; animation: rise 0.45s var(--spring); }
+.row + .row { border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.row .what { flex: 1; min-width: 0; }
+.row b { display: block; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row b.two { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.row small { display: block; margin-top: 2px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.row small.bad { color: var(--red); }
+.thumb { width: 46px; height: 46px; border-radius: 13px; background: rgba(255, 255, 255, 0.08); display: grid; place-items: center; overflow: hidden; color: var(--blue); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb.app img { width: 32px; height: 32px; object-fit: contain; }
+.thumb.ok { background: rgba(126, 224, 181, 0.16); color: var(--mint); }
+.thumb.bad { background: rgba(255, 143, 126, 0.16); color: var(--red); }
+.ring { width: 46px; height: 46px; }
+.ring circle { fill: none; stroke-width: 4; stroke: rgba(255, 255, 255, 0.12); }
+.ring circle + circle { stroke: var(--mint); stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray 0.35s linear; }
+.pill { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--fill); font-size: 15px; font-weight: 600; }
+.pill:active { background: var(--press); }
+.none { display: flex; align-items: center; gap: 14px; padding: 18px; border-radius: 28px; background: var(--fill); font-size: 15px; color: var(--muted); }
+.none svg { color: var(--muted); }
+.lost { background: rgba(255, 143, 126, 0.13); color: var(--text); }
+.foot { margin: 10px 4px 0; font-size: 13px; color: var(--muted); text-align: center; }
+
+/* Фото и видео с ПК — на весь экран: на iPhone отсюда же, задержав палец, сохраняют в «Фото». */
+#view { position: fixed; inset: 0; z-index: 9; background: #000; display: flex; flex-direction: column; }
+#view .stage { flex: 1; min-height: 0; display: grid; place-items: center; padding-top: env(safe-area-inset-top); }
+#view img, #view video { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; -webkit-touch-callout: default; }
+#view .bar { display: flex; align-items: center; gap: 10px; padding: 12px max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 14px) max(16px, env(safe-area-inset-left)); }
+#view .bar p { flex: 1; min-width: 0; margin: 0; font-size: 14px; color: var(--muted); }
+
+#over { min-height: calc(100dvh - 140px); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; }
+#over b { font-size: 24px; }
+#over p { margin: 0; max-width: 21em; color: var(--muted); }
+
+/* Жучок моргает, как на ПК. */
+.bug .bc { opacity: 0; }
+.bug.blink .bo { animation: open 4.6s step-end infinite; }
+.bug.blink .bc { animation: shut 4.6s step-end infinite; }
+@keyframes open { 0%, 100% { opacity: 1; } 94% { opacity: 0; } 97% { opacity: 1; } }
+@keyframes shut { 0%, 100% { opacity: 0; } 94% { opacity: 1; } 97% { opacity: 0; } }
+.bug .w2 { opacity: 0; }
+.bug .w1 { animation: open2 0.5s step-end infinite; } .bug .w2 { animation: shut2 0.5s step-end infinite; }
+@keyframes open2 { 50% { opacity: 0; } } @keyframes shut2 { 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="isle"><div id="bug"></div><div id="cap" role="status" aria-live="polite"><svg aria-hidden="true"><rect width="100%" height="100%" rx="21.5" pathLength="1"/></svg><span>Соединяюсь…</span></div></div>
+<main id="page">
+  <div class="none lost" id="lost" hidden><span>Проверь, что телефон в том же Wi-Fi, а Saar на компьютере открыт. Соединюсь сам</span></div>
+  <div class="send">
+    <button class="tile main" id="photos"></button>
+    <button class="tile" id="files"></button>
+  </div>
+  <input type="file" id="in-photos" accept="image/*,video/*" multiple hidden>
+  <input type="file" id="in-files" multiple hidden>
+  <div class="rows" id="sent" hidden></div>
+  <form class="text" id="form"><textarea id="text" rows="1" placeholder="Текст или ссылка" aria-label="Текст или ссылка для компьютера" enterkeyhint="enter"></textarea><button class="round main" id="go" disabled aria-label="Отправить на компьютер"></button></form>
+  <p class="hint">Окажется в буфере ПК: вставить — Ctrl+V</p>
+  <h2>С компьютера</h2>
+  <div class="rows" id="list" hidden></div>
+  <div class="none" id="empty"></div>
+  <p class="foot">Напрямую по домашнему Wi-Fi, без интернета и облаков</p>
+</main>
+<main id="over" hidden><b></b><p></p></main>
+<div id="view" hidden><div class="stage"></div><div class="bar"><p></p><button class="pill" id="view-save">Скачать</button><button class="round" id="view-close" aria-label="Закрыть"></button></div></div>
+<script>const NY = { on: () => '%HAT%' === '1' };</script>
+<script>/*жучок*/</script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const base = location.pathname.replace(/\/+$/, '');
+const iPhone = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const plural = (n, [a, b, c]) => { const x = Math.abs(n) % 100, y = x % 10; return x > 10 && x < 20 ? c : y === 1 ? a : y > 1 && y < 5 ? b : c; };
+const files = (n) => `${n} ${plural(n, ['файл', 'файла', 'файлов'])}`;
+const size = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1).replace('.', ',') + ' ГБ' : b >= 1e6 ? (b / 1e6).toFixed(b < 1e7 ? 1 : 0).replace('.', ',') + ' МБ' : b >= 1e3 ? Math.round(b / 1e3) + ' КБ' : b + ' Б');
+const line = (d) => (s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ic = {
+  photo: line('<rect x="3" y="5" width="18" height="14" rx="3.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17.5 9 13l3 2.5L16.5 11 21 15.5"/>'),
+  file: line('<path d="M13.5 3H7.5A2.5 2.5 0 0 0 5 5.5v13A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V8.5z"/><path d="M13.5 3v5.5H19"/>'),
+  up: line('<path d="M12 19V5.5M6 11l6-6 6 6"/>'),
+  down: line('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>'),
+  check: line('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  x: line('<path d="M6 6l12 12M18 6 6 18"/>'),
+  copy: line('<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="3"/><path d="M15.5 8.5V7A3 3 0 0 0 12.500 4H7a3 3 0 0 0-3 3v5.5a3 3 0 0 0 3 3h1.500"/>'),
+  link: line('<path d="M10 14a4.500 4.500 0 0 0 6.500.4l3-3a4.600 4.600 0 0 0-6.500-6.500L11.500 6.400"/><path d="M14 10a4.500 4.500 0 0 0-6.500-.4l-3 3A4.600 4.600 0 0 0 11 19.100l1.400-1.400"/>'),
+  shelf: line('<path d="M4 13.5 6.300 6A2.500 2.500 0 0 1 8.700 4.200h6.600A2.500 2.500 0 0 1 17.700 6L20 13.500V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M4 13.500h4.500a3.500 3.500 0 0 0 7 0H20"/>'),
+  text: line('<path d="M5 7h14M5 12h14M5 17h8"/>'),
+  redo: line('<path d="M20 11a8 8 0 1 0-2.300 6.300M20 5v6h-6"/>'),
+};
+$('photos').innerHTML = ic.photo(30) + '<span>Фото и видео</span>';
+$('files').innerHTML = ic.file(30) + '<span>Файлы</span>';
+$('go').innerHTML = ic.up(22);
+$('view-close').innerHTML = ic.x(22);
+$('empty').innerHTML = ic.shelf(28) + '<span>Положи файл на «Полку» в Saar — он появится здесь</span>';
+
+/* ---------- островок ---------- */
+let online = null, closed = false, flash = null, mood = '';
+function bug(next) { if (mood !== next) { mood = next; $('bug').innerHTML = bugIcon(29, next); } }
+// Короткое сообщение в капсуле: потом она сама возвращается к тому, что идёт.
+function say(text, face = 'happy', bad = false, ms = 2800) {
+  clearTimeout(flash && flash.timer);
+  flash = { text, face, bad, timer: setTimeout(() => { flash = null; cap(); }, ms) };
+  cap();
+}
+function cap() {
+  const el = $('cap'), span = el.lastElementChild, b = now && now.b;
+  const part = b ? Math.min(1, (b.before + b.sent) / Math.max(1, b.total)) : 0;
+  const s = flash ? flash : b ? { text: (b.files.length > 1 ? `${Math.min(b.files.length, now.n)} из ${b.files.length} · ` : 'На ПК · ') + Math.floor(part * 100) + ' %', face: 'curious' }
+    : online === false ? { text: 'ПК не отвечает', face: 'sleepy', bad: true } : online ? { text: 'ПК на связи', face: 'calm' } : { text: 'Соединяюсь…', face: 'think' };
+  const kind = flash ? 'f' + flash.text : b ? 'b' + b.id : String(online);
+  el.classList.toggle('go', !!b); el.classList.toggle('bad', !!s.bad);
+  el.querySelector('rect').style.strokeDasharray = `${b ? Math.max(0.02, part) : 0} 1`;
+  if (span.textContent !== s.text) {
+    // Ширину меняем сами: у auto перехода нет.
+    const wide = () => Math.ceil(el.getBoundingClientRect().width), from = wide();
+    span.textContent = s.text; el.style.width = 'auto';
+    const to = wide();
+    if (Math.abs(to - from) > 1) { el.style.width = from + 'px'; void el.offsetWidth; }
+    el.style.width = to + 'px';
+  }
+  if (el.dataset.kind !== kind) { el.dataset.kind = kind; el.classList.remove('new'); void el.offsetWidth; el.classList.add('new'); }
+  bug(s.face);
+}
+
+/* ---------- на компьютер: файлы ---------- */
+let batches = [], queue = [], now = null, ids = 0;
+function add(list) {
+  list = [...list];
+  if (!list.length || closed) return;
+  const b = { id: ++ids, files: list, total: list.reduce((s, f) => s + f.size, 0), before: 0, sent: 0, done: 0, failed: [], why: '', state: 'wait', from: 0 };
+  batches = [b, ...batches.filter((x) => x.state !== 'done')].slice(0, 6);
+  list.forEach((file, i) => queue.push({ b, file, n: i + 1, tries: 0 }));
+  rows(); next();
+}
+function next() {
+  if (now || closed) return;
+  now = queue.shift() || null;
+  if (!now) { cap(); return; }
+  const job = now, { b, file } = job;
+  if (b.state === 'wait') { b.state = 'go'; b.from = Date.now(); }
+  b.sent = 0;
+  const xhr = job.xhr = new XMLHttpRequest();
+  xhr.open('POST', `${base}/file?name=${encodeURIComponent(file.name || 'файл')}&n=${job.n}&of=${b.files.length}&t=${file.lastModified || 0}`);
+  xhr.upload.onprogress = (e) => { b.sent = Math.min(file.size, e.loaded); alive = Date.now(); tick(); };
+  xhr.onload = () => {
+    if (xhr.status === 200) return finish(true);
+    if (xhr.status === 410 || xhr.status === 403) { fail('сеанс закончился'); return end(xhr.status === 403 ? 'taken' : 'old'); }
+    let why = ''; try { why = JSON.parse(xhr.responseText).why; } catch {}
+    fail(why || 'не получилось');
+  };
+  // Связь мигнула: тот же файл ещё раз, до трёх попыток, потом — дальше по списку.
+  xhr.onerror = () => {
+    if (++job.tries < 3) { now = null; queue.unshift(job); setTimeout(next, 1500 * job.tries); cap(); return; }
+    fail('связь прервалась');
+  };
+  xhr.send(file);
+  rows(); cap();
+  function finish(ok) { b.before += file.size; b.sent = 0; if (ok) b.done++; now = null; settle(b); next(); }
+  function fail(why) { b.failed.push(file); b.why = why; finish(false); }
+}
+function settle(b) {
+  if (b.done + b.failed.length < b.files.length) { rows(); return; }
+  b.state = b.failed.length ? 'bad' : 'done';
+  rows();
+  if (b.state === 'done') say(b.files.length > 1 ? `На ПК: ${files(b.files.length)}` : 'Файл на ПК', 'proud');
+  else say(b.done ? `Не дошло: ${files(b.failed.length)}` : 'Не отправилось', 'surprised', true);
+}
+function stop(b) {
+  queue = queue.filter((j) => j.b !== b);
+  b.state = b.done ? 'done' : 'off'; b.files = b.files.slice(0, b.done);
+  if (now && now.b === b) { const { xhr } = now; now = null; xhr.onload = xhr.onerror = xhr.upload.onprogress = null; xhr.abort(); }
+  if (b.state === 'off') batches = batches.filter((x) => x !== b);
+  rows(); cap(); next();
+}
+const part = (b) => Math.min(1, (b.before + b.sent) / Math.max(1, b.total));
+function left(b) {
+  const p = part(b), t = (Date.now() - b.from) / 1000;
+  if (t < 3 || p < 0.02) return '';
+  const s = Math.round(t * (1 - p) / p);
+  return s < 5 ? '' : s < 60 ? ` · ещё ${Math.ceil(s / 5) * 5} с` : ` · ещё ${Math.ceil(s / 60)} мин`;
+}
+const subOf = (b) => (b.state === 'go' ? `${size(b.before + b.sent)} из ${size(b.total)}${left(b)}` : b.state === 'wait' ? `${size(b.total)} · ждёт очереди` : b.state === 'done' ? `${size(b.total)} · «Загрузки», папка Saar` : `${b.why}${b.done ? ` · дошло ${b.done} из ${b.files.length}` : ''}`);
+const ringOf = (b) => `<svg class="ring" viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="19"/><circle cx="23" cy="23" r="19" pathLength="1" stroke-dasharray="${Math.max(0.001, part(b))} 1"/></svg>`;
+function rows() {
+  $('sent').hidden = !batches.length;
+  $('sent').innerHTML = batches.map((b) => `<div class="row" data-b="${b.id}">
+    ${b.state === 'go' || b.state === 'wait' ? ringOf(b) : `<span class="thumb ${b.state === 'done' ? 'ok' : 'bad'}">${b.state === 'done' ? ic.check() : ic.x()}</span>`}
+    <span class="what"><b>${esc(b.files.length > 1 ? files(b.files.length) : (b.files[0] || {}).name || 'Файл')}</b><small class="${b.state === 'bad' ? 'bad' : ''}">${esc(subOf(b))}</small></span>
+    ${b.state === 'bad' ? `<button class="pill" data-redo="${b.id}">Ещё раз</button>` : b.state === 'done' ? '' : `<button class="round" data-stop="${b.id}" aria-label="Остановить">${ic.x(20)}</button>`}
+  </div>`).join('');
+}
+// Ход передачи: только цифры и кольцо, без перерисовки строк.
+let drawn = 0;
+function tick() {
+  if (Date.now() - drawn < 120) return;
+  drawn = Date.now();
+  const b = now && now.b, el = b && $('sent').querySelector(`[data-b="${b.id}"]`);
+  if (el) { el.querySelector('small').textContent = subOf(b); const c = el.querySelectorAll('circle')[1]; if (c) c.setAttribute('stroke-dasharray', `${Math.max(0.001, part(b))} 1`); }
+  cap();
+}
+$('photos').onclick = () => $('in-photos').click();
+$('files').onclick = () => $('in-files').click();
+['in-photos', 'in-files'].forEach((id) => { $(id).onchange = (e) => { add(e.target.files); e.target.value = ''; }; });
+$('sent').onclick = (e) => {
+  const q = e.target.closest('[data-stop], [data-redo]'); if (!q) return;
+  const b = batches.find((x) => String(x.id) === (q.dataset.stop || q.dataset.redo)); if (!b) return;
+  if (q.dataset.stop) return stop(b);
+  batches = batches.filter((x) => x !== b); add(b.failed);
+};
+window.addEventListener('beforeunload', (e) => { if (now) e.preventDefault(); });
+
+/* ---------- на компьютер: текст ---------- */
+const field = $('text');
+function grow() { field.style.height = '44px'; field.style.height = Math.min(168, field.scrollHeight) + 'px'; $('go').disabled = !field.value.trim(); }
+field.oninput = grow;
+let sending = false;
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const text = field.value.trim();
+  if (!text || sending || closed) return;
+  sending = true;
+  try {
+    const r = await ask('/text', { method: 'POST', body: text });
+    if (r.status === 410 || r.status === 403) return end(r.status === 403 ? 'taken' : 'old');
+    if (!r.ok) throw 0;
+    field.value = ''; grow(); say('Уже в буфере ПК', 'happy');
+  } catch { say('Текст не ушёл', 'surprised', true); } finally { sending = false; }
+};
+
+/* ---------- с компьютера ---------- */
+let items = [], known = null, alive = 0, fails = 0, timer = 0;
+function ask(path, o = {}) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 7000);
+  return fetch(base + path, { cache: 'no-store', signal: c.signal, ...o }).finally(() => clearTimeout(t));
+}
+async function poll() {
+  clearTimeout(timer);
+  if (closed) return;
+  try {
+    const r = await ask('/list');
+    if (r.status === 410 || r.status === 403) return end(r.status === 403 ? 'taken' : 'old');
+    const d = await r.json();
+    if (closed) return;
+    fails = 0; state(true); draw(d.items || []);
+  } catch { if (++fails >= 2 && Date.now() - alive > 6000) state(false); }
+  timer = setTimeout(poll, fails ? Math.min(2000 * fails, 8000) : 2000);
+}
+function state(on) { if (online !== on) { online = on; $('lost').hidden = on; cap(); } }
+addEventListener('scroll', () => $('isle').classList.toggle('over', scrollY > 6), { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+const isVideo = (f) => /\.(mp4|m4v|mov|webm)$/i.test(f.name);
+function draw(list) {
+  const sig = JSON.stringify(list);
+  if (known) {
+    const fresh = list.filter((f) => !known.has(f.id));
+    if (fresh.length) say(fresh.length > 1 ? `С ПК: ${fresh.length} новых` : 'С ПК: ' + (fresh[0].name || (fresh[0].kind === 'link' ? 'ссылка' : 'текст')), 'surprised', false, 4000);
+  }
+  known = new Set(list.map((f) => f.id));
+  if (sig === JSON.stringify(items)) return;
+  items = list;
+  $('empty').hidden = !!list.length; $('list').hidden = !list.length;
+  $('list').innerHTML = list.map((f) => {
+    const id = esc(f.id);
+    if (f.kind === 'link') return `<a class="row" href="${esc(f.text)}" target="_blank" rel="noopener noreferrer"><span class="thumb">${ic.link()}</span><span class="what"><b>${esc(f.text.replace(/^https?:\/\/(www\.)?/, ''))}</b><small>ссылка · нажми, чтобы открыть</small></span></a>`;
+    if (f.kind === 'text') return `<div class="row"><span class="thumb">${ic.text()}</span><span class="what"><b class="two">${esc(f.text.slice(0, 300))}</b></span><button class="round" data-copy="${id}" aria-label="Скопировать">${ic.copy(22)}</button></div>`;
+    const show = f.photo || isVideo(f);
+    return `<div class="row"><span class="thumb ${show ? '' : 'app'}" data-${show ? 'view' : 'save'}="${id}"><img src="${base}/thumb/${id}" alt=""></span><span class="what" data-${show ? 'view' : 'save'}="${id}"><b>${esc(f.name)}</b><small>${size(f.size)}${show ? ' · нажми, чтобы открыть' : ''}</small></span><button class="round" data-save="${id}" aria-label="Скачать ${esc(f.name)}">${ic.down(22)}</button></div>`;
+  }).join('');
+  $('list').querySelectorAll('img').forEach((img) => { img.onerror = () => { img.parentNode.innerHTML = ic.file(); }; });
+}
+function save(id) { const a = document.createElement('a'); a.href = `${base}/get/${id}?dl=1`; a.download = ''; document.body.append(a); a.click(); a.remove(); }
+function copy(text) {
+  const t = document.createElement('textarea');
+  t.value = text; t.readOnly = true; t.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.append(t); t.focus(); t.select(); t.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch {}
+  t.remove(); return ok;
+}
+let seen = null;
+function view(f) {
+  seen = f;
+  const box = $('view').querySelector('.stage'), src = `${base}/get/${f.id}`;
+  box.innerHTML = isVideo(f) ? '<video controls playsinline autoplay></video>' : '<img alt="">';
+  box.firstChild.src = src;
+  $('view').querySelector('p').textContent = f.photo && iPhone ? 'Задержи палец на фото — «Сохранить в Фото»' : f.name;
+  $('view').hidden = false; document.body.style.overflow = 'hidden';
+}
+function unview() { $('view').hidden = true; $('view').querySelector('.stage').innerHTML = ''; document.body.style.overflow = ''; seen = null; }
+$('view-close').onclick = unview;
+$('view-save').onclick = () => seen && save(seen.id);
+$('list').onclick = (e) => {
+  const q = e.target.closest('[data-view], [data-save], [data-copy]'); if (!q) return;
+  const f = items.find((x) => x.id === (q.dataset.view || q.dataset.save || q.dataset.copy)); if (!f) return;
+  if (q.dataset.save) return save(f.id);
+  if (q.dataset.copy) return say(...(copy(f.text) ? ['Скопировано', 'happy'] : ['Не скопировалось', 'surprised', true]));
+  view(f);
+};
+
+/* ---------- конец сеанса ---------- */
+function end(why) {
+  if (closed) return;
+  closed = true; clearTimeout(timer); clearTimeout(flash && flash.timer); unview();
+  queue = []; if (now) { try { now.xhr.abort(); } catch {} now = null; }
+  $('page').hidden = true; $('over').hidden = false;
+  $('over').firstElementChild.textContent = why === 'taken' ? 'Код занят' : 'Сеанс закончился';
+  $('over').lastElementChild.textContent = why === 'taken' ? 'Эту ссылку уже открыл другой телефон. На компьютере нажми «Ещё телефон» — появится новый код' : 'На компьютере открой Saar: «Карман», потом «Телефон» — и наведи камеру на новый код';
+  online = null; flash = { text: 'Нужен новый код', face: 'sleepy' }; cap();
+}
+cap(); poll();
+</script>
+</body>
+</html>
