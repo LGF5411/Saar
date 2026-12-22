@@ -322,6 +322,37 @@ fn keep(inner: Weak<Inner>) {
     }
 }
 
+/* ---------- домашняя сеть ---------- */
+
+/// Сетевая карта этого ПК и один её адрес.
+#[derive(Clone, Debug)]
+pub struct Adapter {
+    /// Как её называет Windows: «Intel(R) Wi-Fi 6 AX200 160MHz».
+    pub name: String,
+    /// Вид по номеру IANA: 6 — кабель, 71 — Wi-Fi.
+    pub kind: u32,
+    pub up: bool,
+    pub ip: Ipv4Addr,
+    /// Есть выход наружу (роутер): у сетей виртуальных машин его обычно нет.
+    pub gateway: bool,
+    pub metric: u32,
+}
+
+/// Адрес, по которому этот ПК видно в домашней сети. VPN и сети виртуальных машин не годятся: телефон в них не попадёт.
+pub fn lan_pick(list: &[Adapter]) -> Option<Ipv4Addr> {
+    const FAKE: [&str; 15] = [
+        "hyper-v virtual", "virtualbox", "vmware", "wsl", "tap-", "tap adapter", "tunnel", "wintun", "wireguard", "openvpn", "zerotier", "tailscale", "hamachi", "radmin", "bluetooth",
+    ];
+    list.iter()
+        .filter(|a| a.up && a.gateway && matches!(a.kind, 6 | 71) && a.ip.is_private())
+        .filter(|a| {
+            let name = a.name.to_lowercase();
+            !FAKE.iter().any(|f| name.contains(f))
+        })
+        .min_by_key(|a| a.metric)
+        .map(|a| a.ip)
+}
+
 /* ---------- запрос и ответ ---------- */
 
 struct Request {
@@ -1163,5 +1194,22 @@ mod tests {
         assert!(!b.phone.is_open());
         std::thread::sleep(Duration::from_millis(150));
         assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_err(), "порт закрыт");
+    }
+
+    #[test]
+    fn home_address_is_picked() {
+        let card = |name: &str, kind, ip: [u8; 4], gateway, metric| Adapter { name: name.into(), kind, up: true, ip: ip.into(), gateway, metric };
+        let wifi = card("Intel(R) Wi-Fi 6 AX200 160MHz", 71, [192, 168, 1, 20], true, 45);
+        let cable = card("Realtek Gaming 2.5GbE Family Controller", 6, [192, 168, 1, 21], true, 25);
+        let vm = card("Hyper-V Virtual Ethernet Adapter", 6, [172, 28, 0, 1], false, 15);
+        let vpn = card("WireGuard Tunnel", 53, [10, 2, 0, 2], true, 5);
+        let tap = card("TAP-Windows Adapter V9", 6, [10, 8, 0, 6], true, 1);
+        assert_eq!(lan_pick(&[vm.clone(), vpn.clone(), tap.clone(), wifi.clone(), cable.clone()]), Some(cable.ip));
+        assert_eq!(lan_pick(&[vpn.clone(), wifi.clone()]), Some(wifi.ip));
+        // Кабель вынут, прямой адрес провайдера, только VPN — отдавать нечего.
+        assert_eq!(lan_pick(&[Adapter { up: false, ..cable.clone() }, vm, vpn, tap]), None);
+        assert_eq!(lan_pick(&[card("Realtek PCIe GbE", 6, [85, 253, 10, 4], true, 25)]), None);
+        // Машина сборки GitHub: настоящая для неё карта называется «Microsoft Hyper-V Network Adapter».
+        assert_eq!(lan_pick(&[card("Microsoft Hyper-V Network Adapter", 6, [10, 1, 0, 4], true, 10)]), Some([10, 1, 0, 4].into()));
     }
 }
