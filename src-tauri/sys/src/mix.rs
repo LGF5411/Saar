@@ -148,3 +148,40 @@ pub fn set_windows_ducking(how: u32) -> bool {
     use winreg::enums::HKEY_CURRENT_USER;
     winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey(DUCK_KEY).and_then(|(k, _)| k.set_value(DUCK_VALUE, &how.min(3))).is_ok()
 }
+
+/// Живая проверка на Windows со звуковой картой: `cargo test live_sounds -- --ignored --nocapture`, пока что-нибудь играет.
+#[cfg(test)]
+mod live {
+    use super::*;
+    use std::time::Duration;
+
+    fn show(when: &str) -> Vec<AppSound> {
+        let list = app_sounds();
+        let rows: Vec<String> = list.iter().map(|a| format!("{} {}%{}{} level={:.3}", a.name, a.volume, if a.muted { " muted" } else { "" }, if a.playing { " playing" } else { "" }, a.level)).collect();
+        println!("{when}: {}", rows.join(" | "));
+        list
+    }
+
+    #[test]
+    #[ignore]
+    fn live_sounds() {
+        crate::init_thread();
+        let Some(app) = show("start").into_iter().find(|a| a.playing && !a.key.is_empty()) else { panic!("ничего не играет") };
+        println!("program: {} = {}", app.name, app.key);
+        let now = |when: &str| {
+            std::thread::sleep(Duration::from_millis(700));
+            show(when).into_iter().find(|a| a.key == app.key).expect("программа пропала")
+        };
+        assert!(set_app_sound(&app.key, Some(40), None) > 0);
+        assert_eq!(now("40 %").volume, 40);
+        assert!(set_app_sound(&app.key, None, Some(true)) > 0);
+        assert!(now("mute").muted);
+        assert!(set_app_sound(&app.key, None, Some(false)) > 0);
+        assert!(fade_app_sound(&app.key, 12, 600));
+        let low = now("fade 12 %");
+        assert_eq!((low.volume, low.muted), (12, false));
+        assert!(fade_app_sound(&app.key, app.volume, 900));
+        assert_eq!(now("back").volume, app.volume);
+        println!("ducking={}", windows_ducking());
+    }
+}
