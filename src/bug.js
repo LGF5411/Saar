@@ -65,7 +65,8 @@ function bugIcon(size = 22, mood = 'calm', look = [1, 0], eyes = 0) {
     shut = cells.map(([x, y]) => px(x, y, 'currentColor')).join('') + [...new Set(cells.map(([x]) => x))].map((x) => px(x, 5, BUG_INK.d)).join('');
   }
   if (hat) body += BUG_HAT.map((row, i) => [...row].map((c, x) => (HAT_INK[c] ? px(x, i - 2, HAT_INK[c]) : '')).join('')).join('');
-  // Лапка: два кадра, их по очереди показывает анимация (style.css, .bug .w1/.w2).
+  if (typeof Beat !== 'undefined') Beat.wake();      // моргание, прыжки и лапку ведёт общий тихий ход (motion.js)
+  // Лапка: два кадра, их по очереди показывает data-paw (style.css, .bug .w1/.w2).
   const wave = m.wave ? m.wave.map((cells, i) => `<g class="w${i + 1}">${cells.map(([x, y]) => px(x, y, 'currentColor')).join('')}</g>`).join('') : '';
   return `<svg class="bug${m.blink ? ' blink' : ''}" data-mood="${mood}" width="${size}" height="${Math.round(size * 9 / 11)}" viewBox="0 0 11 9" shape-rendering="crispEdges" aria-hidden="true">${body}<g class="bo">${open}</g>${shut ? `<g class="bc">${shut}</g>` : ''}${group(m)}${wave}</svg>`;
 }

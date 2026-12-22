@@ -1446,7 +1446,14 @@ function lyricTick() {
   next.textContent = at(i + 1);
   cur.classList.remove('in'); void cur.offsetWidth; cur.classList.add('in');
 }
-setInterval(lyricTick, 200);
+// Часы у текста идут, только пока карточка раскрыта (setMode).
+let lyrTimer = 0;
+function lyricRun() {
+  clearTimeout(lyrTimer);
+  if (S.mode !== 'open') return;
+  lyricTick();
+  lyrTimer = setTimeout(lyricRun, 200);
+}
 
 /* ---------- перемотка трека ---------- */
 // Полоску времени можно нажать или потянуть: плеер переходит на это место (если умеет).
@@ -2439,6 +2446,7 @@ function showMood() {
   // Вернулся после перерыва — жучок машет: рад видеть.
   if (Date.now() - lastTouch > 5 * 60e3 && Date.now() > petUntil) { petMood = 'hello'; petUntil = Date.now() + 2400; }
   lastTouch = Date.now();
+  Snow.wake();
 }, true));
 // Жучок следит глазами за курсором над островком.
 document.addEventListener('mousemove', (e) => {
@@ -2871,13 +2879,27 @@ function imageOffer(img, own) {
 /* ---------- жидкое движение ---------- */
 // Чёрные формы живут в отдельном слое с «жидким» фильтром и каждый кадр повторяют
 // положение капсулы и кружков. Цикл работает только пока что-то движется.
-let flowUntil = 0, flowing = false;
+// Раскрытие, капли и нажатия — на полной частоте монитора. Танец под музыку идёт часами, и на мониторе 144–240 Гц столько
+// кадров ему не нужно: между ними не меньше DANCE_GAP мс, выходит 30–40 в секунду. Сами формы в танце стоят — их не перемеряем.
+const DANCE_GAP = 24;
+let flowUntil = 0, flowing = false, danceTimer = 0, shapeNow = null;
 function flow(ms = 1500) {
   flowUntil = Math.max(flowUntil, performance.now() + ms);
-  if (!flowing) { flowing = true; requestAnimationFrame(sync); }
+  if (danceTimer) { clearTimeout(danceTimer); danceTimer = 0; flowing = false; }
+  if (!flowing) { flowing = true; goo.classList.remove('still'); requestAnimationFrame(sync); }
 }
-function sync() {
-  let shape = null, radius = 0;
+function sync(now) {
+  if (performance.now() < flowUntil || !shapeNow) measure();
+  danceFrame(shapeNow);
+  if (performance.now() < flowUntil) requestAnimationFrame(sync);
+  else {
+    gooArea(true);
+    if (D.on) danceTimer = setTimeout(() => { danceTimer = 0; requestAnimationFrame(sync); }, Math.max(0, DANCE_GAP - (performance.now() - now)));
+    else { flowing = false; settle(); }
+  }
+}
+function measure() {
+  let shape = null, radius = 0, l = 1e4, t = 1e4, right = 0, b = 0;
   for (const [el, twin] of twins) {
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
     const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
@@ -2887,19 +2909,49 @@ function sync() {
     twin.style.borderRadius = round + 'px';
     twin.style.opacity = cs.opacity;
     if (el === island) { shape = r; radius = round; }
+    if (r.width && +cs.opacity) { l = Math.min(l, r.left); t = Math.min(t, r.top); right = Math.max(right, r.right); b = Math.max(b, r.bottom); }
   }
-  danceFrame(shape);
+  shapeNow = shape;
+  gooWant = [l, t, right, b];
+  gooArea();
   Snow.follow(shape, radius);
-  if (performance.now() < flowUntil) requestAnimationFrame(sync); else flowing = false;
 }
-['transitionrun', 'animationstart', 'mouseover', 'mouseout', 'pointerdown', 'pointerup'].forEach((type) => document.addEventListener(type, () => flow(900), true));
+// Всё замерло — фильтр больше не нужен, те же формы и тень рисуются без него (#goo.still). Под фильтром прямой край стоит на
+// 1 px дальше самой формы, а круглые бока капсулы и кружки — вровень: чтобы ничего не дрогнуло, форма берёт этот вид на себя.
+function settle() {
+  if (S.mode === 'hidden') return;      // тонкая полоска спрятанного и так без фильтра (.flat)
+  for (const [el, twin] of twins) {
+    const r = el.getBoundingClientRect(), side = S.mode === 'open' ? 1 : 0;
+    if (Math.abs(r.width - r.height) < 2) continue;
+    twin.style.transform = `translate(${r.left - side}px, ${r.top - 1}px)`;
+    twin.style.width = r.width + side * 2 + 'px'; twin.style.height = r.height + 2 + 'px';
+    twin.style.borderRadius = (parseFloat(twin.style.borderRadius) || 0) + 1 + side + 'px';
+  }
+  goo.classList.add('still');
+}
+// «Жидкий» фильтр просчитывает каждую точку своей области. Всё окно ради капсулы в 36 px — это в 30 раз больше работы, чем
+// нужно, поэтому область идёт за формами: растёт сразу, сжимается с запасом, а когда всё замерло (exact) — точно по ним.
+// Запас 40 px — на волны под музыку и на само размытие.
+const gooey = document.getElementById('gooey');
+let gooWant = null, gooBox = null;
+function gooArea(exact) {
+  if (!gooWant || gooWant[0] > gooWant[2]) return;
+  const [l, t, r, b] = gooWant, box = [Math.floor(l / 20 - 2) * 20, Math.max(0, Math.floor(t / 20 - 2) * 20), Math.ceil(r / 20 + 2) * 20, Math.ceil(b / 20 + 2) * 20];
+  const size = (x) => (x[2] - x[0]) * (x[3] - x[1]);
+  const fits = gooBox && box[0] >= gooBox[0] && box[1] >= gooBox[1] && box[2] <= gooBox[2] && box[3] <= gooBox[3];
+  if (fits && size(gooBox) <= size(box) * (exact ? 1 : 1.7)) return;
+  gooBox = box;
+  Object.entries({ filterUnits: 'userSpaceOnUse', x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] }).forEach(([k, v]) => gooey.setAttribute(k, v));
+}
+// Следить за формами нужно, только когда двигаются они сами: контур таймера, полоска трека и кнопки в карточке их не меняют.
+['transitionrun', 'animationstart'].forEach((type) => document.addEventListener(type, (e) => { if (twins.some(([el]) => el === e.target)) flow(900); }, true));
 window.addEventListener('resize', () => flow(300));
 /* ---------- танец под музыку ---------- */
 // Когда в капсуле играет музыка, её кромка идёт волнами в такт настоящему звуку:
 // программа 25 раз в секунду сообщает громкость («level»), капли по краю поднимаются и опускаются.
 // Если уровень узнать нельзя (нет звукового устройства) — мягкий запасной ритм.
 const waves = [...document.querySelectorAll('#goo .wave')];
-const D = { on: false, level: 0, smooth: 0, avg: 0, kick: 0, lastLevelAt: 0, start: 0 };
+const D = { on: false, level: 0, smooth: 0, avg: 0, kick: 0, lastLevelAt: 0, start: 0, at: 0 };
 function wantDance() {
   return !!(S.media && S.media.playing && S.mode !== 'hidden' && S.kind === 'media' && Motion.on());
 }
@@ -2909,27 +2961,23 @@ function danceCheck() {
   D.on = want; D.start = performance.now();
   island.classList.toggle('live', want);
   invoke('dance', { on: want });
-  if (want) danceLoop(); else flow(600);
+  flow(want ? 200 : 600);
 }
 Motion.onChange(() => { danceCheck(); render(); });   // движение сменили в «Настройках» или в Windows
 NY.onChange(() => { lastMood = ''; showMood(); flow(300); render(); });
-function danceLoop() {
-  if (!D.on) return;
-  flow(200);
-  requestAnimationFrame(danceLoop);
-}
 function danceFrame(r) {
-  const t = performance.now() / 1000;
+  const t = performance.now() / 1000, k = Math.max(0.2, Math.min(4, (t - D.at) * 60)), ease = (part) => 1 - (1 - part) ** k;      // одинаково быстро на любом мониторе
+  D.at = t;
   if (D.on && performance.now() - D.lastLevelAt > 600) {
     // Запасной ритм ~110 ударов в минуту.
     const beat = (t * 1.83) % 1;
     D.level = 0.22 + 0.5 * Math.exp(-beat * 5) + 0.08 * Math.sin(t * 7.3);
   }
   const target = D.on ? Math.min(1, D.level * 1.9) : 0;
-  D.smooth += (target - D.smooth) * (target > D.smooth ? 0.45 : 0.12);      // быстро вверх, плавно вниз
-  D.avg += (target - D.avg) * 0.04;
+  D.smooth += (target - D.smooth) * ease(target > D.smooth ? 0.45 : 0.12);      // быстро вверх, плавно вниз
+  D.avg += (target - D.avg) * ease(0.04);
   if (target - D.avg > 0.16 && D.kick < 0.4) D.kick = 1;                     // удар: резкий скачок громкости
-  D.kick *= 0.9;
+  D.kick *= 0.9 ** k;
   const L = D.smooth, amp = 3 + 9 * L + 5 * D.kick;
   const live = r && L > 0.02;
   const wide = S.mode === 'open';      // раскрытая карточка музыки: вся нижняя кромка идёт крупной волной
@@ -3061,7 +3109,9 @@ function render() {
     const field = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) ? document.activeElement : null;
     const typed = field && { id: field.id, value: field.value, at: field.selectionStart };
     compact.innerHTML = compactHTML(cur);
-    card.innerHTML = cardHTML(list, cur, page);
+    // Свёрнутой карточки не видно: не собираем её заново при каждой перемене (cardRest опустошит её, когда погаснет).
+    if (S.mode === 'open') card.innerHTML = cardHTML(list, cur, page);
+    Beat.wake();
     motion(cur, page);
     const area = card.querySelector('.scroll'); if (area) area.scrollTop = scrollTop;
     const again = typed && typed.id && document.getElementById(typed.id);
@@ -3675,12 +3725,22 @@ function update(list = stack(), cur = topOf(list)) {
   S.dls.forEach((d) => set('dl' + d.id, `${bytes(d.size)} · ${speed(d.speed)}`));
   // Загрузка: сколько осталось, неизвестно — по контуру бежит огонёк.
   const spin = !!(cur && cur.kind === 'dl' && !S.toast && S.kind !== 'mini');
-  ring.classList.toggle('spin', spin);
+  if (spin !== ring.classList.contains('spin')) { ring.classList.toggle('spin', spin); if (spin) Beat.wake(); else ring.style.strokeDashoffset = ''; }
   const p = S.toast || S.kind === 'mini' ? 0 : clamp(progressOf(cur));
+  ringMove(spin ? 0 : p);
   ring.style.strokeDasharray = spin ? '' : `${p * 100} 100`;
   ring.style.opacity = spin || p > 0.012 ? 1 : 0;
   const b = $('[data-b="bring"]');
   if (b) b.style.strokeDasharray = `${clamp(progressOf(S.side)) * 100} 100`;
+}
+
+// На сколько пикселей сдвинулся контур капсулы: медленному переход не нужен, а сменилась задача — пусть перетечёт (style.css, #ring).
+let ringAt = 0;
+function ringMove(p) {
+  const px = Math.abs(p - ringAt) * 600;      // контур капсулы — около 600 px
+  ringAt = p;
+  const move = px > 12 ? 'sweep' : px > 1.5 ? 'quick' : '';
+  if (ring.dataset.move !== move) ring.dataset.move = move;
 }
 
 /* ---------- размеры и область нажатий ---------- */
@@ -3761,8 +3821,18 @@ function setMode(mode) {
   else invoke('island_up');
   island.dataset.mode = mode;
   gooMode(mode);
+  cardRest();
   render();
+  lyricRun();
+  Beat.wake();
   invoke('note', { text: `mode=${mode} kind=${S.kind}` });
+}
+Beat.rest(() => S.mode === 'hidden');      // островок спрятан — жучку не для кого моргать
+// Карточка свернулась и погасла — её содержимое (картинки буфера, миниатюры полки, бегущие полоски) больше не держим.
+let restTimer;
+function cardRest() {
+  clearTimeout(restTimer);
+  if (S.mode !== 'open') restTimer = setTimeout(() => { card.textContent = ''; }, 500);
 }
 // keep — страницу открыла строка Alt+Пробел: клавиатура остаётся у Saar, закроет страницу Esc или другое окно.
 function go(page, keep) {
@@ -4484,7 +4554,10 @@ function demo() {
 }
 
 showMood();
-setInterval(() => {
+// Общий ход страницы: дважды в секунду, пока на островке идут цифры или открыта карточка, иначе раз в секунду.
+const busyNow = () => S.mode === 'open' || S.toast || S.drop || S.rec || S.game || S.timers.length || (S.media && S.media.playing) || callNow() || nyHush();
+function pulse() {
+  setTimeout(pulse, S.mode !== 'hidden' && busyNow() ? 500 : 1000);
   tickTimers();
   tickReminders();
   showMood();
@@ -4497,7 +4570,8 @@ setInterval(() => {
   nyTick();
   telTick();
   render();
-}, 500);
+}
+setTimeout(pulse, 500);
 setInterval(loadWeather, 15 * 60e3);
 
 (async () => {

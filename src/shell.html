@@ -23,16 +23,14 @@ svg { display: block; }
 #bug { position: absolute; top: 3px; left: 40px; width: 33px; height: 27px; color: #f0a07c; opacity: 0; transition: opacity 0.2s ease; }
 #bug.on { opacity: 1; animation: climb 0.7s cubic-bezier(0.2, 1.4, 0.3, 1) both 0.25s; }
 @keyframes climb { from { transform: translateY(26px); } to { transform: none; } }
+/* Моргание, прыжки под музыку и лапку ведёт Beat (motion.js). */
 .bug .bc { opacity: 0; }
-.bug.blink .bc { animation: bug-shut 4.8s steps(1, end) infinite; }
-@keyframes bug-shut { 0%, 94% { opacity: 0; } 95%, 99% { opacity: 1; } 100% { opacity: 0; } }
-.bug[data-mood="happy"] { animation: bug-hop 0.56s steps(2, end) infinite; }
-@keyframes bug-hop { 0% { translate: 0 0; } 50% { translate: 0 -2px; } 100% { translate: 0 0; } }
-.bug .w2 { opacity: 0; }
-.bug[data-mood="hello"] .w1 { animation: bug-wave1 0.5s steps(1, end) infinite; }
-.bug[data-mood="hello"] .w2 { animation: bug-wave2 0.5s steps(1, end) infinite; }
-@keyframes bug-wave1 { 0% { opacity: 1; } 50% { opacity: 0; } }
-@keyframes bug-wave2 { 0% { opacity: 0; } 50% { opacity: 1; } }
+.bug[data-shut="1"] .bc { opacity: 1; }
+.bug[data-hop="1"] { translate: 0 -1px; }
+.bug[data-hop="2"] { translate: 0 -2px; }
+.bug[data-hop="down"] { translate: 0 1px; }
+.bug .w2, .bug[data-paw="2"] .w1 { opacity: 0; }
+.bug[data-paw="2"] .w2 { opacity: 1; }
 /* «Экран» у Claude: показать кусок экрана — снимок ляжет в буфер, вставить Ctrl+V */
 #ask { height: 32px; margin-right: 6px; padding: 0 12px 0 9px; border-radius: 16px; display: none; align-items: center; gap: 6px; background: rgba(240, 160, 124, 0.16); color: #f0a07c; font-size: 12.5px; font-weight: 600; transition: background 0.15s ease, scale 0.2s ease; }
 #ask.on { display: flex; }
@@ -45,7 +43,7 @@ svg { display: block; }
 #hint kbd { font: inherit; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 7px; background: #f0a07c; color: #2a1408; }
 #hint span { color: #a1a1a8; }
 /* Без движения — как в Windows или по выбору в «Настройках» Saar (motion.js) */
-html.reduce-motion #frame, html.reduce-motion #bug.on, html.reduce-motion .bug, html.reduce-motion .bug.blink .bc, html.reduce-motion .bug .w1, html.reduce-motion .bug .w2 { animation: none; } html.reduce-motion #hint { transition: none; }
+html.reduce-motion #frame, html.reduce-motion #bug.on { animation: none; } html.reduce-motion #hint { transition: none; }
 </style>
 <script src="motion.js"></script>
 <script src="season.js"></script>
