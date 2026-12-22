@@ -155,6 +155,25 @@ pub(crate) fn lines_of(engine: &OcrEngine, bitmap: &SoftwareBitmap, k: f32) -> V
 /// Какими способами смотреть на место — от самого полезного (на опыте) к запасным: вид снимка и во сколько раз крупнее.
 const WAYS: [(Look, f32); 5] = [(Look::Plain, 2.0), (Look::Light(3), 1.0), (Look::Light(5), 2.0), (Look::Dark(5), 2.0), (Look::Light(5), 1.0)];
 
+/// Прочитать снимок нужным языком и способом; картинка для каждого способа готовится один раз.
+fn see<'a>(engines: &'a [OcrEngine], shot: &'a Shot) -> impl FnMut(usize, usize) -> Vec<Line> + 'a {
+    let mut ready: [Option<Option<SoftwareBitmap>>; WAYS.len()] = Default::default();
+    move |lang, way| {
+        let (look, k) = WAYS[way];
+        // Большое место крупнее не делаем: буквы в нём и так большие.
+        let k = if shot.w >= 1400 || shot.h >= 900 { 1.0 } else { k };
+        let bitmap = ready[way].get_or_insert_with(|| {
+            // Обычный снимок распознавателю понятнее, когда увеличен кубиками, а выделенные черты — плавно.
+            bitmap_of(&match look {
+                Look::Plain if k == 2.0 => shot.doubled(),
+                _ if k == 1.0 => looked(shot, look),
+                _ => resized(&looked(shot, look), k),
+            })
+        });
+        bitmap.as_ref().map_or_else(Vec::new, |b| lines_of(&engines[lang], b, k))
+    }
+}
+
 /// Читает одно и то же место много раз.
 pub struct Reader {
     engines: Vec<OcrEngine>,
@@ -169,22 +188,13 @@ impl Reader {
     }
 
     pub fn read(&mut self, shot: &Shot) -> Seen {
-        let mut ready: [Option<Option<SoftwareBitmap>>; WAYS.len()] = Default::default();
-        let engines = &self.engines;
-        self.judge.read(|lang, way| {
-            let (look, k) = WAYS[way];
-            // Большое место крупнее не делаем: буквы в нём и так большие.
-            let k = if shot.w >= 1400 || shot.h >= 900 { 1.0 } else { k };
-            let bitmap = ready[way].get_or_insert_with(|| {
-                // Обычный снимок распознавателю понятнее, когда увеличен кубиками, а выделенные черты — плавно.
-                bitmap_of(&match look {
-                    Look::Plain if k == 2.0 => shot.doubled(),
-                    _ if k == 1.0 => looked(shot, look),
-                    _ => resized(&looked(shot, look), k),
-                })
-            });
-            bitmap.as_ref().map_or_else(Vec::new, |b| lines_of(&engines[lang], b, k))
-        })
+        let see = see(&self.engines, shot);
+        self.judge.read(see)
+    }
+
+    /// Один снимок (перевод с экрана), а не слежение за местом.
+    pub fn once(&self, shot: &Shot) -> Seen {
+        self.judge.once(see(&self.engines, shot))
     }
 
     pub fn ways(&self) -> &[usize] {

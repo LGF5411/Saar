@@ -39,7 +39,7 @@ function show(text, size, note) {
   clearTimeout(hideTimer);
   txt.textContent = text; txt.classList.remove('old');
   say.classList.toggle('note', !!note); say.classList.toggle('short', text.length < 90 && !text.includes('\n'));
-  if (!note) document.body.style.fontSize = Math.round(Math.min(30, Math.max(16, size * 0.92)) * zoom) + 'px';
+  if (!note) document.body.style.fontSize = Math.round(Math.min(30, Math.max(16, size * 0.86)) * zoom) + 'px';
   shownAt = performance.now();
   if (!opened) { opened = true; invoke('live_show'); }
   requestAnimationFrame(() => say.classList.add('on'));

@@ -20,21 +20,47 @@ pub fn upright(x: f32, y: f32, size: (u32, u32), angle: f64) -> (f32, f32) {
     (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
 }
 
+impl Line {
+    /// Размер шрифта. Рамка строки — по самим буквам: «or me» вдвое ниже, чем «Listen, boy», хотя шрифт один и тот же.
+    pub fn size(&self) -> f32 {
+        let tall = self.text.chars().any(|c| c.is_uppercase() || c.is_ascii_digit() || "bdfhijklt!?\"'’“”/()[]|й".contains(c));
+        let deep = self.text.chars().any(|c| "gjpqyQ;()[]|/руфцщ".contains(c));
+        self.h / (if tall { 0.72 } else { 0.52 } + if deep { 0.21 } else { 0.0 })
+    }
+}
+
 /// Собрать строки в абзацы. Перенос посреди фразы — это одна фраза («…before I could say» + «a single word»):
 /// по частям она переводится криво. Пункты меню, реплики с тире и имя говорящего остаются отдельными строками.
 pub fn join(lines: &[Line]) -> String {
+    // Строка продолжает ту, что прямо над ней, а не ту, что прочитана перед ней: рядом бывает другая колонка или окошко.
+    let mut blocks: Vec<Vec<&Line>> = Vec::new();
+    for line in lines.iter().filter(|l| !l.text.trim().is_empty()) {
+        let below = |block: &Vec<&Line>| {
+            let last = block[block.len() - 1];
+            let common = (last.x + last.w).min(line.x + line.w) - last.x.max(line.x);
+            line.y > last.y && line.y - (last.y + last.h) < 0.9 * last.size().max(line.size()) && common > 0.3 * last.w.min(line.w)
+        };
+        match blocks.iter().rposition(below) {
+            Some(i) => blocks[i].push(line),
+            None => blocks.push(vec![line]),
+        }
+    }
+    blocks.iter().map(|block| paragraphs(block)).collect::<Vec<_>>().join("\n")
+}
+
+/// Строки одна под другой: где перенос посреди фразы, а где новая строка.
+fn paragraphs(lines: &[&Line]) -> String {
     let wide = lines.iter().map(|l| l.w).fold(0.0, f32::max);
     let mut out = String::new();
     let mut prev: Option<&Line> = None;
-    for line in lines.iter().filter(|l| !l.text.trim().is_empty()) {
+    for line in lines {
         let text = line.text.trim();
         if let Some(prev) = prev {
-            let tall = prev.h.max(line.h).max(1.0);
-            let near = line.y - (prev.y + prev.h) < 0.9 * tall && line.y > prev.y;
-            let alike = prev.h.min(line.h) / tall > 0.62;
+            let (a, b) = (prev.size(), line.size());
+            let alike = a.min(b) > 0.7 * a.max(b);
             let full = prev.w > 0.55 * wide;
             let own = text.starts_with(['-', '–', '—', '•', '*', '[', '♪', '>', '·']);
-            if near && alike && full && !own {
+            if alike && full && !own {
                 let cut = out.ends_with('-') && out.chars().rev().nth(1).is_some_and(char::is_alphabetic) && text.starts_with(char::is_lowercase);
                 if cut {
                     out.pop(); // слово, разорванное переносом: exam- + ple
@@ -416,6 +442,21 @@ mod tests {
         head.h = 44.0;
         assert_eq!(join(&[head, line("Find it in the old mine", 56.0, 380.0)]), "The lost amulet\nFind it in the old mine");
         assert_eq!(join(&[]), "");
+        // Две колонки рядом: строки вперемешку, а фразы — каждая своя.
+        let at = |text: &str, x: f32, y: f32| Line { text: text.into(), x, y, w: 200.0, h: 20.0 };
+        let columns = [at("Restores health when", 0.0, 0.0), at("Costs twenty mana and", 400.0, 1.0), at("you stand still.", 0.0, 26.0), at("cannot be cancelled.", 400.0, 27.0)];
+        assert_eq!(join(&columns), "Restores health when you stand still.\nCosts twenty mana and cannot be cancelled.");
+    }
+
+    #[test]
+    fn low_letters_are_the_same_font() {
+        // У «or me» нет ни высоких букв, ни хвостов — рамка вдвое ниже, а шрифт тот же.
+        let mut low = line("or me", 28.0, 60.0);
+        low.h = 14.0;
+        let mut high = line("Do you want to go with her, my boy", 0.0, 300.0);
+        high.h = 25.0;
+        assert!((low.size() - high.size()).abs() < 1.0, "{} {}", low.size(), high.size());
+        assert_eq!(join(&[high, low]), "Do you want to go with her, my boy or me");
     }
 
     #[test]

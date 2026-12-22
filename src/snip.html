@@ -118,7 +118,7 @@ const shown = () => document.body.classList.contains('result');
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') cancel();
   else if (e.key === 'Enter' && again && !shown() && !start) { e.preventDefault(); sel = again; again = null; document.body.classList.remove('again'); live(); }
-  else if (e.key === 'Enter' && shown() && res && res.offer) { const b = trp.querySelector('[data-a="words-get"]'); if (b) { e.preventDefault(); b.click(); } }
+  else if (e.key === 'Enter' && shown() && res && res.offer) { const b = trp.querySelector('[data-a="words-get"], [data-a="words-tr"]'); if (b) { e.preventDefault(); b.click(); } }
   else if (e.key === 'Enter' && shown() && res && res.out && !res.failed) { e.preventDefault(); copyOut(); }
 });
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('#trp')) { e.preventDefault(); cancel(); } });
@@ -192,7 +192,8 @@ function show() {
     panel(r.black ? 'Экран не снимается' : 'Текст не найден', '', `<div class="out quiet">${r.black ? 'Снимок этого места вышел чёрным: программа не даёт себя снимать (фильм с защитой, банк). Если это игра, включи в ней «Окно без рамки».' : 'Выдели область крупнее. Языки распознавания — те, что стоят в Windows.'}</div>`, btn('again', 'crop', 'Выделить снова', true));
   } else if (r.failed) {
     trp.classList.add('src-on');
-    panel('Перевод не удался', r.why || '', src, btn('retry', 'translate', 'Ещё раз', true) + btn('google', 'globe', 'Google Переводчик') + btn('copy-src', 'copy', 'Скопировать текст'));
+    const own = r.own;
+    panel('Перевод не удался', r.why || '', src, (own ? btn('words-tr', 'download', `Переводить на самом ПК · ${LIVE_MB} МБ`, true) : btn('retry', 'translate', 'Ещё раз', true)) + btn('google', 'globe', own ? 'Google' : 'Google Переводчик') + btn('copy-src', 'copy', own ? 'Текст' : 'Скопировать текст'));
   } else {
     panel('Перевод', 'на ' + (LANG[r.to] || 'русский'), `<div class="out">${esc(r.out)}</div>${src}`,
       `<button class="cap fill" data-a="copy">${icon('copy', 17)}Скопировать <kbd>Enter</kbd></button>` + btn('live', 'translate', 'Следить') + btn('orig', 'text', 'Оригинал') + btn('google', 'globe', 'Google'));
@@ -216,11 +217,13 @@ async function live() {
 function offer(w) {
   document.body.classList.remove('working'); document.body.classList.add('result');
   const get = !!w && w.state === 'get', bad = !!w && w.state === 'error', pct = get ? w.pct || 0 : 0;
-  res = { offer: true };
-  const text = get ? 'Скачается, и слежение начнётся само.' : bad ? w.error
+  // Из неудавшегося перевода (once) — скачать и перевести этот же текст; иначе — скачать и следить за местом.
+  const once = res && res.once ? res : null;
+  res = { ...once, offer: true };
+  const text = get ? (once ? 'Скачается — и текст переведётся сам.' : 'Скачается, и слежение начнётся само.') : bad ? w.error
     : 'Saar будет смотреть на это место и сразу переводить каждую новую реплику. Для этого нужен переводчик на самом ПК: он из Firefox, открытый, скачивается один раз. Текст с экрана никуда не отправляется.';
   const bar = get ? `<div class="pct"><i style="width:${pct}%"></i></div>` : '';
-  const buttons = get ? '' : btn('words-get', 'download', bad ? 'Ещё раз' : `Скачать и следить · ${LIVE_MB} МБ`, true) + btn('words-net', 'globe', 'Пока через интернет');
+  const buttons = get ? '' : btn(once ? 'words-tr' : 'words-get', 'download', bad ? 'Ещё раз' : `Скачать и следить · ${LIVE_MB} МБ`, true) + (once ? btn('google', 'globe', 'Google Переводчик') : btn('words-net', 'globe', 'Пока через интернет'));
   panel(get ? 'Скачиваю переводчик' : bad ? 'Переводчик не скачался' : 'Живой перевод', get ? `${pct} %` : '', `<div class="out quiet">${esc(text)}</div>${bar}`, buttons);
 }
 // Карточка — под выделением; не влезает — над ним; совсем мало места — поверх, у верхнего края выделения.
@@ -247,6 +250,9 @@ async function run() {
   } catch (e) {
     if (my !== job) return;
     Object.assign(r, { out: '', failed: 'tr', why: trWhy(e) });
+    // Кончился дневной лимит, а текст английский — его может переводить сам ПК.
+    r.own = trLimit(e) && isEnglish(r.src) && !(await wordsReady());
+    if (my !== job) return;
     emit('snip-tr', { src: r.src, failed: true });
     invoke('note', { text: 'snip tr failed ' + e });
   }
@@ -260,6 +266,7 @@ const ACTS = {
   close: cancel,
   live,
   'words-get': () => { offer({ state: 'get', pct: 0 }); invoke('words_get'); },
+  'words-tr': () => { res = { src: res.src, once: true }; offer({ state: 'get', pct: 0 }); invoke('words_get'); },
   'words-net': follow,                 // открытый сервис: хватает примерно на сотню реплик в день
   copy: copyOut,
   again: () => setMode('tr'),
@@ -284,7 +291,8 @@ if (T) T.event.listen('snip', (e) => {
 
 if (T) T.event.listen('words', (e) => {
   if (!shown() || !res || !res.offer) return;
-  if (e.payload.state === 'ready') follow(); else if (e.payload.state !== 'none') offer(e.payload);
+  if (e.payload.state === 'ready') { if (res.once) { res = { src: res.src }; run(); } else follow(); }
+  else if (e.payload.state !== 'none') offer(e.payload);
 });
 if (T) T.event.listen('snip-mode', (e) => { Motion.refresh(); setMode(e.payload); });   // выбор движения могли сменить, пока окно было спрятано
 setMode('area');

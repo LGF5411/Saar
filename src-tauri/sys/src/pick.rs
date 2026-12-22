@@ -214,6 +214,36 @@ impl Judge {
         Seen { lines, lang: self.langs[lang].clone(), clear }
     }
 
+    /// Один снимок, а не слежение: следующим способом — только пока прочитанное не чисто. Обычный текст читается с первого раза.
+    pub fn once(&self, mut see: impl FnMut(usize, usize) -> Vec<Line>) -> Seen {
+        let ways = self.eyes.ways;
+        let (mut lang, mut from) = (0, 0);
+        let mut all: Vec<Vec<Line>> = Vec::new();
+        // Язык — тот, на котором больше похожего на слова; пусто на всех — смотрим следующим способом.
+        while all.iter().all(Vec::is_empty) && from < ways && !self.langs.is_empty() {
+            let mut tried: Vec<Vec<Line>> = (0..self.langs.len()).map(|l| see(l, from)).collect();
+            let score = |lines: &Vec<Line>| lines.iter().map(|x| crate::ocr_score(&x.text)).sum::<i64>();
+            lang = (0..tried.len()).rev().max_by_key(|l| score(&tried[*l])).unwrap_or(0);
+            all = vec![tried.swap_remove(lang)];
+            from += 1;
+        }
+        let words = self.lexicon.as_ref().filter(|_| self.langs.get(lang).is_some_and(|l| l.starts_with("en")));
+        let worth = |text: &str| words.map_or_else(|| crate::ocr_score(text), |w| w.worth(text));
+        let fix = |lines: &mut Vec<Line>| lines.iter_mut().for_each(|l| l.text = words.map_or_else(|| tidy(&l.text), |w| w.mend(&tidy(&l.text))));
+        all.iter_mut().for_each(fix);
+        let mut lines = best(&all, &worth);
+        for way in from..ways {
+            if !lines.is_empty() && clear(&lines, &worth) > 0.93 && !lost(&lines, &all) {
+                break;
+            }
+            let mut next = see(lang, way);
+            fix(&mut next);
+            all.push(next);
+            lines = best(&all, &worth);
+        }
+        Seen { clear: clear(&lines, &worth).clamp(0.0, 1.0), lines, lang: self.langs.get(lang).cloned().unwrap_or_default() }
+    }
+
     /// Какими способами смотрим — для журнала.
     pub fn ways(&self) -> &[usize] {
         self.eyes.now()
@@ -310,6 +340,26 @@ mod tests {
         assert_eq!(asked[&(0, 0)], 3, "лишний язык больше не читаем");
         assert_eq!(asked[&(1, 0)], 10);
         assert!(Judge::new(vec![], 3, None).read(|_, _| vec![]).lines.is_empty());
+    }
+
+    #[test]
+    fn one_picture_needs_few_looks() {
+        let judge = Judge::new(vec!["ru".into(), "en-US".into()], 4, None);
+        // Обычный текст: по разу на язык — и всё.
+        let mut asked = 0;
+        let seen = judge.once(|lang, _| { asked += 1; vec![line(["Wпо tоld уоu", "Who told you that?"][lang], 0.0, 0.0, 200.0)] });
+        assert_eq!((texts(&seen.lines), seen.lang.as_str(), asked), (vec!["Who told you that?"], "en-US", 2));
+        // Поверх картинки: первым способом пусто, вторым — каша, третьим — чисто.
+        let mut asked = Vec::new();
+        let seen = judge.once(|lang, way| {
+            asked.push((lang, way));
+            match (lang, way) { (1, 1) => vec![line("Wh0 tQLd yXU that", 0.0, 0.0, 200.0)], (1, 2) => vec![line("Who told you that?", 0.0, 0.0, 200.0)], _ => vec![] }
+        });
+        assert_eq!(texts(&seen.lines), ["Who told you that?"]);
+        assert_eq!(asked, [(0, 0), (1, 0), (0, 1), (1, 1), (1, 2)]);
+        // Текста нет совсем.
+        let seen = judge.once(|_, _| vec![]);
+        assert!(seen.lines.is_empty() && Judge::new(vec![], 4, None).once(|_, _| vec![]).lines.is_empty());
     }
 
     #[test]

@@ -727,12 +727,12 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
             let _ = app.emit_to("snip", "snip-shot", ());
         }
         if let (true, Some(first)) = (matches!(mode, "text" | "tr"), &part) {
-            let mut read = snip_read(first);
+            let mut read = snip_read(app, first, tr);
             // Снимок пустой, одним цветом: снять ещё раз, спрятав всё своё, — вдруг кадр закрыло окно Saar.
             if read.0.is_empty() && first.flat().is_some() {
                 selftest(format!("snip flat {:?}, again", first.flat()));
                 if let Some(second) = snip_grab(app, mode, r, !recording, tr) {
-                    read = snip_read(&second);
+                    read = snip_read(app, &second, tr);
                     part = Some(second);
                 }
             }
@@ -810,7 +810,13 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
 }
 
 /// Текст на снимке и язык, на котором он распознан; текста нет — пусто. Мелкий снимок сначала увеличивается.
-fn snip_read(part: &saar_sys::Shot) -> (String, String) {
+/// Для перевода строки собираются в фразы, а текст поверх картинки читается так же внимательно, как в живом переводе.
+fn snip_read(app: &AppHandle, part: &saar_sys::Shot, tr: bool) -> (String, String) {
+    if tr {
+        let words = words_dir(app).ok().and_then(|dir| EN_RU.lexicon(&dir));
+        let seen = saar_sys::Reader::new(words).once(part);
+        return (saar_sys::live::bang(&live_text(&seen.lines)), seen.lang);
+    }
     let big = (part.w < 1400 && part.h < 900).then(|| part.doubled());
     match saar_sys::ocr_best(big.as_ref().unwrap_or(part)) {
         Some((text, lang)) if !text.trim().is_empty() => (text, lang),
@@ -1392,7 +1398,7 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
                 match watch.read(started.elapsed().as_millis() as u64, &text, clear) {
                     Some(saar_sys::live::Say::Text(text)) => {
                         n += 1;
-                        let mut tall: Vec<f32> = lines.iter().map(|l| l.h).collect();
+                        let mut tall: Vec<f32> = lines.iter().map(|l| l.size()).collect();
                         tall.sort_by(f32::total_cmp);
                         let size = tall.get(tall.len() / 2).map_or(20.0, |h| *h as f64) / scale;
                         selftest(format!("live text n={n} lang={lang} clear={clear:.2} ways={:?} size={size:.0} ms={} reads={reads}: {}", reader.ways(), started.elapsed().as_millis(), text.replace('\n', " / ")));

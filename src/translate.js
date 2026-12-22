@@ -33,8 +33,9 @@ function gtranslateUrl(text) {
   return `https://translate.google.com/?sl=auto&tl=${to}&op=translate&text=${encodeURIComponent(String(text).slice(0, 1800))}`;
 }
 // Почему перевод не удался — коротко и по-человечески.
+const trLimit = (e) => /AVAILABLE FREE|LIMIT|429/i.test(String((e && e.message) || e));
 function trWhy(e) {
-  return /AVAILABLE FREE|LIMIT|429/i.test(String((e && e.message) || e)) ? 'на сегодня бесплатный перевод закончился' : 'нет связи с сервисом перевода';
+  return trLimit(e) ? 'на сегодня бесплатный перевод закончился' : 'нет связи с сервисом перевода';
 }
 
 /* ---------- переводчик на самом ПК ---------- */
