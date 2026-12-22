@@ -3,21 +3,22 @@ on:
   push:
     branches: [live]
 permissions:
-  contents: read
+  contents: write
 jobs:
   look:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-2022]
-    runs-on: ${{ matrix.os }}
+        br: [firefox, webkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      BR: ${{ matrix.br }}
     steps:
       - uses: actions/checkout@v4
-      - run: cargo build
-      - shell: pwsh
+      - run: npm i --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps $BR
+      - run: node look/check.js
+      - if: always()
         run: |
-          $f = "$env:TEMP\SaarFolder"; New-Item -ItemType Directory -Force $f | Out-Null
-          Start-Process explorer.exe $f; Start-Sleep 6
-          Start-Process "shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"; Start-Process "shell:::{645FF040-5081-101B-9F08-00AA002F954E}"; Start-Process "$env:USERPROFILE\Downloads"; Start-Sleep 6
-          (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { "shell: $($_.HWND) $($_.LocationURL) $($_.Document.Folder.Self.Path)" }
-          target\debug\folders.exe
+          git config user.name saar && git config user.email saar@users.noreply.github.com
+          git add -f out && git commit -qm "Снимки: $BR" && for i in 1 2 3 4 5; do git push -q origin HEAD:live && break; git pull -q --rebase origin live; done
