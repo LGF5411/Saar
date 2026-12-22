@@ -173,6 +173,13 @@ fn media_control(action: String) {
 fn focus_app(app: String) {
     std::thread::spawn(move || {
         saar_sys::init_thread();
+        if app.is_empty() {
+            // Windows не назвала плеер — вперёд выходит программа, чья музыка звучит.
+            if let Some(player) = saar_sys::sound_of("", &saar_sys::app_sounds()) {
+                saar_sys::launch_app(&player.key);
+            }
+            return;
+        }
         saar_sys::focus_app(&app);
     });
 }
@@ -862,6 +869,91 @@ fn set_audio_output(id: String) -> bool {
     let ok = saar_sys::set_audio_output(&id);
     selftest(format!("set_audio_output ok={ok}"));
     ok
+}
+
+/* ---------- звук по программам ---------- */
+
+/// Имя файла из пути: «C:\\…\\Spotify.exe» → «Spotify.exe».
+fn file_name(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+/// Программы, у которых сейчас есть звук, и громкость каждой; player — чья из них музыка (путь программы).
+#[derive(serde::Serialize)]
+struct Mix {
+    list: Vec<saar_sys::AppSound>,
+    player: Option<String>,
+}
+
+#[tauri::command(async)]
+fn app_sounds(player: String) -> Mix {
+    saar_sys::init_thread();
+    let list = saar_sys::app_sounds();
+    let player = saar_sys::sound_of(&player, &list).map(|a| a.key.clone());
+    Mix { list, player }
+}
+
+/// Громкость (0–100) и «без звука» одной программы; None — не трогать.
+#[tauri::command(async)]
+fn set_app_sound(key: String, percent: Option<u8>, muted: Option<bool>) -> bool {
+    saar_sys::init_thread();
+    let n = saar_sys::set_app_sound(&key, percent, muted);
+    selftest(format!("app sound {} percent={percent:?} muted={muted:?} sessions={n}", file_name(&key)));
+    n > 0
+}
+
+/// Музыка, убавленная на время созвона: чья, сколько было и сколько стало.
+#[derive(Clone, serde::Serialize)]
+struct Ducked {
+    key: String,
+    name: String,
+    was: u8,
+    now: u8,
+}
+
+/// Созвон начался — сделать плеер тише (percent — сколько оставить от его громкости).
+/// None: плеера не слышно, он уже тихий или говорят в нём же (созвон и музыка в одном браузере — громкость у них общая).
+#[tauri::command(async)]
+fn music_duck(player: String, call: String, percent: u8) -> Option<Ducked> {
+    saar_sys::init_thread();
+    let list = saar_sys::app_sounds();
+    let found = saar_sys::sound_of(&player, &list);
+    let same = found.map(|a| file_name(&a.key).trim_end_matches(".exe").eq_ignore_ascii_case(call.trim_end_matches(".exe")));
+    let app = found.filter(|a| same == Some(false) && !a.muted && a.volume >= 10);
+    selftest(format!("music duck player={player} call={call} found={:?} same={same:?}", found.map(|a| (file_name(&a.key).to_string(), a.volume, a.muted, a.playing))));
+    let app = app?;
+    let now = (app.volume as u32 * percent.min(100) as u32 / 100).max(3) as u8;
+    if !saar_sys::fade_app_sound(&app.key, now, 600) {
+        return None;
+    }
+    selftest(format!("music duck {} {} -> {now}", file_name(&app.key), app.volume));
+    Some(Ducked { key: app.key.clone(), name: app.name.clone(), was: app.volume, now })
+}
+
+/// Созвон кончился — вернуть громкость. back — вернул; changed — её уже поменяли руками, не трогаю;
+/// absent — программа закрыта или ещё молчит: Windows запомнила тихую громкость, вернуть, когда зазвучит.
+#[tauri::command(async)]
+fn music_back(key: String, was: u8, now: u8) -> &'static str {
+    saar_sys::init_thread();
+    let how = match saar_sys::app_sounds().iter().find(|a| a.key.eq_ignore_ascii_case(&key)) {
+        None => "absent",
+        Some(a) if a.volume.abs_diff(now) > 2 => "changed",
+        Some(_) if saar_sys::fade_app_sound(&key, was, 900) => "back",
+        Some(_) => "absent",
+    };
+    selftest(format!("music back {} {now} -> {was}: {how}", file_name(&key)));
+    how
+}
+
+/// Что сама Windows делает с остальным звуком во время разговора: 0 — выключает, 1 — тише на 80 %, 2 — на 50 %, 3 — ничего.
+/// set — поменять (на миг появится окно Windows «Звук» → «Связь»); в ответ — что стоит теперь.
+#[tauri::command(async)]
+fn windows_ducking(set: Option<u32>) -> u32 {
+    if let Some(how) = set {
+        let ok = saar_sys::set_windows_ducking(how);
+        selftest(format!("windows ducking set={how} ok={ok}"));
+    }
+    saar_sys::windows_ducking()
 }
 
 /* ---------- картинки в истории буфера ---------- */
@@ -3154,7 +3246,7 @@ pub fn run() {
             set_hit_rect, island_up, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance,
             salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
-            audio_outputs, set_audio_output, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
+            audio_outputs, set_audio_output, app_sounds, set_app_sound, music_duck, music_back, windows_ducking, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkey, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,

@@ -609,6 +609,119 @@ pub struct AudioOut {
     pub default: bool,
 }
 
+/// Программа в «Громкости программ»: её звук отдельно от общего.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct AppSound {
+    /// Полный путь к программе; пустой — системные звуки Windows.
+    pub key: String,
+    pub name: String,
+    /// 0–100, как её ползунок в микшере Windows.
+    pub volume: u8,
+    pub muted: bool,
+    /// Сейчас звучит (или держит звук открытым).
+    pub playing: bool,
+    /// Насколько громко прямо сейчас, 0–1.
+    pub level: f32,
+}
+
+/// Один звуковой сеанс: у браузера или игры их бывает несколько.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SoundPiece {
+    pub path: String,
+    pub volume: f32,
+    pub muted: bool,
+    pub playing: bool,
+    pub level: f32,
+}
+
+/// Сеансы одной программы — одна строка. Громкость — у того сеанса, что звучит (если звучат несколько — у самого громкого
+/// ползунка), «без звука» — только когда выключены все. Сначала звучащие, системные звуки Windows — последними.
+pub(crate) fn sound_groups(pieces: Vec<SoundPiece>) -> Vec<AppSound> {
+    struct Group {
+        app: AppSound,
+        slider: f32,
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    for p in pieces {
+        let i = groups.iter().position(|g| g.app.key.eq_ignore_ascii_case(&p.path)).unwrap_or_else(|| {
+            groups.push(Group { app: AppSound { key: p.path.clone(), muted: true, ..Default::default() }, slider: -1.0 });
+            groups.len() - 1
+        });
+        let g = &mut groups[i];
+        if p.playing && !g.app.playing {
+            g.app.playing = true;
+            g.slider = p.volume;
+        } else if p.playing == g.app.playing {
+            g.slider = g.slider.max(p.volume);
+        }
+        g.app.muted &= p.muted;
+        g.app.level = g.app.level.max(p.level);
+    }
+    let mut list: Vec<AppSound> = groups
+        .into_iter()
+        .map(|g| AppSound { volume: (g.slider.clamp(0.0, 1.0) * 100.0).round() as u8, ..g.app })
+        .collect();
+    list.sort_by_key(|a| (a.key.is_empty(), !a.playing));
+    list
+}
+
+/// Имя файла программы маленькими буквами: «spotify.exe».
+fn exe_of(a: &AppSound) -> String {
+    a.key.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase()
+}
+
+/// Windows не сказала, чья это музыка (на Windows Server 2022, а значит, и на Windows 10 так бывает): программа, которая
+/// сейчас звучит и умеет играть музыку. Сначала плееры, потом браузеры; звучат две — та, что громче. Все на паузе —
+/// единственная из открытых.
+fn likely_player(list: &[AppSound]) -> Option<&AppSound> {
+    const PLAYERS: [&str; 20] = [
+        "spotify.exe", "applemusic.exe", "itunes.exe", "microsoft.media.player.exe", "music.ui.exe", "wmplayer.exe", "vlc.exe",
+        "foobar2000.exe", "musicbee.exe", "winamp.exe", "mpc-hc.exe", "mpc-hc64.exe", "mpc-be64.exe", "mpv.exe", "potplayermini64.exe",
+        "tidal.exe", "deezer.exe", "qobuz.exe", "amazon music.exe", "youtube music.exe",
+    ];
+    const BROWSERS: [&str; 6] = ["chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "brave.exe", "vivaldi.exe"];
+    let of = |kind: &'static [&'static str], playing: bool| list.iter().filter(move |a| a.playing == playing && kind.contains(&exe_of(a).as_str()));
+    let loudest = |kind| of(kind, true).max_by(|a, b| a.level.total_cmp(&b.level));
+    let mut paused = of(&PLAYERS, false).chain(of(&BROWSERS, false));
+    loudest(&PLAYERS).or_else(|| loudest(&BROWSERS)).or_else(|| paused.next().filter(|_| paused.next().is_none()))
+}
+
+/// Чей звук у плеера: Windows называет плеер по-своему («Chrome», «SpotifyAB.SpotifyMusic_…!Spotify», «Spotify.exe»),
+/// а громкость — у программы по её пути. Не называет никак — пустая строка.
+pub fn sound_of<'a>(player: &str, list: &'a [AppSound]) -> Option<&'a AppSound> {
+    let id = player.trim().to_lowercase();
+    if id.is_empty() {
+        return likely_player(list);
+    }
+    let known: &[(&str, &str)] = &[
+        ("chrome", "chrome.exe"),
+        ("msedge", "msedge.exe"),
+        ("microsoftedge", "msedge.exe"),
+        ("308046b0af4a39cb", "firefox.exe"), // так Windows называет обычный Firefox
+        ("firefox", "firefox.exe"),
+        ("brave", "brave.exe"),
+        ("vivaldi", "vivaldi.exe"),
+        ("opera", "opera.exe"),
+        ("microsoft.zunemusic", "microsoft.media.player.exe"),
+    ];
+    let base = id.rsplit(['\\', '/']).next().unwrap_or(&id).to_string();
+    let by_exe = |exe: &str| list.iter().find(|a| exe_of(a) == exe);
+    // Программа из магазина: имя пакета — папка в WindowsApps.
+    let package = id.split('!').next().unwrap_or(&id);
+    let package = package.rsplit_once('_').map_or(package, |(name, _)| name);
+    by_exe(&base)
+        .or_else(|| by_exe(&format!("{base}.exe")))
+        .or_else(|| known.iter().find(|(start, _)| id.starts_with(start)).and_then(|(_, exe)| by_exe(exe)))
+        .or_else(|| list.iter().find(|a| package.contains('.') && a.key.to_lowercase().contains(&format!("\\windowsapps\\{package}_"))))
+        .or_else(|| {
+            list.iter().find(|a| {
+                let stem = exe_of(a);
+                let stem = stem.trim_end_matches(".exe");
+                stem.len() >= 4 && id.contains(stem)
+            })
+        })
+}
+
 /// Устройство Logitech с батареей: мышь, клавиатура, гарнитура.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Peripheral {
@@ -699,6 +812,11 @@ pub use game::{country, foreground_game, handles_links, perf_access, perf_access
 mod scene;
 #[cfg(windows)]
 pub use scene::{bring_back, close_politely, quiet_off, quiet_on, quiet_profile, windowless_browser};
+
+#[cfg(windows)]
+mod mix;
+#[cfg(windows)]
+pub use mix::{app_sounds, fade_app_sound, set_app_sound, set_windows_ducking, windows_ducking};
 
 #[cfg(windows)]
 mod logi;
@@ -801,6 +919,11 @@ mod stub {
     pub fn set_volume(_percent: u8) -> bool { false }
     pub fn audio_outputs() -> Vec<AudioOut> { Vec::new() }
     pub fn set_audio_output(_id: &str) -> bool { false }
+    pub fn app_sounds() -> Vec<AppSound> { Vec::new() }
+    pub fn set_app_sound(_key: &str, _percent: Option<u8>, _muted: Option<bool>) -> u32 { 0 }
+    pub fn fade_app_sound(_key: &str, _to: u8, _ms: u64) -> bool { false }
+    pub fn windows_ducking() -> u32 { 3 }
+    pub fn set_windows_ducking(_how: u32) -> bool { false }
     pub fn peripherals() -> PeripheralScan { PeripheralScan { note: "только Windows".into(), ..Default::default() } }
     pub fn power_action(_action: &str) {}
     pub fn screen_grab() -> Option<Shot> { None }
@@ -909,6 +1032,71 @@ mod tests {
         }
         b.extend_from_slice(pixels);
         b
+    }
+
+    #[test]
+    fn sounds_of_one_program_are_one_row() {
+        let piece = |path: &str, volume: f32, muted: bool, playing: bool, level: f32| super::SoundPiece { path: path.into(), volume, muted, playing, level };
+        let list = super::sound_groups(vec![
+            piece("", 1.0, false, false, 0.0),
+            piece("C:\\Games\\cs2.exe", 0.5, false, false, 0.0),
+            // у браузера два сеанса: молчащий на 100 % и звучащий на 30 % — показываем тот, что слышно
+            piece("C:\\Chrome\\chrome.exe", 1.0, false, false, 0.0),
+            piece("c:\\chrome\\CHROME.exe", 0.3, false, true, 0.42),
+            // выключены оба сеанса — программа «без звука»
+            piece("C:\\Spotify\\Spotify.exe", 0.8, true, false, 0.0),
+            piece("C:\\Spotify\\Spotify.exe", 0.6, true, false, 0.0),
+        ]);
+        let row = |i: usize| (list[i].key.as_str(), list[i].volume, list[i].muted, list[i].playing);
+        assert_eq!(list.len(), 4);
+        assert_eq!(row(0), ("C:\\Chrome\\chrome.exe", 30, false, true));
+        assert_eq!(list[0].level, 0.42);
+        assert_eq!(row(1), ("C:\\Games\\cs2.exe", 50, false, false));
+        assert_eq!(row(2), ("C:\\Spotify\\Spotify.exe", 80, true, false));
+        assert_eq!(row(3), ("", 100, false, false));
+    }
+
+    #[test]
+    fn player_finds_its_program() {
+        let app = |key: &str| super::AppSound { key: key.into(), ..Default::default() };
+        let list = [
+            app(""),
+            app("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"),
+            app("C:\\Program Files\\Mozilla Firefox\\firefox.exe"),
+            app("C:\\Program Files\\WindowsApps\\SpotifyAB.SpotifyMusic_1.271.443.0_x64__zpdnekdrzrea0\\Spotify.exe"),
+            app("C:\\Users\\me\\AppData\\Local\\Discord\\app-1.0.9\\Discord.exe"),
+            app("C:\\Program Files\\WindowsApps\\AppleInc.AppleMusicWin_1.5.0.0_x64__nzyj5cx40ttqa\\AppleMusic.exe"),
+        ];
+        let exe = |player: &str| super::sound_of(player, &list).map(|a| a.key.rsplit('\\').next().unwrap_or("").to_string());
+        for (player, want) in [
+            ("Chrome", "chrome.exe"),
+            ("Chrome.UserData.Profile1", "chrome.exe"),
+            ("308046B0AF4A39CB", "firefox.exe"),
+            ("Spotify.exe", "Spotify.exe"),
+            ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify.exe"),
+            ("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", "AppleMusic.exe"),
+            ("com.squirrel.Discord.Discord", "Discord.exe"),
+        ] {
+            assert_eq!(exe(player).as_deref(), Some(want), "{player}");
+        }
+        for none in ["", "MSEdge", "vlc.exe", "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"] {
+            assert_eq!(exe(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn unnamed_player_is_the_one_that_sounds() {
+        let app = |key: &str, playing: bool, level: f32| super::AppSound { key: key.into(), playing, level, ..Default::default() };
+        let who = |list: &[super::AppSound]| super::sound_of("", list).map(|a| a.key.rsplit('\\').next().unwrap_or("").to_string());
+        let (game, chrome, edge) = (app("C:\\Games\\cs2.exe", true, 0.9), app("C:\\Google\\chrome.exe", true, 0.2), app("C:\\Edge\\msedge.exe", true, 0.4));
+        assert_eq!(who(&[game.clone(), app("", true, 0.5)]), None, "игра и звуки Windows — не музыка");
+        assert_eq!(who(&[game.clone(), chrome.clone()]).as_deref(), Some("chrome.exe"));
+        assert_eq!(who(&[chrome.clone(), edge.clone()]).as_deref(), Some("msedge.exe"), "звучат два браузера — тот, что громче");
+        assert_eq!(who(&[edge.clone(), app("C:\\Spotify\\Spotify.exe", true, 0.1)]).as_deref(), Some("Spotify.exe"), "плеер важнее браузера");
+        let paused = app("C:\\Spotify\\Spotify.exe", false, 0.0);
+        assert_eq!(who(&[edge, paused.clone()]).as_deref(), Some("msedge.exe"), "плеер молчит, звучит браузер");
+        assert_eq!(who(&[game.clone(), paused.clone()]).as_deref(), Some("Spotify.exe"), "на паузе, но другого плеера нет");
+        assert_eq!(who(&[game, paused, app("C:\\Google\\chrome.exe", false, 0.0)]), None, "на паузе оба — чья музыка, не угадать");
     }
 
     #[test]

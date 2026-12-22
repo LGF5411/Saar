@@ -110,6 +110,7 @@ const S = {
   eveBri: store.get('eveBri', 40), eveFrom: store.get('eveFrom', 'sun'), eve: store.get('eve', null),   // вечер: до какой яркости, с какого часа; что было днём
   callApp: '', micAt: 0, callAt: 0, callSkip: store.get('callSkip', []),         // созвон: чья программа и с какого времени (от 4 с)
   quietErr: '',                             // «Не беспокоить» в Windows на время фокуса: почему не включилось
+  mix: null, duckTo: store.get('duckTo', 35), duck: store.get('duck', null), duckAsked: store.get('duckAsked', false), winDuck: null, winDuckWas: store.get('winDuckWas', null), duckHelp: null,   // звук по программам и музыка тише на созвоне — mix.js
   hold: '', held: 0,                        // почему сообщения сейчас ждут и сколько пришло
   hintsOn: store.get('hintsOn', true), hint: null, used: store.get('used', {}), hintsSeen: store.get('hintsSeen', []),   // подсказки жучка
   fresh: null,                              // только что скопировал или снял экран — карточка откроется на этом
@@ -699,6 +700,8 @@ function quickTry(raw) {
     const v = Math.min(100, Number(m[1]));
     return { kind: 'vol', ic: 'volume', text: `Громкость: ${v}%`, hint: 'Enter — поставить', v };
   }
+  const mix = mixQuick(t);
+  if (mix) return mix;
   if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(\d{1,2})\s*(?:мин\S*|хв\S*|m|min)?)?$/i))) {
     const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
     return { kind: 'rest', ic: 'clock', text: `Перерыв ${min} мин — жучок подождёт`, hint: 'Enter — начать', min };
@@ -766,6 +769,7 @@ function quickRun() {
   }
   if (q.kind === 'tr') { quickTranslate(q.src); return true; }
   if (q.kind === 'bri') { done('bri ' + q.v); brightnessAll(q.v); return true; }
+  if (q.kind === 'mix') { if (q.key == null) return true; done(`mix ${q.name} ${q.v == null ? 'mute=' + q.mute : q.v}`); used('mix'); mixRun(q); return true; }
   if (q.kind === 'vol') { done('vol ' + q.v); volSetAt = 0; invoke('set_volume', { percent: q.v }); if (!T) toast('volume', 'Громкость', q.v + '%', q.v / 100); return true; }
   if (q.kind === 'rest') { done('rest ' + q.min); startBreak(q.min); return true; }
   if (q.kind === 'trscreen') { done('trscreen'); setTimeout(() => invoke('snip_start', { mode: 'tr' }), 150); return true; }
@@ -2146,6 +2150,8 @@ function pageCall() {
 let holdWas = '', gameAt = 0;
 function sceneTick() {
   callTick();
+  duckTick();
+  mixTick();
   quietTick();
   const why = holdWhy();
   if (why !== holdWas) {
@@ -2192,7 +2198,7 @@ function pageScenes() {
         `<button class="cap small" data-a="eve-bri" aria-label="До какой яркости">${icon('sun', 14)}${S.eveBri} %</button><button class="cap small" data-a="eve-from" aria-label="Когда начинать">${icon('sunset', 14)}${S.eveFrom === 'sun' ? 'После заката' : `С ${S.eveFrom}:00`}</button>`)}
       ${card('focus', 'focus', 'Фокус', 'Пока идёт таймер, сообщения ждут и сам Windows молчит; потом жучок зовёт размяться', focusState,
         f ? `<button class="cap small" data-a="tab" data-v="${f.id}">${icon('timer', 14)}Открыть таймер</button>` : [25, 50, 90].map((m) => `<button class="cap small" data-a="focus-start" data-v="${m}">${icon('focus', 14)}${m} мин</button>`).join(''))}
-      ${card('call', 'mic', 'Созвон', 'Микрофон занят — островок сжимается до значка, сообщения ждут в нём до конца', callState, S.callSkip.length ? `<button class="cap small" data-a="call-unskip">${icon('restart', 14)}Считать все программы</button>` : '')}
+      ${card('call', 'mic', 'Созвон', 'Микрофон занят — островок сжимается до значка, сообщения ждут в нём до конца, музыка тише', callState + duckState(), duckActs() + (S.callSkip.length ? `<button class="cap small" data-a="call-unskip">${icon('restart', 14)}Считать все программы</button>` : ''))}
     </div>
     <div class="hint pad">${icon('info', 13)}Сценарии работают сами. Что пришло за игру, фокус или созвон, потом покажется одной строкой.</div>`;
 }
@@ -2337,7 +2343,7 @@ const QUICK_HELP = [
   ['timer', 'таймер 25', 'таймер 25'], ['focus', 'фокус 50', 'фокус 50', 'сообщения ждут'], ['bell', 'напомни в 18:00 позвонить', 'напомни в 18:00 …'],
   ['gauge', '15% от 2400', '15% от 2400'], ['gauge', '100 usd в eur', '100 usd в eur'], ['translate', 'перевод good morning', 'перевод good morning'],
   ['crop', 'перевод', 'перевод', 'с экрана'], ['spark', 'claude ', 'claude …', 'вопрос Claude'], ['crop', 'claude экран', 'claude экран'], ['marker', 'пометки', 'пометки', 'стрелка, размыть'],
-  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
+  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['volume', 'громкость хром 30', 'громкость хром 30', 'одной программе'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
 ];
 
 /* ---------- загрузки из браузера ---------- */
@@ -2983,14 +2989,40 @@ function signature(list, cur) {
     JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
+    mixSig(), duckSig(),
     S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
     S.tel.state, S.tel.link, S.tel.why, S.telNear.map((n) => n.name + n.on), S.telMore, S.telBusy, S.telMsg, S.telGot.length, S.telIn && [S.telIn.id, S.telIn.n], S.telTexts, Object.keys(S.telTook).length,
   ]);
 }
 
+// Пока карточка в руках — колесо крутит длинную страницу или мышь тянет ползунок, — её не пересобираем: прокрутка
+// оборвалась бы на полпути, а ползунок выскочил бы из-под пальца. Обновление ждёт, пока отпустят (колесо — четверть
+// секунды); нажатие, клавиша и другая страница — сразу.
+const SPIN_HOLD = 240, GRIP_MAX = 10e3;
+let spunAt = 0, spunFrom = 0, spunTimer = 0, gripAt = 0;
+function spun() {
+  const now = Date.now();
+  if (now - spunAt > SPIN_HOLD) spunFrom = now;
+  spunAt = now;
+}
+function inHand(page) {
+  const now = Date.now(), body = card.querySelector('.body');
+  if (S.mode !== 'open' || !body || body.dataset.page !== page) return false;
+  if (gripAt && now - gripAt < GRIP_MAX) return true;
+  if (now - spunAt > SPIN_HOLD) return false;
+  if (now - spunFrom > 1500) { spunFrom = now; return false; }      // крутят без остановки — всё равно обновиться
+  clearTimeout(spunTimer); spunTimer = setTimeout(render, SPIN_HOLD);
+  return true;
+}
+document.addEventListener('pointerdown', (e) => { spunAt = 0; gripAt = e.target.closest && e.target.closest('input[type="range"], .seekzone') ? Date.now() : 0; }, true);
+document.addEventListener('input', () => { if (gripAt) gripAt = Date.now(); }, true);
+['pointerup', 'pointercancel'].forEach((type) => document.addEventListener(type, () => { if (gripAt) { gripAt = 0; setTimeout(render, 0); } }, true));
+document.addEventListener('keydown', () => { spunAt = 0; }, true);
+
 function render() {
   const list = stack(), cur = topOf(list);
   const sig = signature(list, cur);
+  if (sig !== lastSig && inHand(pageOf(cur))) return;
   if (sig !== lastSig) {
     lastSig = sig;
     const page = pageOf(cur);
@@ -3261,7 +3293,7 @@ function pageAct(cur) {
       <button class="glyph" data-a="m-toggle" aria-label="${m.playing ? 'Пауза' : 'Играть'}">${solid(m.playing ? 'pause' : 'play', 30)}</button>
       <button class="glyph" data-a="m-next" aria-label="Следующий трек">${solid('next', 24)}</button>
     </div>
-    <div class="vol slim">${icon(S.audio && S.audio.muted ? 'mute' : 'volume', 17)}<input type="range" id="vol" min="0" max="100" value="${S.audio ? S.audio.volume : 50}" aria-label="Громкость" ${S.audio || !T ? '' : 'disabled'}><b data-b="vol">${S.audio ? S.audio.volume : '—'}</b></div>`;
+    <div class="vols"><div class="vol slim" title="Громкость всего компьютера">${icon(S.audio && S.audio.muted ? 'mute' : 'volume', 17)}${mixPlayer() ? '<small>Всё</small>' : ''}<input type="range" id="vol" min="0" max="100" value="${S.audio ? S.audio.volume : 50}" aria-label="Громкость" ${S.audio || !T ? '' : 'disabled'}><b data-b="vol">${S.audio ? S.audio.volume : '—'}</b></div>${mixPlayerHTML()}</div>`;
 }
 
 function pageNew() {
@@ -3379,7 +3411,7 @@ function screensHTML() {
   if (S.screens == null) return `<div class="hint pad">${icon('sun', 13)}спрашиваю мониторы…</div>`;
   if (!S.screens.length) return `<div class="hint pad wrap">${icon('info', 13)}Монитор не отвечает по кабелю (DDC/CI): яркость — кнопками на нём. DDC/CI иногда включается в меню самого монитора</div>`;
   const many = S.screens.length > 1;
-  return S.screens.map((m, i) => `<div class="vol bri-row">${icon('sun', 18)}${many ? `<small>${esc(screenName(m, i))}</small>` : ''}<input type="range" class="bri" data-i="${i}" min="0" max="100" value="${m.percent}" aria-label="Яркость: ${esc(screenName(m, i))}"><b data-b="bri${i}">${m.percent}</b></div>`).join('');
+  return S.screens.map((m, i) => `<div class="vol bri-row ${many ? 'many' : ''}">${icon('sun', 18)}${many ? `<small>${esc(screenName(m, i))}</small>` : ''}<input type="range" class="bri" data-i="${i}" min="0" max="100" value="${m.percent}" aria-label="Яркость: ${esc(screenName(m, i))}"><b data-b="bri${i}">${m.percent}</b></div>`).join('');
 }
 function loadScreens(then) {
   if (!T || isDemo) { S.screens = isDemo ? (S.screens || [{ index: 0, name: 'Generic PnP Monitor', percent: 70 }]) : []; render(); if (then) then(); return; }
@@ -3421,14 +3453,15 @@ function pageControl() {
         <div class="sect first">${icon('volume', 13)}Звук</div>
         <div class="vol">${icon(a && a.muted ? 'mute' : 'volume', 18)}<input type="range" id="vol" min="0" max="100" value="${a ? a.volume : 50}" aria-label="Громкость" ${a ? '' : 'disabled'}><b data-b="vol">${a ? a.volume : '—'}</b></div>
         <div class="outs">${outs}</div>
-        <div class="sect">${icon('sun', 13)}Яркость</div>
-        ${screensHTML()}
       </div>
       <div>
         <div class="sect first">${icon('mouse', 13)}Устройства<span class="grow"></span><button class="tab" data-a="periph-refresh" aria-label="Обновить заряд" title="Обновить заряд">${icon('restart')}</button></div>
         ${devs}
+        <div class="sect">${icon('sun', 13)}Яркость</div>
+        ${screensHTML()}
       </div>
     </div>
+    ${mixHTML()}
     ${linksHTML()}
     <div class="sect">${icon('power', 13)}Питание<span class="grow"></span><span class="hint">${icon('info', 13)}сон, перезагрузка и выключение — со второго нажатия</span></div>
     <div class="tiles four power-row">${power}</div>`;
@@ -3708,12 +3741,12 @@ function go(page, keep) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
   if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); loadPm(); }
-  if (page === 'control') { loadOuts(); invoke('peripherals_refresh'); loadRadios(); loadScreens(); }
+  if (page === 'control') { mixOpen(); loadOuts(); invoke('peripherals_refresh'); loadRadios(); loadScreens(); }
   if (page === 'pc') loadClean();
   if (page === 'free') { used('free'); if (T && Date.now() - Math.max(S.free.at, freeAskAt) > 20 * 60e3) loadFree('page'); }
   if (page === 'phone') telEnter();
   if (page === 'day') { loadDays(); if (S.day) store.set('dayOpen', S.day.date); }
-  if (page === 'scenes') { used('scenes'); loadScreens(); }
+  if (page === 'scenes') { duckLoad(); used('scenes'); loadScreens(); }
   if (page !== 'note') S.noteRename = null;
   if (page === 'shelf') { S.shelfMsg = S.dropping ? null : S.shelfMsg; setTimeout(() => shelfRefresh(), 0); }
   if (page !== 'shelf') S.shelfSel = [];
@@ -3748,6 +3781,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'clipq') { S.clipQuery = e.target.value; render(); }
   if (e.target.id === 'text') { S.text = e.target.value; store.set('text', S.text); S.textDone = ''; update(); }
   if (e.target.id === 'vol') { const v = Number(e.target.value); if (S.audio) S.audio.volume = v; volSetAt = Date.now(); invoke('set_volume', { percent: v }); update(); }
+  if (e.target.classList && e.target.classList.contains('mixr')) mixSet(e.target.dataset.k, Number(e.target.value));
   if (e.target.classList && e.target.classList.contains('bri')) setBrightness(Number(e.target.dataset.i), Number(e.target.value));
 });
 document.addEventListener('keydown', (e) => {
@@ -4193,7 +4227,10 @@ const actions = {
     S.copied = Number(v); render();
   },
   auto: () => { const want = !S.auto; S.auto = want; render(); invoke('autostart', { on: want }).then((on) => { if (T) { S.auto = !!on; render(); } }); },
-  quit: () => invoke('quit'),
+  quit: () => { const back = S.duck ? duckBack() : Promise.resolve(); Promise.race([back, new Promise((r) => setTimeout(r, 1500))]).finally(() => invoke('quit')); },
+  'mix-mute': (v) => mixMute(v),
+  'duck-to': () => duckNext(),
+  'duck-only': () => duckOnly(),
   'update-check': () => { S.upd = { ...S.upd, state: 'checking', error: '' }; render(); invoke('update_check'); },
   'update-install': () => {
     if (!T) return;
@@ -4266,7 +4303,7 @@ let wheelAt = 0;
 document.addEventListener('wheel', (e) => {
   const scrolls = (el) => !!el && el.scrollHeight > el.clientHeight + 1;
   const t = e.target.closest ? e.target : null;
-  if (t && (scrolls(t.closest('.scroll')) || scrolls(t.closest('.body.tall')))) return;   // внутри списка или длинной страницы колесо прокручивает её
+  if (t && (scrolls(t.closest('.scroll')) || scrolls(t.closest('.body.tall')))) { spun(); return; }   // внутри списка или длинной страницы колесо прокручивает её
   e.preventDefault();
   if (Date.now() - wheelAt < 320) return;
   const dx = e.deltaX, dy = e.deltaY;
@@ -4369,7 +4406,7 @@ function writeMap() {
     // Прокрученное за край длинной страницы не нажать — в карту не попадает (проверка сначала прокручивает).
     const box = el.closest('.body.tall');
     if (box) { const b = box.getBoundingClientRect(), cy = r.top + r.height / 2; if (cy < b.top + 4 || cy > b.bottom - 4) return; }
-    const key = el.id && /^(INPUT|TEXTAREA)$/.test(el.tagName) ? '#' + el.id : el.dataset.a + (el.dataset.v ? ':' + el.dataset.v : '');
+    const key = el.id && /^(INPUT|TEXTAREA)$/.test(el.tagName) ? '#' + el.id : el.dataset.k != null ? 'vol:' + mixExe({ key: el.dataset.k }) : el.dataset.a + (el.dataset.v ? ':' + el.dataset.v : '');
     if (!(key in map)) map[key] = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
   });
   invoke('note', { text: 'map ' + JSON.stringify(map) });
@@ -4458,6 +4495,7 @@ setInterval(loadWeather, 15 * 60e3);
   layout();
   flow(2500);
   invoke('ready');
+  duckLoad();
   invoke('mini_state');
   invoke('peripherals_refresh');
   if (S.shelf.length) shelfRefresh();

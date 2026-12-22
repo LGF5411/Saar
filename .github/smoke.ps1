@@ -267,9 +267,12 @@ function Drag($x0, $y0, $x1, $y1) {
 Tap "page:screen" 3; Shot "34-screen"
 Tap "snip:full" 7
 Tap "open" 3; Shot "35-screen-full-result"
+# 0.34: свежий снимок карточка показывает первым («Карман → Буфер») — к остальным кнопкам через «Экран»
+Tap "page:screen" 2
 Tap "snip:area" 5; Shot "36-snip-overlay"
-Drag 150 250 560 430; Start-Sleep 5
+Drag 150 250 560 430; Start-Sleep 7
 Tap "open" 3; Shot "37-screen-area-result"
+Tap "page:screen" 2; Shot "37b-screen-area-row"
 Tap "snip:text" 5
 Drag 0 20 500 140; Start-Sleep 7; Shot "38-screen-text-result"
 Tap "open" 2
