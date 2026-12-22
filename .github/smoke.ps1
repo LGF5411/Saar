@@ -851,7 +851,7 @@ ShellBtn 0 3
 LogMark
 # (photo.png не годится: на нём снимок Блокнота с текстом — рисуем картинку без букв.)
 & $ps5 -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 640, 360; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(40, 60, 90)); `$g.FillEllipse([System.Drawing.Brushes]::Orange, 220, 70, 200, 200); `$g.FillRectangle([System.Drawing.Brushes]::SeaGreen, 0, 290, 640, 70); [System.Windows.Forms.Clipboard]::SetImage(`$b)"
-WaitLog 'drop img\S+ acts=claude,shelf,save' 8 | Out-Null; Start-Sleep 1; Hover "drop:claude"     # курсор на капле — она ждёт распознавания
+WaitLog 'drop img\S+ acts=mark,claude,shelf' 8 | Out-Null; Start-Sleep 1; Hover "drop:claude"     # курсор на капле — она ждёт распознавания
 WaitLog 'drop img\S+ text letters' 10 | Out-Null; Shot "124-drop-image"
 Tap "drop:claude" 3; WaitLog 'ask claude ok=true .*text=false' 10 | Out-Null
 Start-Sleep 6; $script:shotH = 740; Shot "124b-drop-claude"; $script:shotH = 140
@@ -861,7 +861,7 @@ ShellBtn 0 3
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
 LogMark
 & $ps5 -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 700, 140; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::White); `$g.DrawString('Downloads Settings 2026', (New-Object System.Drawing.Font('Segoe UI', 28)), [System.Drawing.Brushes]::Black, 20, 40); [System.Windows.Forms.Clipboard]::SetImage(`$b)"
-WaitLog 'drop img\S+ more=text' 12 | Out-Null; Start-Sleep 1; Hover "drop:text"; Shot "125-drop-image-text"
+WaitLog 'drop img\S+ more=mark,text' 12 | Out-Null; Start-Sleep 1; Hover "drop:text"; Shot "125-drop-image-text"
 Tap "drop:text" 2
 "clipboard after drop text from image: $(Get-Clipboard)" | Out-File -Append shots\info.txt
 # Загрузка: «Загружено» и капля — открыть, папка, на полку.
