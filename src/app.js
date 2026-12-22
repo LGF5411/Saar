@@ -738,6 +738,7 @@ function askShow() {
   if (!box) return;
   const q = S.quick;
   box.classList.toggle('on', !!q);
+  if (!q) box.classList.remove('still');
   box.querySelector('i').innerHTML = q ? (q.kind === 'app' ? appIconHTML(q.app, 18) : q.bug ? bugIcon(18, 'curious') : icon(q.ic, 15)) : '';
   box.classList.toggle('claude', !!(q && q.bug));
   box.querySelector(':scope > b').textContent = q ? q.text : '';
@@ -3014,6 +3015,7 @@ function render() {
     const area = card.querySelector('.scroll'); if (area) area.scrollTop = scrollTop;
     const again = typed && typed.id && document.getElementById(typed.id);
     if (again) { again.value = typed.value; again.focus(); try { again.setSelectionRange(typed.at, typed.at); } catch {} }
+    if (again && typed.id === 'ask') { askShow(); card.querySelector('.calc').classList.add('still'); }      // и плашка под строкой — на месте, без нового появления
     bubble.innerHTML = bubbleHTML(S.side);
     bubble.dataset.a = S.kind === 'mini' ? 'open' : 'next';
     // Кнопки капли пересобираются, только когда меняются сами (иначе они каждый раз заново «выпадали» бы).
