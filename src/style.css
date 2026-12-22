@@ -1108,7 +1108,8 @@ button.telrow:active { scale: 0.98; }
 /* Мониторы и окна маленькой схемой: окно тем светлее, чем оно выше. */
 .pl-map { position: relative; flex: none; }
 .pl-mon { position: absolute; font-style: normal; border-radius: 9px; background: #0d0d0f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); overflow: hidden; }
-.pl-win { position: absolute; border-radius: 6px; background: #35353b; box-shadow: 0 0 0 1.5px #0d0d0f; display: grid; place-items: center; }
+.pl-win { position: absolute; border-radius: 6px; background: #35353b; box-shadow: 0 0 0 1.5px #0d0d0f; }
+.pl-win > i { position: absolute; translate: -50% -50%; font-style: normal; }
 .pl-win .qi { width: var(--s); height: var(--s); }
 .pl:hover .pl-win { background: #45454d; }
 .pl-now { margin-top: 12px; padding: 14px; border-radius: 24px; background: var(--fill); display: flex; align-items: center; gap: 16px; }

@@ -11,12 +11,12 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFre
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow, PROPERTYKEY};
 use windows::Win32::UI::Shell::{
-    IFolderView, IPersistFolder2, IShellBrowser, IShellWindows, SHGetNameFromIDList, ShellExecuteW, ShellWindows, SID_STopLevelBrowser,
-    SIGDN_DESKTOPABSOLUTEPARSING,
+    IFolderView, IPersistFolder2, IShellBrowser, IShellWindows, IWebBrowser, IWebBrowserApp, SHGetNameFromIDList, ShellExecuteW, ShellWindows,
+    SID_STopLevelBrowser, SIGDN_DESKTOPABSOLUTEPARSING,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsZoomed,
-    SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindowAsync, GA_ROOT, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+    GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsZoomed,
+    SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindowAsync, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
     WS_EX_TOPMOST,
 };
@@ -81,22 +81,36 @@ fn store_id(hwnd: HWND, frame: bool) -> Option<String> {
     }
 }
 
-/// Окна Проводника и папка в каждом: «C:\Users\…», а у «Этого компьютера» и «Корзины» — «shell:::{…}».
-fn folders() -> Vec<(isize, String)> {
-    unsafe fn all() -> windows::core::Result<Vec<(isize, String)>> {
+/// Папка, открытая в Проводнике.
+struct Folder {
+    hwnd: isize,
+    /// «C:\Users\…», а у «Этого компьютера» и «Корзины» — «shell:::{…}».
+    path: String,
+    /// Как она названа в заголовке: у окна с вкладками по нему видно, какая из них открыта.
+    name: String,
+}
+
+/// Окно спрашиваем у IWebBrowserApp, а не у IOleWindow: тот отвечает только потоку со своими окнами (отсюда — ошибка 0x8001010D).
+fn folders() -> Vec<Folder> {
+    unsafe fn all() -> windows::core::Result<Vec<Folder>> {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
-        let one = |i: i32| -> windows::core::Result<(isize, String)> {
-            let browser: IShellBrowser = windows.Item(&windows::core::VARIANT::from(i))?.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?;
+        let one = |i: i32| -> windows::core::Result<Folder> {
+            let item = windows.Item(&windows::core::VARIANT::from(i))?;
+            let app: IWebBrowserApp = item.cast()?;
+            let browser: IShellBrowser = item.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?;
             let folder: IPersistFolder2 = browser.QueryActiveShellView()?.cast::<IFolderView>()?.GetFolder()?;
             let list = folder.GetCurFolder()?;
-            let name = SHGetNameFromIDList(list, SIGDN_DESKTOPABSOLUTEPARSING);
+            let full = SHGetNameFromIDList(list, SIGDN_DESKTOPABSOLUTEPARSING);
             CoTaskMemFree(Some(list as *const _));
-            let name = name?;
-            let path = name.to_string().unwrap_or_default();
-            CoTaskMemFree(Some(name.0 as *const _));
-            let top = GetAncestor(browser.GetWindow()?, GA_ROOT);
-            Ok((top.0 as isize, if path.starts_with("::") { format!("shell:{path}") } else { path }))
+            let full = full?;
+            let path = full.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(full.0 as *const _));
+            Ok(Folder {
+                hwnd: app.HWND()?.0,
+                path: if path.starts_with("::") { format!("shell:{path}") } else { path },
+                name: app.cast::<IWebBrowser>().and_then(|b| b.LocationName()).map(|n| n.to_string()).unwrap_or_default(),
+            })
         };
         Ok((0..windows.Count()?).filter_map(|i| one(i).ok()).collect())
     }
@@ -120,8 +134,9 @@ pub fn windows_now() -> Vec<Open> {
         }
         if file == "explorer.exe" {
             // Рабочий стол и панель задач — тоже окна Проводника; папка — только та, что в списке.
-            let Some((_, folder)) = folders.iter().find(|(h, _)| *h == hwnd.0 as isize) else { continue };
-            spot.open = folder.clone();
+            let mine = || folders.iter().filter(|f| f.hwnd == hwnd.0 as isize);
+            let Some(folder) = mine().find(|f| !f.name.is_empty() && spot.title.starts_with(&f.name)).or_else(|| mine().next()) else { continue };
+            spot.open = folder.path.clone();
         }
         let frame = file == "applicationframehost.exe";
         spot.id = store_id(hwnd, frame).unwrap_or_default();

@@ -29,6 +29,18 @@ module.exports = ({ open, check }) => {
       check('плитка появилась, поле пустое', /учёба ?2 окна/.test(await p.text('.pl')) && (await p.w(() => $('#plnew').value)) === '' && !(await p.w(() => document.querySelector('.pl-lead'))), await p.text('.pl'));
       await p.shot('places-saved');
     },
+    async icons() {
+      // Развёрнутое окно позади остальных: его значок — там, где он виден, а у закрытого целиком значка нет.
+      const back = win('Терминал', 'wt.exe', 'back', [0, 0, 0, 0], { max: true }), four = [[1000, 80, 860, 420], [900, 560, 700, 300], [60, 80, 860, 420], [40, 560, 820, 460]].map((at, i) => win('Окно' + i, `w${i}.exe`, 't' + i, at));
+      const p = await page({ windows: [...four, back, win('Под ними', 'under.exe', 'under', [70, 90, 700, 300])], screens: [SCREENS[0]] });
+      const got = await p.w(() => [...document.querySelectorAll('.pl-now .pl-win')].map((w) => {
+        const q = w.querySelector('.qi'); if (!q) return 'нет';
+        const r = q.getBoundingClientRect(), z = +w.style.zIndex;
+        return [...document.querySelectorAll('.pl-now .pl-win')].some((o) => { const b = o.getBoundingClientRect(); return +o.style.zIndex > z && r.right > b.left + 1 && r.left < b.right - 1 && r.bottom > b.top + 1 && r.top < b.bottom - 1; }) ? 'закрыт' : 'виден';
+      }));
+      check('значки не под чужими окнами', got.join() === 'виден,виден,виден,виден,виден,нет', got);
+      await p.shot('places-icons');
+    },
     async word() {
       const p = await page({}, { places: [STUDY] });
       for (const [t, want] of [['учёба', 'place p1'], ['УЧЕБА', 'place p1'], ['учё', 'place p1'], ['у', ''], ['учитель', ''], ['места', 'places'], ['рабочие места', 'places'], ['запомни место работа', 'placenew работа'], ['запомни окна как игра', 'placenew игра'], ['верни окна', 'placeback'], ['верни как было', 'placeback'], ['таймер 25', 'timer']]) check(`строка: ${t}`, (await quick(p, t)) === want, await quick(p, t));

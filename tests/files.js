@@ -73,7 +73,9 @@ module.exports = ({ open, check }) => {
       await p.w(() => { W.emit('files-more'); W.reading = false; }); await p.waitForTimeout(60); await p.w(() => W.emit('files-more')); await p.waitForTimeout(900);
       check('имён прибавилось, пока ждал ответа, — ответ на новое слово не потерян', await p.w(() => S.files && S.files.q === 'договор а' && S.files.done && S.files.list.length === 2), await p.w(() => S.files && [S.files.q, S.files.done, S.files.list.length]));
       await p.fill('#ask', 'д'); await p.waitForTimeout(400); check('одной буквы мало', !(await p.w(() => S.files)) && !(await calls(p, 'files_find')).some((c) => c.query === 'д'));
-      const n = (await calls(p, 'files_find')).length; for (const t of ['та', 'тайм', 'таймер', 'таймер 25']) { await p.fill('#ask', t); await p.waitForTimeout(60); } await p.waitForTimeout(400);
+      const n = (await calls(p, 'files_find')).length; 
+      // Буквы идут из самой страницы: на медленной машине промежуток между ними иначе растягивается и команда уже не «быстрая».
+      await p.w(async () => { const el = document.querySelector('#ask'); for (const t of ['та', 'тайм', 'таймер', 'таймер 25']) { el.value = t; el.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((go) => setTimeout(go, 60)); } }); await p.waitForTimeout(400);
       check('быстро набранная команда имён не читает', (await calls(p, 'files_find')).length === n, (await calls(p, 'files_find')).slice(n));
     },
     async mouse() {

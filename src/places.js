@@ -119,10 +119,20 @@ function plMap(spots, screens, size, most) {
   const box = (a, on) => `left:${pct(a.x - on.x, on.w)};top:${pct(a.y - on.y, on.h)};width:${pct(a.w, on.w)};height:${pct(a.h, on.h)}`;
   const of = (s) => all.find((m) => m.name === s.screen) || all.find((m) => m.main) || all[0];
   const shown = spots.filter((s) => !s.min && !plSite(s));
-  return `<div class="pl-map" style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px" aria-hidden="true">${all.map((m) => `<i class="pl-mon" style="${box(m.work, { x: x0, y: y0, w, h })}">${shown.filter((s) => of(s) === m).map((s) => {
-    const a = s.max || s.full ? { x: 0, y: 0, w: s.work.w || m.work.w, h: s.work.h || m.work.h } : s.at;
-    return `<span class="pl-win" style="${box(a, { x: 0, y: 0, w: s.work.w || m.work.w, h: s.work.h || m.work.h })};z-index:${shown.length - shown.indexOf(s)}">${plIcon(s, size)}</span>`;
-  }).join('')}</i>`).join('')}</div>`;
+  return `<div class="pl-map" style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px" aria-hidden="true">${all.map((m) => {
+    const above = [];
+    return `<i class="pl-mon" style="${box(m.work, { x: x0, y: y0, w, h })}">${shown.filter((s) => of(s) === m).map((s) => {
+      const on = { x: 0, y: 0, w: s.work.w || m.work.w, h: s.work.h || m.work.h }, a = s.max || s.full ? on : s.at, at = plSeen(a, above, size / k);
+      above.push(a);
+      return `<span class="pl-win" style="${box(a, on)};z-index:${shown.length - shown.indexOf(s)}">${at ? `<i style="left:${pct(at[0] - a.x, a.w)};top:${pct(at[1] - a.y, a.h)}">${plIcon(s, size)}</i>` : ''}</span>`;
+    }).join('')}</i>`;
+  }).join('')}</div>`;
+}
+// Значок окна — где его видно из-под верхних окон: посередине, а закрыта середина — в свободном углу или у края.
+function plSeen(a, above, size) {
+  const r = size / 2, free = ([x, y]) => !above.some((b) => x + r > b.x && x - r < b.x + b.w && y + r > b.y && y - r < b.y + b.h);
+  const line = (from, len) => [from + len / 2, from + r * 1.5, from + len - r * 1.5];
+  return line(a.x, a.w).flatMap((x) => line(a.y, a.h).map((y) => [x, y])).find(free) || null;
 }
 function plTile(p) {
   const n = p.spots.filter((s) => !plSite(s)).length, sites = p.spots.length - n, on = S.pl.edit === p.id;
