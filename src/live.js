@@ -27,7 +27,7 @@ function liveEvent(name, p) {
     flow(1200);
   } else if (!S.live) return;
   else if (name === 'paused') S.live.state = p ? 'paused' : 'on';
-  else if (name === 'wait') { if (S.live.state !== 'paused') S.live.state = p ? 'wait' : 'on'; }
+  else if (name === 'wait') { if (S.live.state !== 'paused') S.live.state = p || 'on'; }     // 'over' или 'gone'; пусто — снова видно
   else if (name === 'black') S.live.state = 'black';
   else if (name === 'said') {
     if (p.own) return;                                   // уже по-русски
@@ -37,11 +37,11 @@ function liveEvent(name, p) {
   render();
 }
 const liveSig = () => (S.live ? [S.live.state, S.live.app, S.live.zoom, S.live.said.length, S.live.said[0] && S.live.said[0].n + S.live.said[0].src.length, S.liveCopied] : 0) + JSON.stringify(S.words || 0);
-const liveSay = () => ({ on: 'Слежу за текстом', paused: 'Перевод на паузе', wait: 'Жду: окно закрыто другим', black: 'Это место не снимается' })[S.live.state];
+const liveSay = () => ({ on: 'Слежу за текстом', paused: 'Перевод на паузе', over: 'Жду: окно перекрыто', gone: 'Окно закрылось, жду его', black: 'Это место не снимается' })[S.live.state];
 
 function liveCapsule() {
   const L = S.live;
-  return [icon(L.state === 'paused' ? 'pause' : 'translate'), `${L.state === 'on' ? 'Перевожу' : liveSay()}${L.app && L.state !== 'wait' ? ` <span>· ${esc(L.app)}</span>` : ''}`, L.state === 'on' ? '<i class="lv-eye"></i>' : ''];
+  return [icon(L.state === 'paused' ? 'pause' : 'translate'), `${L.state === 'on' ? 'Перевожу' : liveSay()}${L.app && L.state !== 'over' && L.state !== 'gone' ? ` <span>· ${esc(L.app)}</span>` : ''}`, L.state === 'on' ? '<i class="lv-eye"></i>' : ''];
 }
 function pageLive() {
   const L = S.live, paused = L.state === 'paused', last = L.said[0];

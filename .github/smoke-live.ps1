@@ -43,7 +43,8 @@ Say "load while watching a film: $(Load 12)"
 Tap "open" 3; Tap "tab:live" 2; Shot "225-live-card"
 LogMark; Tap "live-pause" 1; Start-Sleep 5; Shot "226-live-paused"
 Say "said while paused: $(@(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match 'live text' }).Count)"
-Tap "live-pause" 1; WaitLog 'live text' 12 | Out-Null
+# Карточка лежит поверх места и ждёт, пока курсор уйдёт: убираем его, и перевод идёт дальше.
+LogMark; Tap "live-pause" 1; [M]::SetCursorPos(60, 700) | Out-Null; Say "goes on after a pause: $(WaitLog 'live text' 16)"
 
 # --- Окно закрыли — перевод ждёт; «игра» открылась на том же месте — следит дальше ---
 "--- film subs" | Out-File -Append -Encoding utf8 shots\film.txt; Get-Content film.log -Encoding utf8 | Out-File -Append -Encoding utf8 shots\film.txt

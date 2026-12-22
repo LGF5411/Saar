@@ -60,10 +60,15 @@ fn letters(lines: &[Line]) -> i64 {
     lines.iter().map(|l| l.text.chars().filter(|c| c.is_alphabetic()).count() as i64).sum()
 }
 
-/// Одно из прочтений длиннее выбранного на том же месте: похоже, слово потерялось («… gone. have to» вместо «… gone. We have to»).
-fn lost(lines: &[Line], readings: &[Vec<Line>]) -> bool {
-    let count = |l: &Line| l.text.chars().filter(|c| c.is_alphanumeric()).count();
-    lines.iter().any(|mine| readings.iter().flatten().any(|other| over(mine, other) && count(other) > count(mine) + 1))
+/// Чего-то не хватает: одно из прочтений длиннее выбранного на том же месте («… gone. have to» вместо «… gone. We have to»)
+/// или там есть слова, а из выбранного на этом месте — ничего: вся строка вышла кашей.
+fn lost(lines: &[Line], readings: &[Vec<Line>], worth: Worth) -> bool {
+    let count = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).count();
+    let speech = |l: &Line| l.text.split_whitespace().any(|w| count(w) > 2 && worth(w) > 2);
+    readings.iter().flatten().any(|other| {
+        let mut here = lines.iter().filter(|mine| over(mine, other)).peekable();
+        if here.peek().is_none() { speech(other) } else { here.any(|mine| count(&other.text) > count(&mine.text) + 1) }
+    })
 }
 
 /// Доля букв, сложившихся в слова: 1 — прочитано чисто, 0 и меньше — каша или пусто.
@@ -99,7 +104,7 @@ impl Eyes {
         if plan.len() < self.ways {
             // Пусто бывает и между репликами, поэтому на пустое всеми способами смотрим через раз из шести.
             self.blank = if lines.is_empty() { self.blank + 1 } else { 0 };
-            if !(self.blank > 0 && self.blank % 6 == 0) && (lines.is_empty() || (clear(&lines, worth) > 0.8 && !lost(&lines, &all))) {
+            if !(self.blank > 0 && self.blank % 6 == 0) && (lines.is_empty() || (clear(&lines, worth) > 0.8 && !lost(&lines, &all, worth))) {
                 self.left -= u32::from(!lines.is_empty());
                 return lines;
             }
@@ -171,7 +176,8 @@ pub struct Judge {
 
 impl Judge {
     /// `ways` — сколько есть способов посмотреть; первые два — самые полезные, по ним выбирается язык.
-    pub fn new(langs: Vec<String>, ways: usize, lexicon: Option<Lexicon>) -> Judge {
+    pub fn new(langs: Vec<String>, ways: usize) -> Judge {
+        let lexicon = langs.iter().any(|l| l.starts_with("en")).then(Lexicon::new);
         Judge { score: vec![0; langs.len()], langs, chosen: 0, bad: 0, eyes: Eyes::new(ways), lexicon }
     }
 
@@ -214,7 +220,7 @@ impl Judge {
         Seen { lines, lang: self.langs[lang].clone(), clear }
     }
 
-    /// Один снимок, а не слежение: следующим способом — только пока прочитанное не чисто. Обычный текст читается с первого раза.
+    /// Один снимок, а не слежение: следующим способом — пока два прочтения не сойдутся и не станет чисто.
     pub fn once(&self, mut see: impl FnMut(usize, usize) -> Vec<Line>) -> Seen {
         let ways = self.eyes.ways;
         let (mut lang, mut from) = (0, 0);
@@ -233,7 +239,9 @@ impl Judge {
         all.iter_mut().for_each(fix);
         let mut lines = best(&all, &worth);
         for way in from..ways {
-            if !lines.is_empty() && clear(&lines, &worth) > 0.93 && !lost(&lines, &all) {
+            // Одному прочтению верить нельзя: пропавшую строку сам распознаватель не замечает.
+            let agree = all.iter().filter(|r| letters(r) * 10 >= letters(&lines) * 9).count() > 1;
+            if !lines.is_empty() && agree && clear(&lines, &worth) > 0.93 && !lost(&lines, &all, &worth) {
                 break;
             }
             let mut next = see(lang, way);
@@ -322,7 +330,7 @@ mod tests {
 
     #[test]
     fn language_of_the_place() {
-        let mut judge = Judge::new(vec!["ru".into(), "en-US".into()], 3, None);
+        let mut judge = Judge::new(vec!["ru".into(), "en-US".into()], 3);
         let mut asked = HashMap::new();
         let mut see = |lang: usize, way: usize| {
             *asked.entry((lang, way)).or_insert(0) += 1;
@@ -339,16 +347,20 @@ mod tests {
         }
         assert_eq!(asked[&(0, 0)], 3, "лишний язык больше не читаем");
         assert_eq!(asked[&(1, 0)], 10);
-        assert!(Judge::new(vec![], 3, None).read(|_, _| vec![]).lines.is_empty());
+        assert!(Judge::new(vec![], 3).read(|_, _| vec![]).lines.is_empty());
     }
 
     #[test]
     fn one_picture_needs_few_looks() {
-        let judge = Judge::new(vec!["ru".into(), "en-US".into()], 4, None);
-        // Обычный текст: по разу на язык — и всё.
+        let judge = Judge::new(vec!["ru".into(), "en-US".into()], 4);
+        // Обычный текст: по разу на язык, ещё один взгляд для верности — и всё.
         let mut asked = 0;
         let seen = judge.once(|lang, _| { asked += 1; vec![line(["Wпо tоld уоu", "Who told you that?"][lang], 0.0, 0.0, 200.0)] });
-        assert_eq!((texts(&seen.lines), seen.lang.as_str(), asked), (vec!["Who told you that?"], "en-US", 2));
+        assert_eq!((texts(&seen.lines), seen.lang.as_str(), asked), (vec!["Who told you that?"], "en-US", 3));
+        // Целая строка вышла кашей: чисто прочитанной второй мало.
+        let (top, bottom) = ("What are you doing here?", "This place isn't safe at night!");
+        let seen = judge.once(|_, way| vec![line(["What areyouVdoing here?", "Wh@t @re d0ing", top, top][way], 0.0, 0.0, 200.0), line(bottom, 0.0, 30.0, 220.0)]);
+        assert_eq!(texts(&seen.lines), [top, bottom]);
         // Поверх картинки: первым способом пусто, вторым — каша, третьим — чисто.
         let mut asked = Vec::new();
         let seen = judge.once(|lang, way| {
@@ -356,10 +368,10 @@ mod tests {
             match (lang, way) { (1, 1) => vec![line("Wh0 tQLd yXU that", 0.0, 0.0, 200.0)], (1, 2) => vec![line("Who told you that?", 0.0, 0.0, 200.0)], _ => vec![] }
         });
         assert_eq!(texts(&seen.lines), ["Who told you that?"]);
-        assert_eq!(asked, [(0, 0), (1, 0), (0, 1), (1, 1), (1, 2)]);
+        assert_eq!(asked, [(0, 0), (1, 0), (0, 1), (1, 1), (1, 2)], "каша на том же месте тоже говорит, сколько там букв");
         // Текста нет совсем.
         let seen = judge.once(|_, _| vec![]);
-        assert!(seen.lines.is_empty() && Judge::new(vec![], 4, None).once(|_, _| vec![]).lines.is_empty());
+        assert!(seen.lines.is_empty() && Judge::new(vec![], 4).once(|_, _| vec![]).lines.is_empty());
     }
 
     #[test]

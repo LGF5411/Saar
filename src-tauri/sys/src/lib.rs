@@ -811,7 +811,7 @@ pub mod pick;
 #[cfg(windows)]
 mod eye;
 #[cfg(windows)]
-pub use eye::{region_grab, window_alive, window_app, window_at, window_corner, Reader};
+pub use eye::{region_grab, window_alive, window_app, window_at, window_corner, window_ours, Reader};
 #[cfg(windows)]
 mod wall;
 #[cfg(windows)]
@@ -978,10 +978,11 @@ mod stub {
     pub fn window_corner(_hwnd: isize) -> Option<(i32, i32)> { None }
     pub fn window_app(_hwnd: isize) -> Option<String> { None }
     pub fn window_alive(_hwnd: isize) -> bool { false }
+    pub fn window_ours(_hwnd: isize) -> bool { false }
     #[derive(Default)]
     pub struct Reader;
     impl Reader {
-        pub fn new(_lexicon: Option<lexicon::Lexicon>) -> Self { Reader }
+        pub fn new() -> Self { Reader }
         pub fn read(&mut self, _shot: &Shot) -> pick::Seen { Default::default() }
         pub fn ways(&self) -> &[usize] { &[] }
     }

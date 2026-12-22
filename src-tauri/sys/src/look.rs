@@ -14,6 +14,12 @@ pub enum Look {
     Dark(u8),
 }
 
+/// Светлая страница: буквы на ней тёмные, а не светлые, как в фильме или игре.
+pub fn bright(shot: &Shot) -> bool {
+    let (sum, n) = shot.rgba.chunks_exact(4).step_by(7).fold((0u64, 0u64), |(sum, n), p| (sum + u64::from(p[1]), n + 1));
+    sum > 185 * n
+}
+
 struct Gray {
     w: usize,
     h: usize,

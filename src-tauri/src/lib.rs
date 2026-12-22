@@ -727,12 +727,12 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
             let _ = app.emit_to("snip", "snip-shot", ());
         }
         if let (true, Some(first)) = (matches!(mode, "text" | "tr"), &part) {
-            let mut read = snip_read(app, first, tr);
+            let mut read = snip_read(first, tr);
             // Снимок пустой, одним цветом: снять ещё раз, спрятав всё своё, — вдруг кадр закрыло окно Saar.
             if read.0.is_empty() && first.flat().is_some() {
                 selftest(format!("snip flat {:?}, again", first.flat()));
                 if let Some(second) = snip_grab(app, mode, r, !recording, tr) {
-                    read = snip_read(app, &second, tr);
+                    read = snip_read(&second, tr);
                     part = Some(second);
                 }
             }
@@ -811,10 +811,9 @@ fn snip_finish(app: &AppHandle, mode: &str, r: [f64; 4]) {
 
 /// Текст на снимке и язык, на котором он распознан; текста нет — пусто. Мелкий снимок сначала увеличивается.
 /// Для перевода строки собираются в фразы, а текст поверх картинки читается так же внимательно, как в живом переводе.
-fn snip_read(app: &AppHandle, part: &saar_sys::Shot, tr: bool) -> (String, String) {
+fn snip_read(part: &saar_sys::Shot, tr: bool) -> (String, String) {
     if tr {
-        let words = words_dir(app).ok().and_then(|dir| EN_RU.lexicon(&dir));
-        let seen = saar_sys::Reader::new(words).once(part);
+        let seen = saar_sys::Reader::new().once(part);
         return (saar_sys::live::bang(&live_text(&seen.lines)), seen.lang);
     }
     let big = (part.w < 1400 && part.h < 900).then(|| part.doubled());
@@ -1334,8 +1333,9 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
     let _ = window.set_ignore_cursor_events(true);
     let scale = window.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
     let started = std::time::Instant::now();
-    let (mut reader, mut watch) = (saar_sys::Reader::new(words_dir(&app).ok().and_then(|dir| EN_RU.lexicon(&dir))), saar_sys::live::Watch::default());
-    let (mut last, mut placed, mut waiting) = (Vec::new(), None, false);
+    let (mut reader, mut watch) = (saar_sys::Reader::new(), saar_sys::live::Watch::default());
+    let (mut last, mut placed) = (Vec::new(), None);
+    let mut waiting: Option<&str> = None;
     let (mut n, mut reads, mut black) = (0u32, 0u32, 0u32);
     // Время суток — чтобы в проверке сличить с часами «фильма», через сколько после реплики виден перевод.
     let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis() % 86_400_000);
@@ -1363,22 +1363,23 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
                 live_stop(app);
                 return;
             }
-            if !waiting {
-                waiting = true;
+            // Чего ждём: «over» — место закрыто чужим окном, «gone» — программу закрыли, пусто — это карточка самого Saar.
+            let why = if closed.is_some() { "gone" } else if saar_sys::window_ours(under) { "" } else { "over" };
+            if waiting != Some(why) {
+                waiting = Some(why);
                 let _ = window.hide();
-                let _ = app.emit("live-wait", true);
-                selftest("live waits");
+                let _ = app.emit("live-wait", why);
+                selftest(format!("live waits {why}"));
             }
             std::thread::sleep(Duration::from_millis(300));
             continue;
         }
-        if placed != Some((x, y)) || waiting {
+        if placed != Some((x, y)) || waiting.is_some() {
             live_place(&window, [x as f64, y as f64, w as f64, h as f64]);
             placed = Some((x, y));
-            if waiting {
-                waiting = false;
+            if waiting.take().is_some() {
                 let _ = window.show();
-                let _ = app.emit("live-wait", false);
+                let _ = app.emit("live-wait", "");
                 selftest("live again");
             }
         }

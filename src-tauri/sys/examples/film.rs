@@ -1,6 +1,5 @@
 //! Весь живой перевод без Windows: на записанном «фильме» (опыт eye::lab::film) прогнать выбор способа, строк и момента.
-//! `cargo run --example film -- <vocab.spm.gz | -> <films.jsonl> <films.log> <способы через запятую> [фильм] [подробно]`
-use saar_sys::lexicon::Lexicon;
+//! `cargo run --example film -- <films.jsonl> <films.log> <способы через запятую> [фильм] [подробно]`
 use saar_sys::live::{join, tidy, Line, Say, Watch};
 use saar_sys::pick::Judge;
 use std::collections::BTreeMap;
@@ -22,19 +21,19 @@ fn distance(a: &str, b: &str) -> usize {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let ways: Vec<&str> = args[3].split(',').collect();
-    let only = args.get(4).filter(|m| *m != "-");
-    let loud = args.get(5).is_some();
+    let ways: Vec<&str> = args[2].split(',').collect();
+    let only = args.get(3).filter(|m| *m != "-");
+    let loud = args.get(4).is_some();
     // фильм → кадр (мс) → способ → (строки, мс)
     let mut films: BTreeMap<String, BTreeMap<u64, BTreeMap<String, (Vec<Line>, u64)>>> = BTreeMap::new();
-    for row in std::fs::read_to_string(&args[1]).unwrap().lines() {
+    for row in std::fs::read_to_string(&args[0]).unwrap().lines() {
         let v: serde_json::Value = serde_json::from_str(row).unwrap();
         let n = |x: &serde_json::Value| x.as_f64().unwrap() as f32;
         let lines = v["lines"].as_array().unwrap().iter().map(|l| Line { text: l[0].as_str().unwrap().into(), x: n(&l[1]), y: n(&l[2]), w: n(&l[3]), h: n(&l[4]) }).collect();
         films.entry(v["film"].as_str().unwrap().into()).or_default().entry(v["at"].as_u64().unwrap()).or_default().insert(v["way"].as_str().unwrap().into(), (lines, v["ms"].as_u64().unwrap()));
     }
     let mut truth: BTreeMap<String, Vec<(u64, String)>> = BTreeMap::new();
-    for row in std::fs::read_to_string(&args[2]).unwrap().trim_start_matches('\u{feff}').lines() {
+    for row in std::fs::read_to_string(&args[1]).unwrap().trim_start_matches('\u{feff}').lines() {
         let p: Vec<&str> = row.trim().splitn(3, ' ').collect();
         if p.len() == 3 {
             truth.entry(p[0].into()).or_default().push((p[1].parse().unwrap(), p[2].replace(" / ", " ")));
@@ -42,8 +41,7 @@ fn main() {
     }
     let (mut sum_bad, mut sum_delay, mut sum_says, mut sum_n, mut missed) = (0f32, 0u64, 0usize, 0usize, 0usize);
     for (film, frames) in films.iter().filter(|(f, _)| only.map_or(true, |o| *f == o)) {
-        let lexicon = (args[0] != "-").then(|| Lexicon::from_gz(&std::fs::read(&args[0]).unwrap()).unwrap());
-        let (mut judge, mut watch) = (Judge::new(vec!["en-US".into()], ways.len(), lexicon), Watch::default());
+        let (mut judge, mut watch) = (Judge::new(vec!["en-US".into()], ways.len()), Watch::default());
         let (mut says, mut looks, mut cost, mut reads, mut skip): (Vec<(u64, Option<String>)>, usize, u64, usize, bool) = (Vec::new(), 0, 0, 0, false);
         let zero = *frames.keys().next().unwrap();
         for (at, seen) in frames {

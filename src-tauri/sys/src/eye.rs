@@ -1,7 +1,6 @@
 //! Живой перевод, часть Windows: снять кусок экрана, прочитать с него строки, узнать, чьё это окно.
-use crate::lexicon::Lexicon;
 use crate::live::{upright, Line};
-use crate::look::{looked, resized, Look};
+use crate::look::{bright, looked, resized, Look};
 use crate::pick::{Judge, Seen};
 use crate::Shot;
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
@@ -83,6 +82,13 @@ pub fn window_alive(hwnd: isize) -> bool {
     unsafe { IsWindow(HWND(hwnd as _)).as_bool() }
 }
 
+/// Окно самого Saar.
+pub fn window_ours(hwnd: isize) -> bool {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(HWND(hwnd as _), Some(&mut pid)) };
+    pid == std::process::id()
+}
+
 /// Где окно: левый верхний угол. Свёрнутого и закрытого — нигде.
 pub fn window_corner(hwnd: isize) -> Option<(i32, i32)> {
     let mut r = RECT::default();
@@ -160,8 +166,12 @@ fn see<'a>(engines: &'a [OcrEngine], shot: &'a Shot) -> impl FnMut(usize, usize)
     let mut ready: [Option<Option<SoftwareBitmap>>; WAYS.len()] = Default::default();
     move |lang, way| {
         let (look, k) = WAYS[way];
-        // Большое место крупнее не делаем: буквы в нём и так большие.
-        let k = if shot.w >= 1400 || shot.h >= 900 { 1.0 } else { k };
+        // Большое место крупнее не делаем: буквы в нём и так большие. Способы, которые от этого стали одинаковыми, — один раз.
+        let big = shot.w >= 1400 || shot.h >= 900;
+        if big && WAYS[..way].iter().any(|(earlier, _)| *earlier == look) {
+            return Vec::new();
+        }
+        let k = if big { 1.0 } else { k };
         let bitmap = ready[way].get_or_insert_with(|| {
             // Обычный снимок распознавателю понятнее, когда увеличен кубиками, а выделенные черты — плавно.
             bitmap_of(&match look {
@@ -181,10 +191,9 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// Со словарём (он приходит вместе с переводчиком) прочитанное по-английски выбирается и чинится точнее.
-    pub fn new(lexicon: Option<Lexicon>) -> Reader {
+    pub fn new() -> Reader {
         let (engines, langs): (Vec<_>, Vec<_>) = engines().into_iter().unzip();
-        Reader { engines, judge: Judge::new(langs, WAYS.len(), lexicon) }
+        Reader { engines, judge: Judge::new(langs, WAYS.len()) }
     }
 
     pub fn read(&mut self, shot: &Shot) -> Seen {
@@ -194,7 +203,10 @@ impl Reader {
 
     /// Один снимок (перевод с экрана), а не слежение за местом.
     pub fn once(&self, shot: &Shot) -> Seen {
-        self.judge.once(see(&self.engines, shot))
+        // На странице буквы тёмные: их и ищем вторым взглядом, а не светлые черты.
+        let order: [usize; WAYS.len()] = if bright(shot) { [0, 3, 1, 2, 4] } else { [0, 1, 2, 3, 4] };
+        let mut see = see(&self.engines, shot);
+        self.judge.once(|lang, way| see(lang, order[way]))
     }
 
     pub fn ways(&self) -> &[usize] {
@@ -294,7 +306,7 @@ mod lab {
         crate::init_thread();
         let r: Vec<i32> = std::env::var("LAB_RECT").unwrap().split(',').map(|v| v.trim().parse().unwrap()).collect();
         let secs: u64 = std::env::var("LAB_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
-        let (mut reader, mut watch, mut last) = (Reader::new(None), crate::live::Watch::default(), Vec::new());
+        let (mut reader, mut watch, mut last) = (Reader::new(), crate::live::Watch::default(), Vec::new());
         let started = std::time::Instant::now();
         let (mut grabs, mut reads, mut grab_ms, mut read_ms) = (0u32, 0u32, 0f32, 0f32);
         while started.elapsed().as_secs() < secs {
