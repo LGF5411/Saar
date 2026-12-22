@@ -5,6 +5,7 @@
 //! он слушает один адрес домашней сети и отвечает только адресам домашних сетей. Код в ссылке одноразовый:
 //! первый телефон, который её открыл, привязывает её к себе, другому нужен новый код. Чужие попытки считаются,
 //! много разных — сервер закрывается. Полчаса без телефона — сеанс закончился.
+use crate::lang::either;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
@@ -463,7 +464,7 @@ fn handle(inner: &Arc<Inner>, mut stream: TcpStream, ip: IpAddr) -> io::Result<(
     let own = inner.addr.to_string();
     let origin = req.header("origin");
     if req.header("host") != own || !(origin.is_empty() || origin == "null" || origin == format!("http://{own}")) {
-        return refuse(&mut stream, "421 Misdirected Request", "чужой адрес");
+        return refuse(&mut stream, "421 Misdirected Request", either("чужой адрес", "wrong address"));
     }
     let (code, action) = {
         let path = req.path.trim_start_matches('/');
@@ -471,13 +472,18 @@ fn handle(inner: &Arc<Inner>, mut stream: TcpStream, ip: IpAddr) -> io::Result<(
     };
     let html = "text/html; charset=utf-8";
     if code.is_empty() || code.contains('.') {      // «/», favicon.ico, robots.txt — кода тут нет, это не попытка подобрать
-        let page = sorry("Нужен код", "На компьютере открой Saar: «Карман», потом «Телефон» — и наведи камеру на код");
+        let page = sorry(
+            either("Нужен код", "You need the code"),
+            either("На компьютере открой Saar: «Карман», потом «Телефон» — и наведи камеру на код", "On the computer open Saar: Pocket, then Phone, and point the camera at the code"),
+        );
         return reply(&mut stream, "404 Not Found", html, PAGE_CSP, page.as_bytes());
     }
     if let Err(no) = inner.enter(code, ip, req.header("user-agent")) {
         let (status, why, title, text) = match no {
-            Refusal::Unknown => ("410 Gone", "old", "Код уже не действует", "На компьютере открой Saar: «Карман», потом «Телефон» — и наведи камеру на новый код"),
-            Refusal::Taken => ("403 Forbidden", "taken", "Код занят", "Эту ссылку уже открыл другой телефон. На компьютере нажми «Ещё телефон» — появится новый код"),
+            Refusal::Unknown => ("410 Gone", "old", either("Код уже не действует", "This code no longer works"),
+                either("На компьютере открой Saar: «Карман», потом «Телефон» — и наведи камеру на новый код", "On the computer open Saar: Pocket, then Phone, and point the camera at the new code")),
+            Refusal::Taken => ("403 Forbidden", "taken", either("Код занят", "This code is taken"),
+                either("Эту ссылку уже открыл другой телефон. На компьютере нажми «Ещё телефон» — появится новый код", "Another phone has already opened this link. On the computer press Another phone to get a new code")),
         };
         if action.is_empty() && req.method == "GET" {
             return reply(&mut stream, status, html, PAGE_CSP, sorry(title, text).as_bytes());
@@ -497,10 +503,10 @@ fn handle(inner: &Arc<Inner>, mut stream: TcpStream, ip: IpAddr) -> io::Result<(
             let path = inner.rooms().offers.iter().find(|o| o.id == a[6..]).map(|o| o.path.clone());
             match path.and_then(|p| (inner.thumb)(&p.to_string_lossy())) {
                 Some(png) => reply(&mut stream, "200 OK", "image/png", FILE_CSP, &png),
-                None => refuse(&mut stream, "404 Not Found", "нет миниатюры"),
+                None => refuse(&mut stream, "404 Not Found", either("нет миниатюры", "no thumbnail")),
             }
         }
-        _ => refuse(&mut stream, "404 Not Found", "нет такого"),
+        _ => refuse(&mut stream, "404 Not Found", either("нет такого", "no such page")),
     }
 }
 
@@ -513,9 +519,9 @@ fn go_on(stream: &mut TcpStream, req: &Request) -> io::Result<()> {
 }
 
 fn take_text(inner: &Arc<Inner>, mut stream: TcpStream, req: Request) -> io::Result<()> {
-    let Some(len) = req.length() else { return refuse(&mut stream, "411 Length Required", "нет длины") };
+    let Some(len) = req.length() else { return refuse(&mut stream, "411 Length Required", either("нет длины", "no length given")) };
     if len > TEXT_MAX {
-        return refuse(&mut stream, "413 Content Too Large", "слишком длинный текст");
+        return refuse(&mut stream, "413 Content Too Large", either("слишком длинный текст", "the text is too long"));
     }
     go_on(&mut stream, &req)?;
     let mut body = req.rest;
@@ -525,7 +531,7 @@ fn take_text(inner: &Arc<Inner>, mut stream: TcpStream, req: Request) -> io::Res
     stream.read_exact(&mut body[have..])?;
     let text = String::from_utf8_lossy(&body).replace('\0', "").trim().to_string();
     if text.is_empty() {
-        return refuse(&mut stream, "400 Bad Request", "пустой текст");
+        return refuse(&mut stream, "400 Bad Request", either("пустой текст", "the text is empty"));
     }
     (inner.on)(Event::Text { text });
     json(&mut stream, "200 OK", serde_json::json!({ "ok": true }))
@@ -533,7 +539,7 @@ fn take_text(inner: &Arc<Inner>, mut stream: TcpStream, req: Request) -> io::Res
 
 /// Файл с телефона: пишем рядом под временным именем, дошёл целиком — получает своё.
 fn take_file(inner: &Arc<Inner>, mut stream: TcpStream, req: Request) -> io::Result<()> {
-    let Some(size) = req.length() else { return refuse(&mut stream, "411 Length Required", "нет длины") };
+    let Some(size) = req.length() else { return refuse(&mut stream, "411 Length Required", either("нет длины", "no length given")) };
     let name = safe_name(&req.param("name").unwrap_or_default());
     let num = |key: &str| req.param(key).and_then(|v| v.parse::<u32>().ok()).unwrap_or(1).clamp(1, 9999);
     let (n, of) = (num("n"), num("of"));
@@ -563,7 +569,7 @@ fn take_file(inner: &Arc<Inner>, mut stream: TcpStream, req: Request) -> io::Res
         drop(file);
         let _ = fs::remove_file(&temp);
         let lost = matches!(e.kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock | io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted);
-        let why = if lost { "связь прервалась".to_string() } else { disk_error(&e) };
+        let why = if lost { either("связь прервалась", "the connection was lost").to_string() } else { disk_error(&e) };
         fail(why.clone());
         return refuse(&mut stream, "500 Internal Server Error", &why);
     }
@@ -653,7 +659,7 @@ fn settle(temp: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
 fn give_file(inner: &Arc<Inner>, mut stream: TcpStream, req: &Request, id: &str) -> io::Result<()> {
     let found = inner.rooms().offers.iter().find(|o| o.id == id && o.kind == "file").cloned();
     let Some((offer, mut file)) = found.and_then(|o| File::open(&o.path).ok().map(|f| (o, f))) else {
-        return refuse(&mut stream, "404 Not Found", "файла уже нет");
+        return refuse(&mut stream, "404 Not Found", either("файла уже нет", "the file is gone"));
     };
     let size = file.metadata()?.len();
     let save = req.param("dl").is_some();
@@ -763,16 +769,16 @@ fn device_name(agent: &str) -> &'static str {
     } else if agent.contains("Android") {
         "Android"
     } else if agent.contains("Macintosh") {
-        "Mac или iPad"      // iPad представляется компьютером
+        either("Mac или iPad", "Mac or iPad")      // iPad представляется компьютером
     } else {
-        "Телефон"
+        either("Телефон", "Phone")
     }
 }
 
 fn disk_error(e: &io::Error) -> String {
     match e.raw_os_error() {
-        Some(112) | Some(39) | Some(28) => "на диске ПК не хватает места".to_string(),      // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL, ENOSPC
-        _ => format!("ПК не смог сохранить файл ({e})"),
+        Some(112) | Some(39) | Some(28) => either("на диске ПК не хватает места", "the PC disk is full").to_string(),      // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL, ENOSPC
+        _ => crate::say!("ПК не смог сохранить файл ({e})", "the PC could not save the file ({e})"),
     }
 }
 
@@ -792,7 +798,7 @@ pub fn safe_name(raw: &str) -> String {
     let clean: String = last.chars().filter(|c| !hidden(*c)).map(|c| if matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c }).collect();
     let clean = clean.trim().trim_start_matches('.').trim_end_matches(['.', ' ']).trim_start();
     if clean.is_empty() {
-        return "Файл с телефона".to_string();
+        return either("Файл с телефона", "File from phone").to_string();
     }
     let (stem, ext) = split_ext(clean);
     let stem: String = stem.chars().take(110).collect();

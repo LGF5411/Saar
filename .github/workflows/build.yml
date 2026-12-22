@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: "Что проверить: full — полная проверка, 20 машин (раскладка — .github/plan.sh). Правка одной функции — только её часть, на обеих Windows: tr. Несколько подряд на одной машине: tr+line. Списком, каждая на своей: [\"tr\",\"line\"]. Части: base — островок, музыка, «Главная»; tools — буфер, заметки, таймер; screen — снимки экрана; shelf — полка; rec — запись экрана; line — строка и капля; find — файлы в строке; seats — рабочие места; tr — перевод с экрана; game — игровая строка; day — утро и вечер; signs — индикаторы, загрузки, сообщения; update — обновление; drop — капля с действиями; scenes — сценарии; free — раздачи игр; ny — Новый год; phone — телефон; mark — пометки; live — живой перевод; coach — советы для игр; quick — строка в другой раскладке. Только отдельно: light и lightgame — память и процессор; mix — звук по программам; video — живой перевод в браузере; ru — Windows на русском; read — чтение снимков; rehearsal — репетиция выпуска"
+        description: "Что проверить: full — полная проверка, 20 машин (раскладка — .github/plan.sh). Правка одной функции — только её часть, на обеих Windows: tr. Несколько подряд на одной машине: tr+line. Списком, каждая на своей: [\"tr\",\"line\"]. Части: base — островок, музыка, «Главная»; tools — буфер, заметки, таймер; screen — снимки экрана; shelf — полка; rec — запись экрана; line — строка и капля; find — файлы в строке; seats — рабочие места; tr — перевод с экрана; game — игровая строка; day — утро и вечер; signs — индикаторы, загрузки, сообщения; update — обновление; drop — капля с действиями; scenes — сценарии; free — раздачи игр; ny — Новый год; phone — телефон; mark — пометки; live — живой перевод; coach — советы для игр; lang — первый запуск, знакомство и английский язык; quick — строка в другой раскладке. Только отдельно: light и lightgame — память и процессор; mix — звук по программам; video — живой перевод в браузере; ru — Windows на русском; read — чтение снимков; rehearsal — репетиция выпуска"
         default: full
       os:
         description: "both — обе Windows сразу; windows-2022 — та же база, что у Windows 10; windows-latest — Windows 11. Для full не нужно"
@@ -47,6 +47,7 @@ jobs:
       id: ${{ needs.plan.outputs.id }}
 
   # Страницы без Windows (tests/): меньше минуты и рядом со сборкой, поэтому сломанная страница видна раньше, чем соберётся программа.
+  # Сначала — не отстал ли английский: в словаре есть всё, а src/en собран из нынешних страниц (lang/build.js).
   pages:
     needs: plan
     if: needs.plan.outputs.publish == 'no'
@@ -56,7 +57,8 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund playwright-core@1.63.0
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright-core@1.63.0 acorn@8.15.0
+          node lang/build.js --check
           node tests/run.js
 
   # Выпуск (только main): проверенный установщик, «что нового» — сообщение коммита без служебных строк (его показывает «Обновить»).

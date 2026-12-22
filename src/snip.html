@@ -190,7 +190,7 @@ function show() {
     const own = r.own;
     panel('Перевод не удался', r.why || '', src, (own ? btn('words-tr', 'download', `Переводить на самом ПК · ${LIVE_MB} МБ`, true) : btn('retry', 'translate', 'Ещё раз', true)) + btn('google', 'globe', own ? 'Google' : 'Google Переводчик') + btn('copy-src', 'copy', own ? 'Текст' : 'Скопировать текст'));
   } else {
-    panel('Перевод', 'на ' + (LANG[r.to] || 'русский'), `<div class="out">${esc(r.out)}</div>${src}`,
+    panel('Перевод', 'на ' + langName(r.to || HOME), `<div class="out">${esc(r.out)}</div>${src}`,
       `<button class="cap fill" data-a="copy">${icon('copy', 17)}Скопировать <kbd>Enter</kbd></button>` + btn('live', 'translate', 'Следить') + btn('orig', 'text', 'Оригинал') + btn('google', 'globe', 'Google'));
   }
 }
@@ -205,7 +205,7 @@ function follow() {
 }
 async function live() {
   const my = ++job;
-  if (await wordsReady()) { if (my === job) follow(); return; }
+  if (EN || await wordsReady()) { if (my === job) follow(); return; }      // английскому Saar движок не нужен: он умеет только с английского
   const w = await invoke('words_state');
   if (my === job) offer(w && w.busy ? { state: 'get', pct: 0 } : null);
 }
@@ -246,7 +246,7 @@ async function run() {
     if (my !== job) return;
     Object.assign(r, { out: '', failed: 'tr', why: trWhy(e) });
     // Кончился дневной лимит, а текст английский — его может переводить сам ПК.
-    r.own = trLimit(e) && isEnglish(r.src) && !(await wordsReady());
+    r.own = !EN && trLimit(e) && isEnglish(r.src) && !(await wordsReady());
     if (my !== job) return;
     emit('snip-tr', { src: r.src, failed: true });
     invoke('note', { text: 'snip tr failed ' + e });

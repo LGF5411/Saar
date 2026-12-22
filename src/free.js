@@ -156,7 +156,7 @@ function pageFree() {
   const bad = errors.length === 1 ? ` · ${FREE_NAME[errors[0]]} не ответил` : '';
   const at = S.free.at ? `спрашивал в ${clock(new Date(S.free.at))}${bad}` : '';
   return `${main}${next}
-    <div class="buttons"><span class="hint grow">${icon('info', 13)}Забрал — игра твоя насовсем${at ? ' · ' + at : ''}</span>
+    <div class="buttons"><span class="hint grow">${icon('info', 13)}Забрать один раз — и игра твоя насовсем${at ? ' · ' + at : ''}</span>
       <button class="cap small" data-a="free-refresh" ${freeBusy ? 'disabled' : ''}>${icon('restart', 14)}${freeBusy ? 'Спрашиваю…' : 'Обновить'}</button></div>`;
 }
 

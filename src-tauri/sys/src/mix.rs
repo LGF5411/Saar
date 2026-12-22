@@ -96,7 +96,7 @@ pub fn app_sounds() -> Vec<AppSound> {
     };
     let mut list = sound_groups(pieces);
     for app in &mut list {
-        app.name = if app.key.is_empty() { "Звуки Windows".into() } else { app_name(&app.key) };
+        app.name = if app.key.is_empty() { crate::say!("Звуки Windows", "Windows sounds") } else { app_name(&app.key) };
     }
     list
 }

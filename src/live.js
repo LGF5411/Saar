@@ -72,7 +72,7 @@ function wordsSet() {
   const button = w.busy ? '' : w.ready ? `<button class="cap small" data-a="words-remove">${icon('trash', 14)}Удалить</button>` : `<button class="cap small" data-a="words-get">${icon('download', 14)}Скачать · 31 МБ</button>`;
   const hot = !S.trKey ? 'клавиша выключена вместе с Ctrl + Alt + T' : S.liveHot === false ? 'клавиша занята другой программой' : 'субтитры и реплики в игре, не уходя из неё · в первый раз выдели место';
   return `<div class="set">${icon('eye', 18)}<span class="grow">Живой перевод: включить там же, где в прошлый раз, и выключить<small>${hot}</small></span>${['Ctrl', 'Alt', 'Shift', 'T'].map((x) => `<kbd>${x}</kbd>`).join('')}</div>
-    <div class="set">${icon('globe', 18)}<span class="grow">Переводчик на самом ПК<small>${sub}</small></span>${button}</div>`;
+    ${EN ? '' : `<div class="set">${icon('globe', 18)}<span class="grow">Переводчик на самом ПК<small>${sub}</small></span>${button}</div>`}`;
 }
 /* Чтение английского: в русской Windows бывает только русское распознавание текста. Есть английское — предлагать нечего. */
 function readLoad() { invoke('read_state').then((r) => { S.read = r; render(); }).catch(() => {}); }
@@ -112,7 +112,7 @@ const LIVE_ACTS = {
   },
 };
 // «живой перевод», «субтитры» в строке: начать, а если уже идёт — убрать.
-const LIVE_ASK = /^(?:живой\s+перевод|субтитры|перевод\s+субтитров|следи(?:ть)?\s+за\s+(?:текстом|субтитрами|экраном)|живий\s+переклад|субтитри|live(?:\s+translat\w*)?|subtitles?)$/i;
+const LIVE_ASK = /^(?:живой\s+перевод|субтитры|перевод\s+субтитров|следи(?:ть)?\s+за\s+(?:текстом|субтитрами|экраном)|живий\s+переклад|субтитри|live(?:\s+translat\w*)?|translate\s+subtitles|subtitles?)$/i;
 function liveQuick(t) {
   if (!LIVE_ASK.test(t)) return null;
   return S.live ? { kind: 'live', ic: 'translate', text: 'Убрать живой перевод', hint: 'Enter — убрать' }

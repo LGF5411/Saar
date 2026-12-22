@@ -88,7 +88,7 @@ const S = {
   // Строка в игре: где (своё место для игры важнее общего), сколько показывать, счётчик кадров и его разрешение.
   barSide: store.get('barSide', 'right'), barSides: store.get('barSides', {}), barMode: store.get('barMode', 'standard'),
   gameExe: store.get('lastGame', ''), fps: null, ping: null, fpsOn: store.get('fpsOn', true), pmAccess: null, pmTool: true, pmBusy: false, pmMsg: '',
-  auto: null, version: '',
+  auto: null, version: '', intro: null, langMsg: '',      // знакомство и язык — intro.js
   upd: { state: 'idle' }, updSeen: store.get('updSeen', ''), updLater: false,   // обновление: состояние проверки и скачивания
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
   apps: null, appsAt: 0, appUse: store.get('appUse', {}), quick: null, quickTr: null, quickHot: null,   // быстрая строка
@@ -144,12 +144,17 @@ function fmt(ms) {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
-const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+// Привычные единицы английского Saar — из «Региона» Windows (region в boot): градусы, ветер, часы на 12.
+const UNITS = { f: false, mph: false, h12: false };
+const hhmm = (h, m) => (UNITS.h12 ? `${h % 12 || 12}:${pad(m)} ${h % 24 < 12 ? 'AM' : 'PM'}` : `${pad(h)}:${pad(m)}`);
+const clock = (d) => hhmm(d.getHours(), d.getMinutes());
+const hourText = (h) => (UNITS.h12 ? hhmm(h, 0).replace(':00', '') : `${pad(h)}:00`);
+const clockOf = (t) => (UNITS.h12 && /^\d+:\d+$/.test(t) ? hhmm(...t.split(':').map(Number)) : t);      // «09:42» из «Дня в цифрах»
 function today() {
   const s = new Date().toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short' }).replace('.', '');
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-const deg = (t) => `${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(Math.round(t))}°`;
+const deg = (c) => { const t = Math.round(UNITS.f ? c * 1.8 + 32 : c); return `${t > 0 && !UNITS.f ? '+' : t < 0 ? '−' : ''}${Math.abs(t)}°`; };
 const speed = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} МБ/с` : `${Math.round(b / 1024)} КБ/с`);
 const saveTimers = () => store.set('timers', S.timers);
 const leftOf = (t) => (t.done ? 0 : t.end ? t.end - Date.now() : t.left);
@@ -171,7 +176,7 @@ function sky(code, day = 1) {
   return ['storm', 'гроза'];
 }
 async function findCity(name) {
-  const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=ru`);
+  const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=${EN ? 'en' : 'ru'}`);
   const hit = ((await r.json()).results || [])[0];
   return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude } : null;
 }
@@ -421,7 +426,7 @@ function bytes(n) {
   const u = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'], i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))), v = n / 1024 ** i;
   return `${String(i === 0 || v >= 100 ? Math.round(v) : v.toFixed(1)).replace('.', ',')} ${u[i]}`;
 }
-const plural = (n, [one, few, many]) => { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; };
+const plural = (n, [one, few, many]) => { const a = Math.abs(n) % 100, b = a % 10; if (EN) return Math.abs(n) === 1 ? one : many; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; };
 const files = (n) => `${n} ${plural(n, ['файл', 'файла', 'файлов'])}`;
 const liveShelf = () => S.shelf.filter((f) => !f.missing);
 const shelfSize = () => liveShelf().reduce((sum, f) => sum + (f.size || 0), 0);
@@ -505,7 +510,7 @@ function pageShelf() {
       <div class="title">${drop ? `Отпусти — положу ${files(drop)}` : 'Перетащи файлы сюда'}</div>
       <div class="sub wrap">${drop ? 'Сами файлы останутся на своих местах' : 'или прямо на островок — он сам откроет полку. Потом тяни их отсюда в любую папку, чат или письмо'}</div>
     </div>
-    <div class="buttons"><span class="hint grow">${icon(msg ? msg.icon : 'info', 13)}${msg ? esc(msg.text) : 'Скопировал файлы в Проводнике (Ctrl+C)? Забери их на полку'}</span><button class="cap small" data-a="shelf-paste">${icon('clip', 14)}Из буфера</button></div>`;
+    <div class="buttons"><span class="hint grow">${icon(msg ? msg.icon : 'info', 13)}${msg ? esc(msg.text) : 'Файлы скопированы в Проводнике (Ctrl+C)? Забери их на полку'}</span><button class="cap small" data-a="shelf-paste">${icon('clip', 14)}Из буфера</button></div>`;
   const head = `<div class="shelf-head">
       <div class="grow"><div class="title">${sel ? `Выбрано ${sel} из ${n}` : files(n)}</div>
         <div class="sub">${msg ? `${icon(msg.icon, 13)}${esc(msg.text)}` : sel ? `${icon('grip', 13)}${bytes(liveShelf().filter((f) => S.shelfSel.includes(f.path)).reduce((sum, f) => sum + (f.size || 0), 0))} · выбранные тянутся вместе` : `${icon('tray', 13)}${bytes(shelfSize())} · тяни в папку или чат`}</div></div>
@@ -596,9 +601,9 @@ listen('tauri://drag-drop', (e) => fileDrag('drop', (e.payload && e.payload.path
 
 /* ---------- быстрый расчёт в строке поиска ---------- */
 // «2400*0.15», «15% от 2400», «1200 + 20%», «100 usd в eur» — ответ появляется под строкой, Enter копирует его.
-const CUR = { usd: 'USD', '$': 'USD', доллар: 'USD', eur: 'EUR', '€': 'EUR', евро: 'EUR', uah: 'UAH', грн: 'UAH', гривн: 'UAH', pln: 'PLN', злот: 'PLN', gbp: 'GBP', фунт: 'GBP', rub: 'RUB', руб: 'RUB', kzt: 'KZT', тенге: 'KZT', chf: 'CHF', sek: 'SEK', nok: 'NOK', czk: 'CZK', try: 'TRY', лир: 'TRY', jpy: 'JPY', иен: 'JPY', cny: 'CNY', юан: 'CNY' };
+const CUR = { usd: 'USD', '$': 'USD', доллар: 'USD', eur: 'EUR', '€': 'EUR', евро: 'EUR', uah: 'UAH', грн: 'UAH', гривн: 'UAH', pln: 'PLN', злот: 'PLN', gbp: 'GBP', фунт: 'GBP', rub: 'RUB', руб: 'RUB', kzt: 'KZT', тенге: 'KZT', chf: 'CHF', dollar: 'USD', pound: 'GBP', hryvn: 'UAH', zlot: 'PLN', yen: 'JPY', yuan: 'CNY', lira: 'TRY', franc: 'CHF', sek: 'SEK', nok: 'NOK', czk: 'CZK', try: 'TRY', лир: 'TRY', jpy: 'JPY', иен: 'JPY', cny: 'CNY', юан: 'CNY' };
 const curOf = (w) => { const k = w.toLowerCase(); return CUR[k] || CUR[Object.keys(CUR).find((c) => c.length > 2 && k.startsWith(c))] || (/^[a-z]{3}$/.test(k) && S.rates && S.rates[k.toUpperCase()] ? k.toUpperCase() : null); };
-const nice = (n) => { if (!isFinite(n) || Math.abs(n) >= 1e15) return null; const [i, f] = String(Math.round(n * 1e6) / 1e6).split('.'); return i.replace(/\B(?=(\d{3})+$)/g, ' ') + (f ? ',' + f : ''); };
+const nice = (n) => { if (!isFinite(n) || Math.abs(n) >= 1e15) return null; const [i, f] = String(Math.round(n * 1e6) / 1e6).split('.'); return i.replace(/\B(?=(\d{3})+$)/g, EN ? ',' : ' ') + (f ? (EN ? '.' : ',') + f : ''); };
 function loadRates() {
   if (S.rates && Date.now() - (S.ratesAt || 0) < 12 * 3600e3) return;
   fetch('https://open.er-api.com/v6/latest/USD').then((r) => r.json()).then((j) => {
@@ -609,7 +614,7 @@ function loadRates() {
   }).catch((e) => invoke('note', { text: 'rates error ' + e }));
 }
 function calcTry(raw) {
-  const t = raw.trim().toLowerCase().replace(/,/g, '.').replace(/[×x]/g, '*').replace(/÷|:/g, '/');
+  const t = (EN ? raw.replace(/(\d),(?=\d{3}(?!\d))/g, '$1') : raw).trim().toLowerCase().replace(/,/g, '.').replace(/[×x]/g, '*').replace(/÷|:/g, '/');
   if (!t || !/\d/.test(t) || /^\d+\s*-\s*\d+$/.test(t)) return null;      // «2024-2025» — это поиск, а не вычитание
   // Валюты: «100 usd в eur», «50 евро в грн»
   let m = t.match(/^([\d.\s]+)\s*([a-zа-яё$€]+)\s+(?:в|to|in|=)\s+([a-zа-яё$€]+)$/);
@@ -695,8 +700,8 @@ function quickTry(raw, again) {
   const t = raw.trim();
   if (!t) return null;
   let m;
-  if (/^(?:\?|？|помощь|допомога|help|команды|что умеешь\??)$/i.test(t)) return { kind: 'help', ic: 'info', text: 'Что умеет строка: нажми пример — он встанет сюда', hint: 'Esc — закрыть' };
-  if ((m = t.match(/^(?:фокус|focus)(?:\s+(\d{1,3})\s*(?:мин\S*|хв\S*|m|min)?)?$/i)) || (m = t.match(/^(?:работа|робота|work)\s+(\d{1,3})\s*(?:мин\S*|хв\S*|m|min)?$/i))) {
+  if (/^(?:\?|？|помощь|допомога|help|commands|what can you do\??|команды|что умеешь\??)$/i.test(t)) return { kind: 'help', ic: 'info', text: 'Что умеет строка: нажми пример — он встанет сюда', hint: 'Esc — закрыть' };
+  if ((m = t.match(/^(?:фокус|focus)(?:\s+(?:for\s+)?(\d{1,3})\s*(?:мин\S*|хв\S*|m|min\S*)?)?$/i)) || (m = t.match(/^(?:работа|робота|work)\s+(?:for\s+)?(\d{1,3})\s*(?:мин\S*|хв\S*|m|min\S*)?$/i))) {
     const min = Math.max(1, Math.min(240, Number(m[1] || 50)));
     return { kind: 'focus', ic: 'focus', text: `Фокус ${durText(min)}${S.sc.focus ? ' · сообщения подождут' : ''}`, hint: 'Enter — начать', min };
   }
@@ -705,11 +710,11 @@ function quickTry(raw, again) {
     return r ? { kind: 'rem', ic: 'bell', text: `Напомнить ${remWhen(r.at)}: ${r.text}`, hint: 'Enter — добавить', r }
       : { kind: 'rem', ic: 'bell', text: 'Когда? «через 20 мин», «в 18:30», «завтра в 9»', hint: '' };
   }
-  if ((m = t.match(/^(?:таймер|timer)\s+(\d+(?:[.,]\d+)?)\s*(сек|с|s|sec|мин|м|m|min|ч|час|h)?\.?(?:\s+(.*))?$/i)) || (m = t.match(/^(\d+(?:[.,]\d+)?)\s*(сек\S*|мин\S*|min|ч|час\S*)(?:\s+(.*))?$/i))) {
+  if ((m = t.match(/^(?:таймер|timer)\s+(?:for\s+)?(\d+(?:[.,]\d+)?)\s*(сек\S*|с|s|sec(?:ond)?s?|мин\S*|м|m|min(?:ute)?s?|ч|час\S*|h|hrs?|hours?)?\.?(?:\s+(.*))?$/i)) || (m = t.match(/^(\d+(?:[.,]\d+)?)\s*(сек\S*|мин\S*|ч|час\S*|sec(?:ond)?s?|min(?:ute)?s?|h|hrs?|hours?)(?:\s+(.*))?$/i))) {
     const n = Number(m[1].replace(',', '.')), u = (m[2] || 'мин').toLowerCase();
     const min = /^(с|s)/.test(u) ? n / 60 : /^(ч|h)/.test(u) ? n * 60 : n;
     if (min > 0 && min <= 24 * 60) {
-      const name = (m[3] || '').trim();
+      const name = (m[3] || '').replace(/^for\s+/i, '').trim();
       return { kind: 'timer', ic: 'timer', text: `Таймер на ${durText(min)}${name ? ' · ' + name : ''}`, hint: 'Enter — запустить', min, name };
     }
   }
@@ -722,34 +727,35 @@ function quickTry(raw, again) {
     const v = Math.min(100, Number(m[1]));
     return { kind: 'vol', ic: 'volume', text: `Громкость: ${v}%`, hint: 'Enter — поставить', v };
   }
-  const mix = mixQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t);
+  const mix = mixQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t) || introQuick(t);
   if (mix) return mix;
-  if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(\d{1,2})\s*(?:мин\S*|хв\S*|m|min)?)?$/i))) {
+  if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(?:for\s+)?(\d{1,2})\s*(?:мин\S*|хв\S*|m|min\S*)?)?$/i))) {
     const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
     return { kind: 'rest', ic: 'clock', text: `Перерыв ${min} мин — жучок подождёт`, hint: 'Enter — начать', min };
   }
-  if (/^(?:перевод|переведи|переклад|переклади|translate)(?:\s+(?:с\s+|з\s+|from\s+)?(?:экрана|екрана|екрану|скрина|скрин|screen))?$/i.test(t)) {
+  if (/^(?:перевод|переведи|переклад|переклади|translat(?:e|ion))(?:\s+(?:с\s+|з\s+|(?:from\s+)?(?:the\s+)?)?(?:экрана|екрана|екрану|скрина|скрин|screen))?$/i.test(t)) {
     return { kind: 'trscreen', ic: 'translate', text: 'Перевести с экрана: выдели текст мышью', hint: S.trKey && S.trHot ? 'Enter — начать · или Ctrl+Alt+T' : 'Enter — начать' };
   }
   if ((m = t.match(/^(?:перевод|переведи|переклад|переклади|translate)\s*[:\-—]?\s+([\s\S]+)$/i))) {
-    const tr = S.quickTr && S.quickTr.src === m[1] ? S.quickTr : null;
-    return { kind: 'tr', ic: 'translate', text: tr ? tr.out : `Перевести: «${m[1].slice(0, 60)}»`, hint: tr ? (tr.busy || tr.failed ? '' : tr.copied ? 'скопировано' : 'Enter — скопировать') : 'Enter — перевести', src: m[1] };
+    const into = EN && m[1].match(/^([\s\S]+?)\s+(?:in)?to\s+([a-z]+)$/i), to = into ? langOf(into[2]) : null, src = to ? into[1] : m[1];
+    const tr = S.quickTr && S.quickTr.src === src && S.quickTr.to === to ? S.quickTr : null;
+    return { kind: 'tr', ic: 'translate', text: tr ? tr.out : `Перевести: «${src.slice(0, 60)}»`, hint: tr ? (tr.busy || tr.failed ? '' : tr.copied ? 'скопировано' : 'Enter — скопировать') : to ? langName(to) + ' · Enter' : 'Enter — перевести', src, to };
   }
   // «claude …», «клод …», «спроси …» — вопрос сразу в чат Claude (отправляет он сам); «claude экран» — показать кусок экрана.
-  if ((m = t.match(/^(?:claude|клод|клауд|спроси(?:\s+(?:у\s+)?(?:claude|клода|клауда))?)(?=[\s,:—-]|$)[\s,:—-]*([\s\S]*)$/i))) {
+  if ((m = t.match(/^(?:claude|клод|клауд|ask\s+claude|спроси(?:\s+(?:у\s+)?(?:claude|клода|клауда))?)(?=[\s,:—-]|$)[\s,:—-]*([\s\S]*)$/i))) {
     const q = m[1].trim();
-    if (/^(?:про\s+)?(?:экран|экрана|скрин|скриншот|screen|screenshot)$/i.test(q)) return { kind: 'askscreen', bug: 1, text: 'Показать Claude кусок экрана: выдели мышью', hint: 'Enter — начать' };
-    if (q) return { kind: 'claude', bug: 1, text: `Спросить Claude: «${q.length > 60 ? q.slice(0, 60) + '…' : q}»`, hint: 'Enter — открыть чат, отправишь сам', q };
+    if (/^(?:про\s+|about\s+)?(?:the\s+|my\s+)?(?:экран|экрана|скрин|скриншот|screen|screenshot)$/i.test(q)) return { kind: 'askscreen', bug: 1, text: 'Показать Claude кусок экрана: выдели мышью', hint: 'Enter — начать' };
+    if (q) return { kind: 'claude', bug: 1, text: `Спросить Claude: «${q.length > 60 ? q.slice(0, 60) + '…' : q}»`, hint: 'Enter — открыть чат, отправка за тобой', q };
     if (!appMatches(t).length) return { kind: 'claude', bug: 1, text: 'Открыть Claude', hint: 'Enter — открыть', q: '' };
   }
-  if (/^(?:пометк[аи]|пометить(?:\s+снимок)?|снимок с пометками|стрелк[аи]|нарисовать на (?:снимке|экране)|помітк[аи]|mark(?:up)?)$/i.test(t)) return { kind: 'mark', ic: 'marker', text: 'Снимок с пометками: стрелка, рамка, подпись, размыть', hint: 'Enter — выделить область' };
+  if (/^(?:пометк[аи]|пометить(?:\s+снимок)?|снимок с пометками|стрелк[аи]|нарисовать на (?:снимке|экране)|помітк[аи]|mark(?:\s?up)?|annotate)$/i.test(t)) return { kind: 'mark', ic: 'marker', text: 'Снимок с пометками: стрелка, рамка, подпись, размыть', hint: 'Enter — выделить область' };
   if (/^(?:снимок|скриншот|скрин|знімок|screenshot|snip)$/i.test(t)) return { kind: 'snip', ic: 'crop', text: 'Снимок области', hint: 'Enter — выделить' };
-  if (/^(?:раздач[аи]|роздач[аі]|халява|что бесплатно|бесплатн\S*(?:\s+(?:игр\S*|ігр\S*))?|безкоштовн\S*(?:\s+ігр\S*)?|free(?:\s+games?)?)$/i.test(t)) {
+  if (/^(?:раздач[аи]|роздач[аі]|халява|что бесплатно|бесплатн\S*(?:\s+(?:игр\S*|ігр\S*))?|безкоштовн\S*(?:\s+ігр\S*)?|free(?:\s+games?)?|(?:game\s+)?giveaways?)$/i.test(t)) {
     const now = freeNow();
     return { kind: 'free', ic: 'gift', text: now.length ? `Бесплатно сейчас: ${cut(now.map((g) => g.title).join(', '), 60)}` : 'Раздачи игр: Epic и Steam', hint: 'Enter — открыть' };
   }
-  if (/^(?:телефон|(?:на|с)\s+телефона?|айфон|фото\s+с\s+телефона|phone|iphone)$/i.test(t)) return { kind: 'phone', ic: 'phone', text: 'Телефон: фото, файлы и текст в обе стороны', hint: 'Enter — показать код' };
-  if (NY.season() && /^(?:до\s+)?(?:нов(?:ый|ого)\s+год[а]?|нов(?:ий|ого)\s+р[іо]к[у]?|нг|салют|new\s+year)$/i.test(t)) return { kind: 'ny', ic: 'spark', text: NY.left() > 0 ? `До Нового года ${nyShort()}` : `С Новым ${NY.year()} годом!`, hint: 'Enter — отсчёт и салют' };
+  if (/^(?:телефон|(?:на|с)\s+телефона?|айфон|фото\s+с\s+телефона|(?:my\s+|from\s+(?:my\s+)?)?phone|iphone)$/i.test(t)) return { kind: 'phone', ic: 'phone', text: 'Телефон: фото, файлы и текст в обе стороны', hint: 'Enter — показать код' };
+  if (NY.season() && /^(?:до\s+)?(?:нов(?:ый|ого)\s+год[а]?|нов(?:ий|ого)\s+р[іо]к[у]?|нг|салют|(?:happy\s+)?new\s+year|fireworks?)$/i.test(t)) return { kind: 'ny', ic: 'spark', text: NY.left() > 0 ? `До Нового года ${nyShort()}` : `С Новым ${NY.year()} годом!`, hint: 'Enter — отсчёт и салют' };
   const c = calcTry(t);
   if (c) return { kind: 'calc', ic: 'gauge', text: c.text, hint: c.value ? 'Enter — скопировать' : '', value: c.value };
   if (again) return filesQuick(t);
@@ -798,7 +804,7 @@ function quickRun() {
     S.reminders.push(q.r); store.set('reminders', S.reminders);
     done('reminder'); toast('bell', 'Напомню', remWhen(q.r.at), null); return true;
   }
-  if (q.kind === 'tr') { quickTranslate(q.src); return true; }
+  if (q.kind === 'tr') { quickTranslate(q.src, q.to); return true; }
   if (q.kind === 'files') { if (!S.files || !S.files.done || !q.find) return true; if (el) el.value = q.find; return false; }      // нет такого — Google
   if (q.kind === 'bri') { done('bri ' + q.v); brightnessAll(q.v); return true; }
   if (q.kind === 'place') { done('place'); placeGo(q.id); return true; }
@@ -815,16 +821,19 @@ function quickRun() {
   if (q.kind === 'askscreen') { done('askscreen'); setTimeout(() => invoke('snip_start', { mode: 'ask' }), 150); return true; }
   if (q.kind === 'claude') { if (el) el.value = ''; S.quick = null; tellClaude(q.q, 'quick'); return true; }
   // Открыла страницу — она остаётся, пока он не нажмёт Esc или другое окно (как сама строка).
+  if (q.kind === 'intro') { if (el) el.value = ''; S.quick = null; quickSession = false; typing(false); actions['intro-start'](); return true; }
+  if (q.kind === 'lang') { if (el) el.value = ''; S.quick = null; go('settings', true); return true; }
   if (['free', 'ny', 'phone', 'checkup', 'play', 'report'].includes(q.kind)) { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
   if (q.kind === 'app') { launchStart(q.app); return true; }
   return false;
 }
-async function quickTranslate(src) {
-  const tr = S.quickTr && S.quickTr.src === src ? S.quickTr : null;
+async function quickTranslate(src, to) {
+  const tr = S.quickTr && S.quickTr.src === src && S.quickTr.to === to ? S.quickTr : null;
   if (tr && tr.busy) return;
   if (tr && tr.out && !tr.failed) { ownCopy = tr.out; invoke('copy_text', { text: tr.out }); tr.copied = true; askShow(); return; }
-  S.quickTr = { src, out: 'Перевожу…', busy: true }; askShow();
-  try { const [out] = await translate(src); S.quickTr = { src, out }; markDone('tr'); } catch (e) { S.quickTr = { src, out: 'Перевод не удался: ' + trWhy(e), failed: true }; }
+  S.quickTr = { src, to, out: 'Перевожу…', busy: true }; askShow();
+  if (to && to !== HOME) store.set('trTo', { ...store.get('trTo', {}), said: to });      // второй язык: дальше английское — на него
+  try { const [out] = await translate(src, false, to); S.quickTr = { src, to, out }; markDone('tr'); } catch (e) { S.quickTr = { src, to, out: 'Перевод не удался: ' + trWhy(e), failed: true }; }
   invoke('note', { text: 'quick translated ' + !S.quickTr.failed });
   askShow();
 }
@@ -866,7 +875,7 @@ function hexColor(t) {
 }
 function foreignText(t) {
   const letters = (t.match(/\p{L}/gu) || []).length, latin = (t.match(/[a-z]/gi) || []).length;
-  return t.length >= 12 && letters >= 8 && latin / letters > 0.85 && (t.match(/\s+/g) || []).length >= 2
+  return t.length >= 12 && letters >= 8 && (EN ? !isEnglish(t) : latin / letters > 0.85) && (t.match(/\s+/g) || []).length >= 2
     && !/(https?:\/\/|www\.|@\w+\.\w|[{}<>=;$`|\\_]|--|\s-\w\b|^[a-z]:|^\/|\.(exe|dll|js|py|json|txt|png|jpg)\b)/i.test(t);
 }
 // Что подсказать по скопированному тексту: сумма в своей валюте, цвет, ответ примера, перевод.
@@ -913,7 +922,7 @@ function shotText(text) {
   const t = String(text || '').replace(/[ \t]+/g, ' ').trim();
   const letters = (t.match(/\p{L}/gu) || []).length, latin = (t.match(/[a-z]/gi) || []).length, words = (t.match(/[a-z]{2,}/gi) || []).length;
   const one = t.replace(/\s+/g, ' ');
-  const tr = letters >= 16 && words >= 4 && latin / letters >= 0.7
+  const tr = letters >= 16 && (EN ? !isEnglish(t) : words >= 4 && latin / letters >= 0.7)
     ? { kind: 'tr', ic: 'translate', shot: true, title: 'Перевести скриншот? ' + (one.length > 30 ? one.slice(0, 30) + '…' : one), sub: 'текст распознан на этом ПК · в сервис перевода уйдёт, только если нажмёшь', src: t.slice(0, 1500), cut: t.length > 1500 }
     : null;
   return { t, letters, tr };
@@ -1214,10 +1223,16 @@ function pageGame() {
 /* ---------- напоминания ---------- */
 // «в 18:00 позвонить маме», «через 20 мин выключить плиту», «завтра в 9 отправить письмо».
 function parseReminder(raw) {
-  let text = raw.trim().replace(/^напомни(ть)?( мне)?[,:]?\s*/i, ''), at = null;
+  let text = raw.trim().replace(/^(?:напомни(ть)?( мне)?|remind(?:\s+me)?)[,:]?\s*/i, ''), at = null;
   const now = new Date();
-  let m = text.match(/через\s+(\d+)\s*(сек|мин|час|ч)\S*/i);
-  if (m) at = now.getTime() + Number(m[1]) * (/^сек/i.test(m[2]) ? 1e3 : /^мин/i.test(m[2]) ? 60e3 : 3600e3);
+  let m = text.match(/через\s+(\d+)\s*(сек|мин|час|ч)\S*/i) || (EN && text.match(/\bin\s+(\d+|an?)\s*(s|m|h)(?:ec\w*|in\w*|rs?|ours?)?\b/i));
+  if (m) at = now.getTime() + (Number(m[1]) || 1) * (/^[сs]/i.test(m[2]) ? 1e3 : /^[мm]/i.test(m[2]) ? 60e3 : 3600e3);
+  else if (EN && (m = text.match(/(tomorrow\s+)?\bat\s+(\d{1,2})(?:[:.](\d{2}))?\s*([ap])?\.?(?:m\b\.?)?(\s+tomorrow)?/i))) {
+    const d = new Date(now), half = (m[4] || '').toLowerCase(), hour = Number(m[2]) % (half ? 12 : 24) + (half === 'p' ? 12 : 0);
+    d.setHours(hour, Number(m[3] || 0), 0, 0);
+    if (m[1] || m[5] || d <= now) d.setDate(d.getDate() + 1);
+    if (Number(m[2]) < 24 && Number(m[3] || 0) < 60) at = d.getTime();
+  }
   else if ((m = text.match(/(завтра\s+)?в\s+(\d{1,2})(?:[:.](\d{2}))?(?:\s*(?:часов|часа|час|ч)(?![а-яё]))?/i))) {
     const d = new Date(now); d.setHours(Number(m[2]), Number(m[3] || 0), 0, 0);
     if (m[1] || d <= now) d.setDate(d.getDate() + 1);
@@ -1225,6 +1240,7 @@ function parseReminder(raw) {
   }
   if (!at) return null;
   text = text.replace(m[0], ' ').replace(/\s+/g, ' ').trim();
+  if (EN) text = text.replace(/^to\s+/i, '');
   return { id: 'r' + Date.now(), at, text: text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Напоминание' };
 }
 const remWhen = (at) => { const d = new Date(at), t = new Date(); const day = d.toDateString() === t.toDateString() ? 'сегодня' : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }); return `${day}, ${clock(d)}`; };
@@ -1295,7 +1311,7 @@ function pageScreen() {
       <div class="buttons wrap">${img ? act('cimg-mark', 'marker', r.kind === 'mark' ? 'Ещё пометки' : 'Пометить') + act('cimg-pin', 'pinned', 'Закрепить') : ''}${btn('snip-open', 'open', 'Открыть')}${btn('snip-folder', 'folder', 'Папка')}</div></div>`;
   } else if (r && r.kind === 'tr') {
     const done = r.out && !r.failed;
-    res = `<div class="res"><div class="res-head">${icon(r.failed ? 'info' : 'translate', 16)}<b>${done ? 'Перевод с экрана' : r.failed ? 'Перевод не удался' : 'Перевожу…'}</b><span>${done ? 'на ' + (LANG[r.to] || 'русский') : ''}</span></div>
+    res = `<div class="res"><div class="res-head">${icon(r.failed ? 'info' : 'translate', 16)}<b>${done ? 'Перевод с экрана' : r.failed ? 'Перевод не удался' : 'Перевожу…'}</b><span>${done ? 'на ' + langName(r.to || HOME) : ''}</span></div>
       ${done ? `<div class="res-text">${esc(r.out)}</div>` : ''}
       <div class="res-sub">${icon('text', 13)}${esc(r.text.replace(/\s+/g, ' ').slice(0, 160))}</div>
       <div class="buttons">${done ? btn('snip-tr-copy', 'copy', 'Скопировать перевод') : ''}${btn('snip-gt', 'globe', 'Google Переводчик')}${btn('snip-to-text', 'text', 'Оригинал в «Текст»')}</div></div>`;
@@ -1410,7 +1426,7 @@ listen('snip', (e) => {
 listen('snip-tr', (e) => {
   const p = e.payload || {};
   if (!S.snip || S.snip.kind !== 'tr' || (S.snip.text || '').trim() !== p.src) return;
-  S.snip = { ...S.snip, out: p.out || '', failed: !!p.failed, to: p.to || 'ru' };
+  S.snip = { ...S.snip, out: p.out || '', failed: !!p.failed, to: p.to || HOME };
   if (p.out && !p.failed) markDone('tr');
   render();
 });
@@ -1429,7 +1445,7 @@ async function translateText() {
   S.translating = true; S.textDone = 'Перевожу…'; render();
   try {
     const [done, to] = await translate(text);
-    S.text = done; store.set('text', S.text); S.textDone = `Переведено на ${LANG[to]}`; markDone('tr');
+    S.text = done; store.set('text', S.text); S.textDone = `Переведено на ${langName(to)}`; markDone('tr');
   } catch (e) {
     S.textDone = 'Перевод не удался: ' + trWhy(e);
     invoke('note', { text: 'translate error ' + e });
@@ -1567,7 +1583,7 @@ function dayOf(key) {
   return d || null;
 }
 function helloCheck(why) {
-  if (!S.helloOn || (isDemo && !dayTest)) return;
+  if (!S.helloOn || S.intro || (isDemo && !dayTest)) return;      // знакомство уже поздоровалось
   const now = new Date(), h = now.getHours(), key = dayKey(now);
   if (!dayTest && (h < 5 || h >= 23)) return;                     // ночью не здороваемся
   if (S.helloShown === key || (!dayTest && store.get('helloDay', '') === key)) return;
@@ -1637,14 +1653,14 @@ const doneText = (done) => {
 };
 // Claude рядом: день словами — те же цифры, что на карточке. Текст встаёт в поле чата, отправляет он сам
 // (и может стереть строки, которыми делиться не хочет). Сам Saar ничего никуда не отправляет.
-const TELL_TITLE = 'Откроется чат с Claude, текст о дне уже в поле. Поправишь и отправишь сам';
+const TELL_TITLE = 'Откроется чат с Claude, текст о дне уже в поле. Поправь, если нужно, и отправь';
 function dayStory(key) {
   const d = dayOf(key);
   if (!d || d.pc < 60) return '';
   const date = new Date(key + 'T12:00').toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
   const named = (map, n) => topOfMap(map, n).filter(([, s]) => s >= 60).map(([name, s]) => `${name} (${hm(s)})`).join(', ');
   const games = named(d.games, 3), apps = named(d.apps, 4), song = topOfMap(d.tracks, 1)[0], done = doneText(d.done).map((x) => x.replace(/\u00a0/g, ' '));
-  const lines = [`за компьютером ${hm(d.pc)}${d.first ? `, с ${d.first} до ${d.last}` : ''}`];
+  const lines = [`за компьютером ${hm(d.pc)}${d.first ? `, с ${clockOf(d.first)} до ${clockOf(d.last)}` : ''}`];
   if (d.game >= 60) lines.push(`игры ${hm(d.game)}${games ? ': ' + games : ''}`);
   if (d.music >= 60) lines.push(`музыка ${hm(d.music)}${song ? `, чаще всего «${song[0]}»` : ''}`);
   if (apps) lines.push(`больше всего времени: ${apps}`);
@@ -1694,7 +1710,7 @@ function pageDay(evening) {
       <div class="grow">
         <div class="day-cap">${icon('calendar', 13)}${esc(date.charAt(0).toUpperCase() + date.slice(1))}</div>
         <div class="day-big">${hm(d.pc)}</div>
-        <div class="sub">${icon('monitor', 14)}за компьютером${d.first ? ` · с ${esc(d.first)} до ${esc(d.last)}` : ''}</div>
+        <div class="sub">${icon('monitor', 14)}за компьютером${d.first ? ` · с ${esc(clockOf(d.first))} до ${esc(clockOf(d.last))}` : ''}</div>
       </div>
       ${weekChart(key)}
     </div>
@@ -1711,7 +1727,7 @@ function rainSoon(w) {
   if (!w) return '';
   if (w.rainIn != null) return `${w.t <= 0 ? 'снег' : 'дождь'} через ~${w.rainIn} мин`;
   const wet = w.hours.find((x, i) => i > 0 && x.pp >= 60);
-  return wet ? `${sky(wet.code)[1]} около ${pad(wet.h)}:00` : '';
+  return wet ? `${sky(wet.code)[1]} около ${hourText(wet.h)}` : '';
 }
 function pageHello(cur) {
   const w = S.weather, now = new Date(), t = w && w.days[0];
@@ -1736,18 +1752,18 @@ function pageHello(cur) {
     <div class="hl-top">
       <div class="hl-bug">${bugIcon(44, 'hello')}</div>
       <div class="grow"><div class="title">${esc(nyGreet() || greet())}</div><div class="sub">${icon('calendar', 14)}${esc(date.charAt(0).toUpperCase() + date.slice(1))}${S.city && w ? ` · ${esc(S.city.name)}` : ''}${nyDate()}</div>
-        ${rain ? `<div class="wx-soon wet">${icon(/снег/.test(rain) ? 'snow' : 'rain', 14)}${esc(rain)}</div>` : w ? `<div class="wx-soon">${icon('check', 14)}${sky(w.code, w.day)[1]}, без осадков в ближайшие часы</div>` : ''}</div>
+        ${rain ? `<div class="wx-soon wet">${icon(/снег|snow/i.test(rain) ? 'snow' : 'rain', 14)}${esc(rain)}</div>` : w ? `<div class="wx-soon">${icon('check', 14)}${sky(w.code, w.day)[1]}, без осадков в ближайшие часы</div>` : ''}</div>
       ${weather}
     </div>
     <div class="tiles ${tiles.length === 3 ? 'three' : 'two'}">${tiles.join('')}</div>
     ${freeRow()}
-    <div class="buttons"><button class="cap claude grow" data-a="claude-plan" data-v="${cur.id}" title="Откроется чат с Claude: погода и напоминания уже в поле. Поправишь и отправишь сам">${bugIcon(22, 'hello')}Спланировать ${eveNow() ? 'вечер' : 'день'} с Claude</button>
+    <div class="buttons"><button class="cap claude grow" data-a="claude-plan" data-v="${cur.id}" title="Откроется чат с Claude: погода и напоминания уже в поле. Поправь, если нужно, и отправь">${bugIcon(22, 'hello')}Спланировать ${eveNow() ? 'вечер' : 'день'} с Claude</button>
       <button class="cap" data-a="dismiss" data-v="${cur.id}">${icon('check', 16)}Хорошего ${eveNow() ? 'вечера' : 'дня'}</button></div>`;
 }
 function dayFoot() {
   if (S.dayOff) return '';
   const ask = S.confirm === 'day-clear', d = dayOf((S.day && S.day.date) || dayKey());
-  return `<div class="buttons tight"><span class="hint grow" title="Saar никуда не отправляет цифры. Claude увидит день, только если ты сам нажмёшь «Рассказать Claude» и отправишь">${icon('lock', 13)}Только на этом ПК</span>
+  return `<div class="buttons tight"><span class="hint grow" title="Saar никуда не отправляет цифры. Claude увидит день, только если нажать «Рассказать Claude» и отправить">${icon('lock', 13)}Только на этом ПК</span>
     ${d && d.pc >= 60 ? `<button class="cap small claude" data-a="claude-day" title="${TELL_TITLE}">${bugIcon(18, 'happy')}Рассказать Claude</button>` : ''}
     <button class="cap small" data-a="day-track">${icon('pause', 14)}Не считать</button>
     <button class="cap small ${ask ? 'ask' : ''}" data-a="day-clear">${icon('trash', 14)}${ask ? 'Стереть всё?' : 'Стереть'}</button></div>`;
@@ -1886,13 +1902,14 @@ const callOk = (a) => !S.callSkip.includes(a) && !MIC_TOOLS.test(a) && a.toLower
 const callNow = () => !!(S.sc.call && !S.game && S.callApp && S.micAt && Date.now() - S.micAt >= 4000);
 // Почему сообщения сейчас ждут (в капсулу не выходят, копятся в список): игра, запись экрана, фокус, созвон.
 function holdWhy() {
+  if (S.intro) return 'intro';
   if (S.game) return 'game';
   if (S.rec) return 'rec';
   if (S.sc.focus && focusNow()) return 'focus';
   if (callNow()) return 'call';
   return '';
 }
-const HOLD_TEXT = { game: 'за игру', rec: 'за запись экрана', focus: 'за фокус', call: 'за созвон' };
+const HOLD_TEXT = { intro: 'за знакомство', game: 'за игру', rec: 'за запись экрана', focus: 'за фокус', call: 'за созвон' };
 // Ждать кончилось — пришедшее за это время одной тихой строкой (после игры и записи — при сценарии «Игра»).
 function holdEnd(why) {
   const n = Math.min(S.held, S.msgs.length);
@@ -2199,7 +2216,7 @@ function pageFocusEnd(cur) {
   return `
     <div class="row">
       <div class="art bug-art">${bugIcon(40, 'stretch')}</div>
-      <div class="grow"><div class="title">Фокус окончен · ${durText(Math.round(t.total / 60000))}</div><div class="sub">${icon('bell', 14)}${n ? `пока работал, пришло ${msgsWord(n)}` : 'сообщений не было'} · пора размяться</div></div>
+      <div class="grow"><div class="title">Фокус окончен · ${durText(Math.round(t.total / 60000))}</div><div class="sub">${icon('bell', 14)}${n ? `за это время пришло ${msgsWord(n)}` : 'сообщений не было'} · пора размяться</div></div>
     </div>
     <div class="buttons">
       <button class="cap fill grow" data-a="focus-rest" data-v="${cur.id}">${icon('timer', 16)}Перерыв 5 минут</button>
@@ -2257,7 +2274,7 @@ function pageScenes() {
     : 'запусти игру один раз — Saar её запомнит';
   const e = S.eve, w = eveWindow(), night = sceneTest ? eveTestNight : eveNight();
   const eveState = S.screens && !S.screens.length ? 'монитор не отвечает по кабелю (DDC/CI) — яркость отсюда не поменять'
-    : night && e && e.on && !e.none ? (e.manual ? 'сегодня яркость выбрал ты — до утра не трогаю'
+    : night && e && e.on && !e.none ? (e.manual ? 'сегодня яркость твоя — до утра не трогаю'
       : `сейчас вечер · яркость ${!e.done ? (S.game ? 'убавлю после игры' : 'убавляется') : Object.keys(e.last || {}).length ? e.to + ' %' : `и так не выше ${e.to} %`} · утром в ${clock(w.morning)} как днём`)
     : `сегодня с ${clock(w.start)}${w.sunset ? ' (закат)' : ''} · утром в ${clock(w.morning)} как днём`;
   const f = focusNow();
@@ -2265,13 +2282,13 @@ function pageScenes() {
     : 'кнопкой ниже или словами «фокус 50» в строке Alt+Пробел') + (S.quietErr ? ' · уведомления самого Windows выключить не вышло' : '');
   const skip = S.callSkip.length ? ` · не созвон: ${S.callSkip.join(', ')}` : '';
   const callState = (callNow() ? `сейчас · ${S.callApp}${S.held ? ' · ' + waitMsgs(S.held) : ''}` : S.mic.app ? `микрофон занят: ${S.mic.app}` : 'начнётся сам, когда программа включит микрофон') + skip;
-  const eveFrom = S.eveFrom === 'sun' ? 'после заката' : `с ${S.eveFrom}:00`;
+  const eveFrom = S.eveFrom === 'sun' ? 'после заката' : `с ${hourText(S.eveFrom)}`;
   return `
     <div class="scenes">
       ${card('game', 'gamepad', 'Игра', 'Закрывает выбранные программы, сообщения ждут; потом вернёшь одной кнопкой', gameState,
         `<button class="cap small" data-a="page" data-v="game">${icon('sliders', 14)}Что закрывать</button>`)}
       ${card('evening', 'moon', 'Вечер', `Яркость мониторов ${eveFrom} плавно до ${S.eveBri}\u00a0%, утром как днём`, eveState,
-        `<button class="cap small" data-a="eve-bri" aria-label="До какой яркости">${icon('sun', 14)}${S.eveBri} %</button><button class="cap small" data-a="eve-from" aria-label="Когда начинать">${icon('sunset', 14)}${S.eveFrom === 'sun' ? 'После заката' : `С ${S.eveFrom}:00`}</button>`)}
+        `<button class="cap small" data-a="eve-bri" aria-label="До какой яркости">${icon('sun', 14)}${S.eveBri} %</button><button class="cap small" data-a="eve-from" aria-label="Когда начинать">${icon('sunset', 14)}${S.eveFrom === 'sun' ? 'После заката' : `С ${hourText(S.eveFrom)}`}</button>`)}
       ${card('focus', 'focus', 'Фокус', 'Пока идёт таймер, сообщения ждут и сам Windows молчит; потом жучок зовёт размяться', focusState,
         f ? `<button class="cap small" data-a="tab" data-v="${f.id}">${icon('timer', 14)}Открыть таймер</button>` : [25, 50, 90].map((m) => `<button class="cap small" data-a="focus-start" data-v="${m}">${icon('focus', 14)}${m} мин</button>`).join(''))}
       ${card('call', 'mic', 'Созвон', 'Микрофон занят — островок сжимается до значка, сообщения ждут в нём до конца, музыка тише', callState + duckState(), duckActs() + (S.callSkip.length ? `<button class="cap small" data-a="call-unskip">${icon('restart', 14)}Считать все программы</button>` : ''))}
@@ -2398,11 +2415,11 @@ function pageFresh() {
   const art = img ? `<img class="art fresh-img" src="${img.url}" alt="">` : f.hex ? `<div class="art tipcolor" style="background:${f.hex}"></div>` : `<div class="art">${icon(f.ic || 'clip', 26)}</div>`;
   const title = img ? 'Снимок в буфере' : f.title || (f.kind === 'link' ? 'Ссылка в буфере' : 'Скопировано');
   const sub = img ? `${img.w}×${img.h}${f.text ? ' · на снимке есть текст' : ''}` : cut(one, 150);
-  const acts = f.acts.map((a, i) => `<button class="cap ${i ? '' : 'fill grow'}" data-a="fresh" data-v="${esc(a.id)}">${a.text ? `<b>${esc(a.text)}</b>` : icon(a.ic, 16)}${esc(a.text ? a.label.replace(/^Скопировать\s*/, '') : a.label)}</button>`).join('');
+  const acts = f.acts.map((a, i) => `<button class="cap ${i ? '' : 'fill grow'}" data-a="fresh" data-v="${esc(a.id)}">${a.text ? `<b>${esc(a.text)}</b>` : icon(a.ic, 16)}${esc(a.text ? a.label.replace(/^(?:Скопировать|Copy)\s*/, '') : a.label)}</button>`).join('');
   return `
     <div class="row">${art}<div class="grow"><div class="title">${esc(title)}</div><div class="sub wrap">${esc(sub)}</div></div></div>
     <div class="buttons wrap">${acts}</div>
-    <div class="hint pad">${icon('clock', 13)}${ago < 1 ? 'только что' : `${ago} мин назад`} · карточка открылась на этом, потому что ты только что ${img ? 'снял экран' : 'скопировал'} · «Главная» — вкладкой сверху</div>`;
+    <div class="hint pad">${icon('clock', 13)}${ago < 1 ? 'только что' : `${ago} мин назад`} · карточка открылась здесь, потому что ${img ? 'снимок экрана' : 'скопированное'} — самое свежее · «Главная» — вкладкой сверху</div>`;
 }
 
 // Быстрая строка с готовым текстом (из подсказки жучка, из «?»).
@@ -3051,7 +3068,7 @@ function signature(list, cur) {
     JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
-    mixSig(), duckSig(), liveSig(), coachSig(), placesSig(),
+    mixSig(), duckSig(), liveSig(), coachSig(), placesSig(), introSig(),
     S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
     S.tel.state, S.tel.link, S.tel.why, S.telNear.map((n) => n.name + n.on), S.telMore, S.telBusy, S.telMsg, S.telGot.length, S.telIn && [S.telIn.id, S.telIn.n], S.telTexts, Object.keys(S.telTook).length,
   ]);
@@ -3137,7 +3154,7 @@ function motion(cur, page) {
     lastFace = face;
   }
   const body = card.querySelector('.body');
-  const pageKey = S.mode === 'open' ? page + '|' + (page === 'act' && cur ? cur.id : '') : '';
+  const pageKey = S.mode === 'open' ? page + '|' + (page === 'act' && cur ? cur.id : '') + (introHere(cur, page) ? S.intro.step : '') : '';
   if (body && pageKey && pageKey !== lastPageKey) {
     body.classList.add('swap');
     body.querySelectorAll('.dock, .hours, .presets, .row').forEach((group) => [...group.children].forEach((el, i) => el.style.setProperty('--i', i)));
@@ -3201,6 +3218,8 @@ function compactHTML(cur) {
     [ic, label, val] = liveCapsule();
   } else if (cur.kind === 'call') {
     ic = icon(S.mic.muted ? 'micoff' : 'mic'); label = ''; val = '<span data-b="callt"></span>';
+  } else if (cur.kind === 'notice' && cur.n.key === 'intro') {
+    ic = bugIcon(18, 'hello'); label = esc(cur.n.title); val = icon('chev', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'hint') {
     ic = bugIcon(18, 'curious'); label = esc(cur.n.title); val = icon('info', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'msg' && cur.n.held && S.msgs[0]) {
@@ -3555,6 +3574,7 @@ function pageSettings() {
   return `
     <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}${S.ownMb ? ` · занимает ${S.ownMb} МБ памяти${S.mini.id ? ' вместе с окном сайта' : ''}${S.idle.calm ? `, а без дела ${S.idle.calm[0]}` : ''}` : ''}</small></span>${updButton(false)}${updBar()}</div>
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
+    ${introSets()}
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок<small>или колесом мыши над островком: вверх — спрятать, вниз — раскрыть</small></span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы, «claude …»<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
@@ -3562,7 +3582,7 @@ function pageSettings() {
     ${filesSet()}
     ${wordsSet()}
     ${readSet()}
-    <div class="set">${icon('clip', 18)}<span class="grow">Капля с действиями<small>скопировал, снял экран, скачал — рядом с островком кнопки: перевести, Claude, в заметку, на полку; сумма — в моей валюте (кнопка рядом)</small></span><button class="cap small" data-a="home-cur" aria-label="Моя валюта: сменить" title="Моя валюта: в неё переводятся суммы из буфера">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Капля с действиями"><i></i></button></div>
+    <div class="set">${icon('clip', 18)}<span class="grow">Капля с действиями<small>текст скопирован, экран снят, файл скачан — рядом с островком кнопки: перевести, Claude, в заметку, на полку; сумма — в моей валюте (кнопка рядом)</small></span><button class="cap small" data-a="home-cur" aria-label="Моя валюта: сменить" title="Моя валюта: в неё переводятся суммы из буфера">${homeCur()} ${CUR_SIGN[homeCur()] || ''}</button><button class="switch ${S.tips ? 'on' : ''}" data-a="tips" role="switch" aria-checked="${S.tips}" aria-label="Капля с действиями"><i></i></button></div>
     <div class="set">${icon('sunrise', 18)}<span class="grow">Утро: погода, напоминания и заряд мыши<small>при первом включении за день, тихо в капсуле</small></span><button class="switch ${S.helloOn ? 'on' : ''}" data-a="hello-on" role="switch" aria-checked="${S.helloOn}" aria-label="Утренняя сводка"><i></i></button></div>
     <div class="set">${icon('chart', 18)}<span class="grow">Вечер: «День в цифрах»<small>${S.dayOff ? 'подсчёт выключен — включается на странице «Сегодня»' : 'время за ПК, в играх и с музыкой · считается только на этом ПК'}</small></span><button class="cap small" data-a="eve-at" aria-label="Во сколько показывать итоги">${icon('clock', 14)}${S.eveAt}:00</button><button class="switch ${S.eveOn ? 'on' : ''}" data-a="eve-on" role="switch" aria-checked="${S.eveOn}" aria-label="Вечерние итоги"><i></i></button></div>
     <div class="set">${icon('clock', 18)}<span class="grow">Перерывы: жучок напомнит размяться<small>${S.breakOn ? `после ${hm(S.breakEvery * 60)} за компьютером без перерыва · молчит в играх, звонках и кино` : 'выключено'}</small></span><button class="cap small" data-a="break-every" aria-label="Через сколько напоминать">${icon('timer', 14)}${hmShort(S.breakEvery * 60)}</button><button class="switch ${S.breakOn ? 'on' : ''}" data-a="break-on" role="switch" aria-checked="${S.breakOn}" aria-label="Напоминать о перерывах"><i></i></button></div>
@@ -3571,7 +3591,7 @@ function pageSettings() {
     <div class="set">${icon('bell', 18)}<span class="grow">Сообщения из мессенджеров в островке<small>${esc(msgSub())}${S.msgMute.length ? ` · скрыто программ: ${S.msgMute.length}` : ''}</small></span>${S.msgMute.length ? '<button class="cap small" data-a="msg-unmute">Показывать все</button>' : ''}${S.msgOn && S.msgAccess === 'denied' ? `<button class="cap small" data-a="msg-settings">${icon('gear', 14)}Параметры</button>` : ''}<button class="switch ${S.msgOn ? 'on' : ''}" data-a="msg-on" role="switch" aria-checked="${S.msgOn}" aria-label="Сообщения из мессенджеров"><i></i></button></div>
     ${coachSet()}
     <div class="set">${icon('wand', 18)}<span class="grow">Сценарии: игра, вечер, фокус, созвон<small>что Saar делает сам — включить и выключить по одному</small></span><button class="cap small" data-a="page" data-v="scenes">${icon('chev', 14)}Открыть</button></div>
-    <div class="set">${bugIcon(20, 'curious')}<span class="grow">Подсказки жучка<small>не чаще раза в день — функция, которой ты ещё не пользовался; знакомое не повторяет</small></span><button class="switch ${S.hintsOn ? 'on' : ''}" data-a="hints" role="switch" aria-checked="${S.hintsOn}" aria-label="Подсказки жучка"><i></i></button></div>
+    <div class="set">${bugIcon(20, 'curious')}<span class="grow">Подсказки жучка<small>не чаще раза в день — функция, до которой ещё не дошли руки; знакомое не повторяет</small></span><button class="switch ${S.hintsOn ? 'on' : ''}" data-a="hints" role="switch" aria-checked="${S.hintsOn}" aria-label="Подсказки жучка"><i></i></button></div>
     <div class="set">${icon('drop', 18)}<span class="grow">Движение: жидкие формы, пружина, танец под музыку<small>${motionSub()}</small></span><button class="switch ${Motion.on() ? 'on' : ''}" data-a="motion" role="switch" aria-checked="${Motion.on()}" aria-label="Движение островка"><i></i></button></div>
     ${reportSet()}
     <div class="buttons"><span class="grow"></span><button class="cap small" data-a="quit">${icon('x', 14)}Выйти из Saar</button></div>`;
@@ -3590,7 +3610,7 @@ function pageWeather() {
   const line = hs.map((h, i) => `${(i + 0.5) * 100},${yOf(h.t).toFixed(1)}`).join(' ');
   const hours = `<div class="wx-hours">
       <svg viewBox="0 0 ${hs.length * 100} 64" preserveAspectRatio="none" aria-hidden="true"><polygon points="50,64 ${line} ${hs.length * 100 - 50},64"/><polyline points="${line}"/></svg>
-      ${hs.map((h, i) => `<div class="wx-h" style="--y:${yOf(h.t).toFixed(1)}px"><b>${deg(h.t)}</b><i></i><span class="wx-sky">${icon(sky(h.code, h.day)[0], 17)}</span><span>${i ? pad(h.h) + ':00' : 'сейчас'}</span><small>${h.pp >= 20 ? icon('drop', 10) + h.pp + '%' : ''}</small></div>`).join('')}
+      ${hs.map((h, i) => `<div class="wx-h" style="--y:${yOf(h.t).toFixed(1)}px"><b>${deg(h.t)}</b><i></i><span class="wx-sky">${icon(sky(h.code, h.day)[0], 17)}</span><span>${i ? hourText(h.h) : 'сейчас'}</span><small>${h.pp >= 20 ? icon('drop', 10) + h.pp + '%' : ''}</small></div>`).join('')}
     </div>`;
   // Неделя: полоска показывает, где диапазон дня лежит внутри диапазона всей недели.
   const ds = w.days.slice(0, 7), wlo = Math.min(...ds.map((d) => d.min)), whi = Math.max(...ds.map((d) => d.max)), span = whi - wlo || 1;
@@ -3610,12 +3630,12 @@ function pageWeather() {
       <div>
         ${hours}
         <div class="wx-facts">
-          ${fact('wind', 'Ветер', Math.round(w.wind) + ' м/с')}
+          ${fact('wind', 'Ветер', UNITS.mph ? Math.round(w.wind * 2.237) + ' mph' : Math.round(w.wind) + ' м/с')}
           ${fact('drop', 'Влажность', w.hum != null ? Math.round(w.hum) + '%' : '—')}
-          ${fact('gauge', 'Давление', w.press != null ? Math.round(w.press * 0.75006) + ' мм' : '—')}
+          ${fact('gauge', 'Давление', w.press == null ? '—' : UNITS.f ? (w.press * 0.02953).toFixed(2) + ' inHg' : EN ? Math.round(w.press) + ' hPa' : Math.round(w.press * 0.75006) + ' мм')}
           ${fact('sun', 'УФ-индекс', uv)}
-          ${fact('rain', 'Осадки', w.rain != null ? w.rain.toFixed(1).replace('.', ',') + ' мм' : '—')}
-          ${fact('sunrise', 'Солнце', w.rise && w.set ? clock(new Date(w.rise)) + '–' + clock(new Date(w.set)) : '—')}
+          ${fact('rain', 'Осадки', w.rain == null ? '—' : UNITS.f ? (w.rain / 25.4).toFixed(2) + ' in' : w.rain.toFixed(1).replace('.', ',') + ' мм')}
+          ${fact('sunrise', 'Солнце', w.rise && w.set ? [w.rise, w.set].map((t) => clock(new Date(t)).replace(/ [AP]M/, '')).join('–') : '—')}
         </div>
       </div>
       <div class="wx-week"><div class="wx-cap">${icon('calendar', 13)}Неделя<span class="grow"></span>мин · макс</div>${days}</div>
@@ -3671,6 +3691,7 @@ function pageAdd() {
 }
 
 function cardHTML(list, cur, page) {
+  if (introHere(cur, page)) return introCard();
   const body = page === 'act' ? pageAct(cur) : page === 'new' ? pageNew() : page === 'weather' ? pageWeather()
     : page === 'city' ? pageCity() : page === 'pc' ? pagePc() : page === 'add' ? pageAdd()
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
@@ -3705,7 +3726,7 @@ function update(list = stack(), cur = topOf(list)) {
   if (cur && cur.kind === 'timer') {
     const t = cur.t;
     set('left', fmt(leftOf(t)));
-    set('until', (t.end ? `до ${clock(new Date(t.end))}` : 'на паузе') + (/^Таймер на /.test(t.name) ? '' : ` · ${t.name}`));
+    set('until', (t.end ? `до ${clock(new Date(t.end))}` : 'на паузе') + (/^(?:Таймер на|Timer for) /.test(t.name) ? '' : ` · ${t.name}`));
     width('tbar', progressOf(cur));
   } else if (cur && cur.kind === 'media' && S.media && S.media.duration_ms) {
     const m = S.media;
@@ -3823,6 +3844,7 @@ function setMode(mode) {
   if (mode === S.mode) return;
   if ((mode === 'open') !== (S.mode === 'open')) invoke('stats_watch', { on: mode === 'open' });
   island.dataset.from = S.mode;
+  introMode(S.mode, mode);
   S.mode = mode;
   if (mode !== 'compact') { S.toast = null; S.drop = null; S.dropHover = null; }
   if (mode !== 'open') { S.page = null; typing(false); tipDone(); filesClose(); plClose(); }
@@ -3957,6 +3979,7 @@ const actions = {
   ...LIVE_ACTS,
   ...COACH_ACTS,
   ...PLACE_ACTS,
+  ...INTRO_ACTS,
   'rec-start': () => {
     if (S.rec || S.recBusy) return;
     if (!T) { S.rec = { at: Date.now(), audio: S.recAudio }; S.current = 'rec'; setMode('compact'); return; }
@@ -3966,7 +3989,7 @@ const actions = {
   },
   'rec-stop': () => {
     if (!S.rec || S.recBusy) return;
-    if (!T) { S.recLast = { ok: true, secs: (Date.now() - S.rec.at) / 1000, size: 12.4e6, path: 'C:\\Users\\Andrii\\Videos\\Saar\\Saar 2026-12-19 18-40-02.mp4', audio: S.rec.audio }; S.rec = null; S.current = null; render(); return; }
+    if (!T) { S.recLast = { ok: true, secs: (Date.now() - S.rec.at) / 1000, size: 12.4e6, path: 'C:\\Users\\me\\Videos\\Saar\\Saar 2026-12-19 18-40-02.mp4', audio: S.rec.audio }; S.rec = null; S.current = null; render(); return; }
     S.recBusy = true; render();
     invoke('rec_stop');
   },
@@ -4191,7 +4214,7 @@ const actions = {
     S.reminders.push(r); store.set('reminders', S.reminders); S.remError = false; el.value = ''; render();
   },
   'rem-del': (v) => { S.reminders = S.reminders.filter((r) => r.id !== v); store.set('reminders', S.reminders); render(); },
-  snip: (v) => { setMode('compact'); invoke('snip_start', { mode: v }); if (!T) { S.snip = v === 'color' ? { kind: v, ok: true, text: '#F0A07C' } : v === 'tr' ? { kind: v, ok: true, text: 'The quick brown fox jumps over the lazy dog.', out: 'Быстрая коричневая лиса перепрыгивает через ленивую собаку.', to: 'ru' } : v === 'text' || v === 'qr' ? { kind: v, ok: true, text: v === 'qr' ? 'https://github.com/LGF5411/Saar' : 'Пример распознанного текста.\nВторая строка с экрана.' } : { kind: v, ok: true, path: 'C:\\Users\\Andrii\\Pictures\\Saar\\Saar 2026-12-18 21-50-05.png', w: 1920, h: 1080 }; S.page = 'screen'; setMode('open'); } },
+  snip: (v) => { setMode('compact'); invoke('snip_start', { mode: v }); if (!T) { S.snip = v === 'color' ? { kind: v, ok: true, text: '#F0A07C' } : v === 'tr' ? { kind: v, ok: true, text: 'The quick brown fox jumps over the lazy dog.', out: 'Быстрая коричневая лиса перепрыгивает через ленивую собаку.', to: 'ru' } : v === 'text' || v === 'qr' ? { kind: v, ok: true, text: v === 'qr' ? 'https://github.com/LGF5411/Saar' : 'Пример распознанного текста.\nВторая строка с экрана.' } : { kind: v, ok: true, path: 'C:\\Users\\me\\Pictures\\Saar\\Saar 2026-12-18 21-50-05.png', w: 1920, h: 1080 }; S.page = 'screen'; setMode('open'); } },
   'snip-open': () => { if (S.snip && S.snip.path) invoke('launch_app', { path: S.snip.path }); },
   'snip-folder': () => { if (S.snip && S.snip.path) invoke('launch_app', { path: S.snip.path.replace(/[\\/][^\\/]*$/, '') }); },
   'snip-link': () => { if (S.snip && isLink(S.snip.text)) invoke('launch_app', { path: S.snip.text.trim() }); },
@@ -4406,7 +4429,7 @@ const actions = {
     try {
       const hit = await findCity(name);
       if (!hit) { S.cityError = `Не нашёл «${name}» — попробуй иначе`; return render(); }
-      S.city = hit; store.set('city', hit); S.weather = null; typing(false); S.page = 'weather'; loadWeather(); render();
+      S.city = { ...hit, own: true }; store.set('city', S.city); S.weather = null; typing(false); S.page = S.intro ? null : 'weather'; loadWeather(); render();
     } catch { S.cityError = 'Нет связи с сервисом погоды'; render(); }
   },
 };
@@ -4457,7 +4480,7 @@ island.addEventListener('mouseleave', () => {
   if (S.mode !== 'open') return;
   leaveTimer = setTimeout(() => {
     const cur = topOf();
-    const busy = typingOn || telHold() || (pageOf(cur) === 'act' && cur && cur.kind === 'alarm');
+    const busy = typingOn || telHold() || introHere(cur, pageOf(cur)) || (pageOf(cur) === 'act' && cur && cur.kind === 'alarm');
     if (S.mode === 'open' && !busy) setMode('compact');
   }, Math.max(900, graceUntil - Date.now()));
 });
@@ -4502,15 +4525,17 @@ listen('clip', (e) => {
 
 // Alt+Пробел: открыть «Главную» и сразу печатать. Ушёл в другое окно — карточка сворачивается.
 let quickSession = false;
-listen('quick', () => {
+function quickOpen() {
   quickSession = true;
+  introLine = !!S.intro;
   used('quick');
   loadApps();
   if (S.mode !== 'open') setMode('open');
   go('home');
   typingOn = false; typing(true);
   setTimeout(() => { const el = $('#ask'); if (el) { el.focus(); el.select(); askShow(); } }, 60);
-});
+}
+listen('quick', quickOpen);
 window.addEventListener('blur', () => {
   if (!quickSession) return;
   quickSession = false;
@@ -4571,13 +4596,13 @@ function demo() {
     S.clips = ['https://github.com/LGF5411/saar', 'Привет! Это вторая строка из истории буфера обмена — длинный текст обрезается, чтобы список оставался аккуратным.', '#ffb340'];
     S.mic = { app: 'Lobby', apps: ['Lobby'], muted: false }; S.callApp = 'Lobby';
     S.shelf = [
-      { path: 'C:\\Users\\Andrii\\Pictures\\saar-island-v3.png', name: 'saar-island-v3.png', size: 1843200 },
-      { path: 'C:\\Users\\Andrii\\Videos\\Lobby-Battle-v5.mp4', name: 'Lobby-Battle-v5.mp4', size: 48234496 },
-      { path: 'C:\\Users\\Andrii\\Documents\\CV Andrii 2026.pdf', name: 'CV Andrii 2026.pdf', size: 312000 },
-      { path: 'C:\\Users\\Andrii\\Downloads\\Kontora.zip', name: 'Kontora.zip', size: 5400000 },
-      { path: 'C:\\Users\\Andrii\\Desktop\\Saar', name: 'Saar', size: 0, dir: true },
-      { path: 'C:\\Users\\Andrii\\Music\\demo-beat.wav', name: 'demo-beat.wav', size: 9100000 },
-      { path: 'C:\\Users\\Andrii\\Downloads\\old-draft.fig', name: 'old-draft.fig', size: 0, missing: true },
+      { path: 'C:\\Users\\me\\Pictures\\saar-island-v3.png', name: 'saar-island-v3.png', size: 1843200 },
+      { path: 'C:\\Users\\me\\Videos\\Lobby-Battle-v5.mp4', name: 'Lobby-Battle-v5.mp4', size: 48234496 },
+      { path: 'C:\\Users\\me\\Documents\\CV 2026.pdf', name: 'CV 2026.pdf', size: 312000 },
+      { path: 'C:\\Users\\me\\Downloads\\Kontora.zip', name: 'Kontora.zip', size: 5400000 },
+      { path: 'C:\\Users\\me\\Desktop\\Saar', name: 'Saar', size: 0, dir: true },
+      { path: 'C:\\Users\\me\\Music\\demo-beat.wav', name: 'demo-beat.wav', size: 9100000 },
+      { path: 'C:\\Users\\me\\Downloads\\old-draft.fig', name: 'old-draft.fig', size: 0, missing: true },
     ];
     S.running = [{ name: 'Figma', path: 'figma.exe' }, { name: 'Chrome', path: 'chrome.exe' }, { name: 'Code', path: 'code.exe' }];
     S.apps = ['Steam', 'Telegram', 'Discord', 'Spotify', 'Блокнот', 'Калькулятор', 'Steam VR', 'Logitech G HUB', 'Telegram Desktop Beta'].map((name, i) => ({ name, id: 'demo' + i }));
@@ -4626,6 +4651,11 @@ setInterval(loadWeather, 15 * 60e3);
   try { boot = await invoke('boot'); } catch {}
   if (!T) document.documentElement.classList.add('demo');
   selftest = !!(boot && boot.selftest); S.version = (boot && boot.version) || '';
+  if (EN) {
+    const r = (boot && boot.region) || {};
+    Object.assign(UNITS, { f: !!r.inches, mph: !!r.inches || r.country === 'GB', h12: !!r.hours12 });
+    if (r.country) store.set('trTo', { ...store.get('trTo', {}), land: r.country });
+  }
   // Просмотр в браузере: ?hello — утро, ?evening — вечер (как проверка на GitHub с SAAR_DAY_TEST).
   const qs = new URLSearchParams(location.search);
   dayTest = !!(boot && boot.dayTest) || (!T && (qs.has('hello') || qs.has('evening')));
@@ -4668,6 +4698,8 @@ setInterval(loadWeather, 15 * 60e3);
   ckStart();
   if (!T) telDemoStart();
   if (S.msgOn && T) msgEnable(true);
+  introStart(!!(boot && boot.firstRun) || (!T && qs.has('intro')));
+  langBack();
   // Первое включение за день: Saar запустился вместе с Windows — поздороваться (если сегодня ещё не здоровался).
   if (T || qs.has('hello')) setTimeout(() => helloCheck('start'), T ? 2500 : 300);
   if (dayTest && (T || qs.has('evening'))) setTimeout(() => eveningCheck(true), T ? 30000 : 600);

@@ -18,9 +18,9 @@ function placesQuick(t) {
   const exact = plFind(t);
   if (exact) return plPlank(exact);
   let m;
-  if (/^(?:рабочие\s+места|места|робочі\s+місця|місця|workspaces?|places)$/i.test(t)) return { kind: 'places', ic: 'windows', text: S.places.length ? `Рабочие места: ${cut(S.places.map((p) => p.name).join(', '), 60)}` : 'Рабочие места: окна сами встанут, как ты их расставил', hint: 'Enter — открыть' };
-  if (/^(?:верни|вернуть|поверни)\s+(?:окна|вікна|как\s+было|як\s+було)(?:\s+(?:как\s+было|на\s+место|як\s+було))?$/i.test(t)) return { kind: 'placeback', ic: 'restart', text: 'Вернуть окна, как стояли', hint: S.pl.back ? 'Enter — вернуть' : 'ещё ничего не переставлял' };
-  if ((m = t.match(/^(?:запомни(?:ть)?|запам['’]ятай|save|новое|нове)\s+(?:(?:рабочее\s+|робоче\s+)?(?:место|місце|place|workspace)|(?:окна|вікна|windows)(?:\s+(?:как|як|as))?)(?:\s+(.*))?$/i))) {
+  if (/^(?:рабочие\s+места|места|робочі\s+місця|місця|workspaces?|(?:my\s+)?places|layouts?)$/i.test(t)) return { kind: 'places', ic: 'windows', text: S.places.length ? `Рабочие места: ${cut(S.places.map((p) => p.name).join(', '), 60)}` : 'Рабочие места: окна сами встанут, как ты их расставил', hint: 'Enter — открыть' };
+  if (/^(?:(?:верни|вернуть|поверни)\s+(?:окна|вікна|как\s+было|як\s+було)(?:\s+(?:как\s+было|на\s+место|як\s+було))?|(?:restore|undo)\s+(?:my\s+)?windows|(?:put|bring)\s+(?:my\s+|the\s+)?windows\s+back)$/i.test(t)) return { kind: 'placeback', ic: 'restart', text: 'Вернуть окна, как стояли', hint: S.pl.back ? 'Enter — вернуть' : 'ещё ничего не переставлял' };
+  if ((m = t.match(/^(?:запомни(?:ть)?|запам['’]ятай|save|remember|new|новое|нове)\s+(?:(?:рабочее\s+|робоче\s+|this\s+)?(?:место|місце|place|workspace)|(?:my\s+|the\s+)?(?:окна|вікна|windows)(?:\s+(?:как|як|as))?)(?:\s+(.*))?$/i))) {
     const name = (m[1] || '').replace(/^[«"]|[»"]$/g, '').trim(), was = name && plFind(name);
     return { kind: 'placenew', ic: 'windows', text: name ? `${was ? 'Запомнить заново' : 'Запомнить окна как'} «${cut(name, 30)}»` : 'Как назвать? «запомни место учёба»', hint: name ? 'Enter — запомнить' : '', name };
   }
@@ -154,7 +154,7 @@ function plEditor(p) {
 function pagePlaces() {
   const now = S.pl.look, off = S.pl.off || [], edit = S.places.find((p) => p.id === S.pl.edit);
   const tiles = S.places.length ? `<div class="places">${S.places.map(plTile).join('')}</div>${edit ? plEditor(edit) : ''}` : '';
-  const back = S.pl.back ? `<div class="recrow"><span class="rr-ic calm">${icon('restart', 20)}</span><span class="grow"><b>Вернуть окна, как стояли</b><small>до того, как открыл место; открытые программы останутся</small></span><button class="cap" data-a="place-back">Вернуть</button></div>` : '';
+  const back = S.pl.back ? `<div class="recrow"><span class="rr-ic calm">${icon('restart', 20)}</span><span class="grow"><b>Вернуть окна, как стояли</b><small>как было до этого места; открытые программы останутся</small></span><button class="cap" data-a="place-back">Вернуть</button></div>` : '';
   const live = now ? now.spots.filter((s, i) => !off.includes(i)) : [];
   const chips = now ? now.spots.map((s, i) => `<button class="cap small pl-chip ${off.includes(i) ? '' : 'on'}" data-a="place-chip" data-v="${i}" aria-pressed="${!off.includes(i)}" title="${esc(s.title)}">${plIcon(s, 16)}${esc(cut(s.name, 22))}</button>`).join('') : '';
   const lead = S.places.length ? '' : `<div class="pl-lead"><b>Одно слово — и всё на своих местах</b><span>Расставь окна, как тебе удобно, и назови это место. Потом набери его имя в строке Alt+Пробел: программы откроются, а окна встанут так же.</span></div>`;

@@ -31,7 +31,8 @@ const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : async () => null;
 const emit = T ? T.event.emit : async () => {};
 const say = document.getElementById('say'), txt = document.getElementById('txt');
-const cyrillic = (t) => { const all = (t.match(/\p{L}/gu) || []).length, own = (t.match(/[а-яёіїєґ]/gi) || []).length; return all > 0 && own / all > 0.6; };
+// Уже на своём языке — переводить нечего.
+const mine = (t) => { if (EN) return isOwn(t); const all = (t.match(/\p{L}/gu) || []).length, own = (t.match(/[а-яёіїєґ]/gi) || []).length; return all > 0 && own / all > 0.6; };
 let job = 0, shownAt = 0, hideTimer = 0, opened = false, zoom = 1, key = false;
 try { zoom = JSON.parse(localStorage.getItem('saar.liveZoom')) || 1; } catch (e) { /* размер обычный */ }
 
@@ -59,17 +60,19 @@ function moved(guess) {
 
 async function next({ n, text, size }) {
   job = n;
-  if (cyrillic(text)) { hide(); emit('live-said', { n, src: text, own: true }); return; }      // уже по-русски — переводить нечего
+  const skip = () => { hide(); emit('live-said', { n, src: text, own: true }); };
+  if (mine(text)) return skip();
   txt.classList.add('old');
   const t0 = performance.now();
   try {
     // Строки, что уже по-русски (ник в чате, пункт меню), остаются как есть.
     const lines = text.split('\n'), out = [];
-    for (const line of lines) out.push(!/\p{L}/u.test(line) || cyrillic(line) ? line : (await translate(line, true))[0]);
+    for (const line of lines) out.push(!/\p{L}/u.test(line) || mine(line) ? line : (await translate(line, true))[0]);
     const said = out.join('\n');
     if (n === job) { show(said, size); invoke('note', { text: `live shown n=${n} ms=${Math.round(performance.now() - t0)} at=${Date.now() % 864e5}: ${said.replace(/\n/g, ' / ')}` }); }
     emit('live-said', { n, src: text, out: said });
   } catch (e) {
+    if (e.same) return n === job && skip();
     if (n === job) show('Перевод не удался: ' + trWhy(e), size, true);
     emit('live-said', { n, src: text, failed: trWhy(e) });
     invoke('note', { text: `live failed n=${n} ${e}` });

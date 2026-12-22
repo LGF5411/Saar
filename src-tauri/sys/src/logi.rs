@@ -123,7 +123,7 @@ fn percent_from_mv(mv: u16) -> u8 {
 fn describe(link: &Link, index: u8) -> (String, String) {
     let f = link.feature(index, 0x0005);
     if f == 0 {
-        return ("Устройство Logitech".into(), "other".into());
+        return (crate::say!("Устройство Logitech", "Logitech device"), "other".into());
     }
     let len = link.call(index, f, 0, [0, 0, 0]).map(|p| p[0] as usize).unwrap_or(0).min(48);
     let mut bytes: Vec<u8> = Vec::new();
@@ -139,7 +139,7 @@ fn describe(link: &Link, index: u8) -> (String, String) {
         Some(8) => "headset",
         _ => "other",
     };
-    (if name.is_empty() { "Устройство Logitech".into() } else { name }, kind.into())
+    (if name.is_empty() { crate::say!("Устройство Logitech", "Logitech device") } else { name }, kind.into())
 }
 
 /// Прочитать заряд известной фичей.
@@ -193,7 +193,7 @@ pub fn peripherals() -> PeripheralScan {
     let api = match HidApi::new() {
         Ok(api) => api,
         Err(error) => {
-            scan.note = format!("HID недоступен: {error}");
+            scan.note = crate::say!("HID недоступен: {error}", "HID is not available: {error}");
             return scan;
         }
     };
@@ -248,9 +248,9 @@ pub fn peripherals() -> PeripheralScan {
     scan.devices.sort_by_key(|d| if d.kind == "mouse" { 0 } else { 1 });
     if scan.note.is_empty() {
         scan.note = if scan.receivers == 0 {
-            "Приёмник Logitech не найден".into()
+            crate::say!("Приёмник Logitech не найден", "No Logitech receiver found")
         } else if scan.devices.is_empty() {
-            "Приёмник есть, мышь не отвечает — пошевели её, она могла уснуть".into()
+            crate::say!("Приёмник есть, мышь не отвечает — пошевели её, она могла уснуть", "The receiver is here but the mouse does not answer. Move it, it may be asleep")
         } else {
             String::new()
         };

@@ -2,19 +2,32 @@
 // Английский → русский переводит сам ПК, если скачан переводчик (words.js): без интернета и без лимита.
 // Всё остальное — открытый сервис MyMemory без ключа: кириллица → английский, прочее → русский.
 // Бесплатно — несколько тысяч знаков в день с одного адреса; кончились — предлагаем Google Переводчик в мини-окне.
-const LANG = { ru: 'русский', en: 'английский' };
+// Английский Saar (страницы из src/en/, их собирает lang/build.js) переводит всё на английский, а сам английский — на второй язык:
+// его называют в строке («translate hello to french»), и он запоминается; пока не назвали — язык страны из «Региона» Windows.
+const EN = document.documentElement.lang === 'en', HOME = EN ? 'en' : 'ru';
+const TR_CODES = 'en es de fr it pt pl uk ru et lv lt fi sv da no nl cs sk hu ro bg hr sr el tr ar he hi id vi th ja ko zh'.split(' ');
+const TR_LAND = { AT: 'de', CH: 'de', DE: 'de', FR: 'fr', BE: 'fr', LU: 'fr', IT: 'it', PT: 'pt', BR: 'pt', PL: 'pl', UA: 'uk', RU: 'ru', BY: 'ru', KZ: 'ru', EE: 'et', LV: 'lv', LT: 'lt', FI: 'fi', SE: 'sv', DK: 'da', NO: 'no',
+  NL: 'nl', CZ: 'cs', SK: 'sk', HU: 'hu', RO: 'ro', MD: 'ro', BG: 'bg', HR: 'hr', RS: 'sr', GR: 'el', CY: 'el', TR: 'tr', IL: 'he', IN: 'hi', ID: 'id', VN: 'vi', TH: 'th', JP: 'ja', KR: 'ko', CN: 'zh', TW: 'zh', HK: 'zh' };
+const langName = (code) => (EN ? new Intl.DisplayNames('en', { type: 'language' }).of(code) : code === 'en' ? 'английский' : 'русский');
+const langOf = (name) => TR_CODES.find((code) => langName(code).toLowerCase() === name.trim().toLowerCase()) || null;
+function trSecond() {
+  let own = {};
+  try { own = JSON.parse(localStorage.getItem('saar.trTo')) || {}; } catch (e) { /* ещё не выбирал */ }
+  return EN ? own.said || TR_LAND[own.land] || 'es' : 'en';
+}
 // Русский ли текст: русское слово в английской фразе бывает и от распознавателя («Who told уои that?»), направление оно не меняет.
 const CYR = /[а-яёіїєґ]/gi;
 function isCyrillic(text, share = 0.2) {
   return (String(text).match(CYR) || []).length > (String(text).match(/\p{L}/gu) || []).length * share;
 }
-// `home` — переводить только на русский (живой перевод).
-async function translate(text, home) {
+// `home` — переводить только на свой язык (живой перевод), `want` — на какой попросили.
+async function translate(text, home, want) {
   const en = isEnglish(text);
-  if (en && await wordsReady()) {
+  if (!EN && en && await wordsReady()) {
     try { return [await wordsSay(text), 'ru']; } catch (e) { trNote('words failed ' + e); }      // не вышло — как раньше, через сервис
   }
-  const cyr = !home && !en && isCyrillic(text), from = cyr ? (/[іїєґ]/i.test(text) ? 'uk' : 'ru') : 'autodetect', to = cyr ? 'en' : 'ru';
+  const cyr = !en && isCyrillic(text), own = !home && (EN ? isOwn(text) : cyr), to = want || (own ? trSecond() : HOME);
+  const from = EN && en && (own || want) ? 'en' : cyr && (EN || own) ? (/[іїєґ]/i.test(text) ? 'uk' : 'ru') : 'autodetect';
   // Сервис принимает до 500 символов за раз — режем по предложениям и строкам.
   const parts = []; let cur = '';
   text.split(/(?<=[.!?…\n])/).forEach((piece) => {
@@ -26,9 +39,14 @@ async function translate(text, home) {
   const out = [];
   for (const part of parts) {
     if (!part.trim()) { out.push(part); continue; }
-    const j = await (await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(part.trim())}&langpair=${from}|${to}`)).json();
+    const j = await (await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(part.trim())}&langpair=${from}|${to === 'zh' ? 'zh-CN' : to}`)).json();
     const said = j && j.responseData && j.responseData.translatedText;
     // Лимит сервис иногда сообщает не ошибкой, а «переводом»: MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS…
+    // Короткая фраза без частых слов: английская она или нет, узнал сам сервис.
+    if (/DISTINCT LANGUAGES/i.test(`${j.responseDetails} ${said}`)) {
+      if (EN && !home && to === HOME && !want) return translate(text, false, trSecond());
+      throw Object.assign(new Error('same'), { same: true });
+    }
     if (Number(j.responseStatus) !== 200 || !said || /^MYMEMORY WARNING|^QUERY LENGTH LIMIT/i.test(said)) throw new Error(j.responseDetails || said || 'нет ответа');
     out.push(said + (/\n$/.test(part) ? '\n' : ' '));
   }
@@ -36,13 +54,13 @@ async function translate(text, home) {
 }
 // Тот же текст в Google Переводчике (сайт, в мини-окне) — когда бесплатный лимит на сегодня кончился.
 function gtranslateUrl(text) {
-  const to = isCyrillic(text) ? 'en' : 'ru';
-  return `https://translate.google.com/?sl=auto&tl=${to}&op=translate&text=${encodeURIComponent(String(text).slice(0, 1800))}`;
+  const to = isOwn(text) ? trSecond() : HOME;
+  return `https://translate.google.com/?sl=auto&tl=${to === 'zh' ? 'zh-CN' : to}&op=translate&text=${encodeURIComponent(String(text).slice(0, 1800))}`;
 }
 // Почему перевод не удался — коротко и по-человечески.
 const trLimit = (e) => /AVAILABLE FREE|LIMIT|429/i.test(String((e && e.message) || e));
 function trWhy(e) {
-  return trLimit(e) ? 'на сегодня бесплатный перевод закончился' : 'нет связи с сервисом перевода';
+  return e && e.same ? 'текст уже на этом языке' : trLimit(e) ? 'на сегодня бесплатный перевод закончился' : 'нет связи с сервисом перевода';
 }
 
 /* ---------- переводчик на самом ПК ---------- */
@@ -70,6 +88,8 @@ function isEnglish(text) {
   // Одно совпавшее слово ещё ничего не значит: «Die!» в игре — не немецкий артикль.
   return Object.keys(TR_WORDS).every((k) => k === 'en' || count(k) <= Math.max(en, 1));
 }
+// Свой ли это язык — тот, на котором говорит Saar. Английский — только если есть хоть одно его частое слово: «Ich liebe dich» тоже латиница.
+const isOwn = (text) => (EN ? isEnglish(text) && (String(text).toLowerCase().replace(/’/g, "'").match(/[a-z']+/g) || []).some((w) => TR_WORDS.en.has(w)) : isCyrillic(text));
 // Движок один на всех и живёт в странице островка (words.js): остальные окна просят его событием и ждут ответа.
 const trT = window.__TAURI__;
 const trNote = (text) => { if (trT) trT.core.invoke('note', { text }); };

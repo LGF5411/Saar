@@ -277,7 +277,7 @@ function pagePlay() {
     <div class="row">
       <div class="art">${icon(ic, 26)}</div>
       <div class="grow"><div class="title">${who}</div><div class="sub">${esc(p.name)} · ${hm(p.mins * 60)} · ${playDay(p.at)}</div></div>
-      <button class="cap small claude" data-a="play-ask" title="Подставить цифры в чат Claude — отправишь сам">${bugIcon(15)}Спросить Claude</button>
+      <button class="cap small claude" data-a="play-ask" title="Подставить цифры в чат Claude — отправка за тобой">${bugIcon(15)}Спросить Claude</button>
     </div>
     <div class="tiles three">
       ${tile('gauge', 'Средний FPS', p.fps || '—', prev && p.fps ? `в прошлый раз ${prev.fps}` : p.fps ? `монитор показывает ${p.hz || '?'}` : 'нужно разрешение Windows')}
@@ -384,9 +384,9 @@ const coachSet = () => `<div class="set">${icon('gauge', 18)}<span class="grow">
 const coachSig = () => [ckBusy, S.ck && ckTips().map((t) => t.id + t.title), S.ckTrial && S.ckTrial.id, S.ckMsg, Object.keys(S.ckDone), S.plays.length, S.play, S.coachOn, S.report == null, S.reportDone, S.ownMb, S.idle.calm];
 // Слова в быстрой строке.
 function coachQuick(t) {
-  if (/^(?:проверка(?:\s+пк)?|проверить\s+пк|оптимизаци[яию]|советы(?:\s+для\s+игр)?|фпс|fps|перевірка(?:\s+пк)?|оптимізаці[яії]|checkup)$/i.test(t)) { const n = S.ck ? ckCount() : 0; return { kind: 'checkup', ic: 'gauge', text: n ? `Проверка ПК: ${n} ${plural(n, ['совет', 'совета', 'советов'])} для игр` : 'Проверка ПК: что мешает играм', hint: 'Enter — открыть' }; }
-  if (/^(?:разбор(?:\s+игры)?|розбір(?:\s+гри)?)$/i.test(t)) return { kind: 'play', ic: 'chart', text: 'Разбор игры: что тормозило и что убавить', hint: 'Enter — открыть' };
-  if (/^(?:отч[её]т(?:\s+для\s+claude)?|звіт|report|баг|сбой)$/i.test(t)) return { kind: 'report', bug: 1, text: 'Отчёт для Claude: ПК, версия и последние сбои', hint: 'Enter — собрать' };
+  if (/^(?:проверка(?:\s+пк)?|проверить\s+пк|оптимизаци[яию]|советы(?:\s+для\s+игр)?|фпс|fps|перевірка(?:\s+пк)?|оптимізаці[яії]|(?:pc\s+)?check\s?up|pc\s+check|check\s+(?:my\s+)?pc|game\s+tips|optimi[sz](?:e|ation))$/i.test(t)) { const n = S.ck ? ckCount() : 0; return { kind: 'checkup', ic: 'gauge', text: n ? `Проверка ПК: ${n} ${plural(n, ['совет', 'совета', 'советов'])} для игр` : 'Проверка ПК: что мешает играм', hint: 'Enter — открыть' }; }
+  if (/^(?:разбор(?:\s+игры)?|розбір(?:\s+гри)?|game\s+re(?:port|view)|last\s+game)$/i.test(t)) return { kind: 'play', ic: 'chart', text: 'Разбор игры: что тормозило и что убавить', hint: 'Enter — открыть' };
+  if (/^(?:отч[её]т(?:\s+для\s+claude)?|звіт|(?:bug\s+)?report(?:\s+for\s+claude)?|баг|сбой|bug)$/i.test(t)) return { kind: 'report', bug: 1, text: 'Отчёт для Claude: ПК, версия и последние сбои', hint: 'Enter — собрать' };
   return null;
 }
 // Пример для браузера и проверки на GitHub: ПК, у которого есть что исправить.

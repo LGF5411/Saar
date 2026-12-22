@@ -263,7 +263,7 @@ pub fn drag_files(hwnd: isize, paths: &[String]) -> Result<u32, String> {
         let pressed = GetAsyncKeyState(button) as u16;
         let list = pidls(paths);
         if list.is_empty() {
-            return Err("файлов нет на месте".into());
+            return Err(crate::say!("файлов нет на месте", "the files are gone"));
         }
         let consts: Vec<*const ITEMIDLIST> = list.iter().map(|p| *p as *const ITEMIDLIST).collect();
         let window = HWND(hwnd as _);

@@ -45,7 +45,7 @@ impl Model {
     }
 
     fn download_from(&self, from: &str, dir: &Path, mut progress: impl FnMut(u64)) -> Result<(), String> {
-        std::fs::create_dir_all(dir).map_err(|e| format!("не создать папку для словаря: {e}"))?;
+        std::fs::create_dir_all(dir).map_err(|e| crate::say!("не создать папку для словаря: {e}", "could not create a folder for the dictionary: {e}"))?;
         let mut done = 0;
         for f in &self.files {
             let path = dir.join(f.name);
@@ -56,7 +56,7 @@ impl Model {
                     let _ = std::fs::remove_file(&part);
                     return Err(error);
                 }
-                std::fs::rename(&part, &path).map_err(|e| format!("не переименовать словарь: {e}"))?;
+                std::fs::rename(&part, &path).map_err(|e| crate::say!("не переименовать словарь: {e}", "could not rename the dictionary: {e}"))?;
             }
             done += f.size;
             progress(done);
@@ -66,7 +66,7 @@ impl Model {
 
     /// Один из двух файлов целиком — для движка. Испорченный на диске не отдаём.
     pub fn piece(&self, dir: &Path, index: usize) -> Result<Vec<u8>, String> {
-        let f = self.files.get(index).ok_or("нет такого файла")?;
+        let f = self.files.get(index).ok_or_else(|| crate::say!("нет такого файла", "no such file"))?;
         read(&dir.join(f.name), f)
     }
 
@@ -80,12 +80,12 @@ impl Model {
 }
 
 fn read(path: &Path, f: &Piece) -> Result<Vec<u8>, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("не прочитать словарь: {e}"))?;
+    let bytes = std::fs::read(path).map_err(|e| crate::say!("не прочитать словарь: {e}", "could not read the dictionary: {e}"))?;
     if bytes.len() as u64 != f.size {
-        return Err(format!("в словаре {} байт вместо {}", bytes.len(), f.size));
+        return Err(crate::say!("в словаре {} байт вместо {}", "the dictionary has {} bytes instead of {}", bytes.len(), f.size));
     }
     if sha256_hex(&bytes) != f.sha256 {
-        return Err("контрольная сумма словаря не совпала — файл повреждён".into());
+        return Err(crate::say!("контрольная сумма словаря не совпала — файл повреждён", "the dictionary checksum does not match, the file is damaged"));
     }
     Ok(bytes)
 }

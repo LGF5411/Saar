@@ -10,7 +10,7 @@ const flThumbs = new Set();       // миниатюры найденного: с
 function filesQuick(t) {
   if (!S.filesOn) return null;
   let m;
-  if (/^(?:(?:свежие|последние|недавние|новые|останні|recent)\s+)?(?:файлы|файли|files)$/i.test(t)) return filesPlank('');
+  if (/^(?:(?:свежие|последние|недавние|новые|останні|recent|latest|new|my)\s+)?(?:файлы|файли|files)$/i.test(t)) return filesPlank('');
   if ((m = t.match(/^(?:файлы?|файли|найди|найти|знайди|знайти|files?|find)\s+(\S[\s\S]*)$/i))) return filesPlank(m[1].trim());
   if (/^(?:папка|folder)\s+\S/i.test(t)) return filesPlank(t);
   return null;

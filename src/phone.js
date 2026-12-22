@@ -10,9 +10,10 @@ let telAskAt = 0, telSince = 0, telJoinedAt = 0, telLastAt = 0, telShown = false
 
 const telPage = () => S.mode === 'open' && S.page === 'phone';
 const telOn = () => S.telNear.some((n) => n.on);
-const telNow = () => (S.telNear.find((n) => n.on) || S.telNear[0] || { name: 'Телефон' }).name;
-const telFrom = () => { const n = telNow(); return n === 'Телефон' ? 'С телефона' : 'С ' + n; };
-const telTo = () => { const n = telNow(); return n === 'Телефон' ? 'На телефон' : 'На ' + n; };
+const TEL_ANY = 'Телефон';      // модель не узнали: так его называет и phone.rs
+const telNow = () => (S.telNear.find((n) => n.on) || S.telNear[0] || { name: TEL_ANY }).name;
+const telFrom = () => { const n = telNow(); return n === TEL_ANY ? 'С телефона' : 'С ' + n; };
+const telTo = () => { const n = telNow(); return n === TEL_ANY ? 'На телефон' : 'На ' + n; };
 // На экране код: ещё никто не подключён или нажали «Ещё телефон».
 const telCode = () => !S.telNear.length || S.telMore;
 const telHold = () => telPage() && S.tel.state === 'on' && telCode() && Date.now() - telSince < TEL_HOLD;
