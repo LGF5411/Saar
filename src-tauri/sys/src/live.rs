@@ -127,6 +127,52 @@ pub fn same(a: &str, b: &str) -> bool {
     most > 0 && edits(&pa, &pb, most) <= most
 }
 
+/// Сколько правок нужно, чтобы найти `part` где-нибудь внутри `whole`.
+fn inside(part: &[char], whole: &[char]) -> usize {
+    let mut row = vec![0usize; whole.len() + 1];
+    for (i, cp) in part.iter().enumerate() {
+        let mut last = row[0];
+        row[0] = i + 1;
+        for (j, cw) in whole.iter().enumerate() {
+            let next = (last + usize::from(cp != cw)).min(row[j] + 1).min(row[j + 1] + 1);
+            last = std::mem::replace(&mut row[j + 1], next);
+        }
+    }
+    row.into_iter().min().unwrap_or(0)
+}
+
+/// Чем новое прочтение приходится показанному тексту.
+#[derive(PartialEq, Debug)]
+enum Kin {
+    /// Совсем другой текст.
+    Other,
+    /// Похожий: либо то же место прочитано иначе, либо почти такая же реплика.
+    Near,
+    /// Только кусок показанного: остальное не прочиталось.
+    Part,
+    /// Показанное и ещё начало, которого раньше не было видно.
+    Whole,
+}
+
+fn kin(shown: &str, next: &str) -> Kin {
+    let (a, b) = (plain(shown), plain(next));
+    if a.len() < 3 || b.len() < 3 {
+        return Kin::Other;
+    }
+    if b.len() < a.len() && inside(&b, &a) <= b.len() / 10 {
+        return Kin::Part;
+    }
+    if a.len() < b.len() && inside(&a, &b) <= a.len() / 10 && !grows(shown, next) {
+        return Kin::Whole;
+    }
+    let most = a.len().max(b.len()) * 34 / 100;
+    if edits(&a, &b, most) <= most {
+        Kin::Near
+    } else {
+        Kin::Other
+    }
+}
+
 /// Продолжает ли `next` то, что уже было (в играх реплика печатается по буквам).
 fn grows(old: &str, next: &str) -> bool {
     let (a, b) = (plain(old), plain(next));
@@ -174,16 +220,26 @@ pub enum Say {
 #[derive(Default)]
 pub struct Watch {
     shown: String,
+    /// Насколько чисто прочитано показанное (1 — всё слова, 0 — каша).
+    clear: f32,
     seen: String,
     empty_at: Option<u64>,
+    /// С каких пор место читается хуже, чем уже показано; с каких пор новая реплика не читается чисто.
+    worse_at: Option<u64>,
+    poor_at: Option<u64>,
 }
 
 /// Текста нет дольше этого — реплика кончилась (один пустой кадр бывает и посреди неё).
 const GONE_MS: u64 = 600;
+/// Столько не верим, что реплика сменилась на такую же, только прочитанную хуже; после пустого кадра — меньше.
+const WORSE_MS: u64 = 1500;
+const WORSE_AFTER_GAP_MS: u64 = 350;
+/// Столько ждём, не прочитается ли новая реплика чище.
+const POOR_MS: u64 = 700;
 
 impl Watch {
-    /// Прочитали место в момент `now` (мс). Что делать: показать новый текст, убрать прежний или ничего.
-    pub fn read(&mut self, now: u64, text: &str) -> Option<Say> {
+    /// Прочитали место в момент `now` (мс), `clear` — насколько чисто. Что делать: показать новый текст, убрать прежний или ничего.
+    pub fn read(&mut self, now: u64, text: &str, clear: f32) -> Option<Say> {
         let text = text.trim();
         if text.chars().filter(|c| c.is_alphabetic()).count() < 2 {
             self.seen.clear();
@@ -193,13 +249,32 @@ impl Watch {
             if now - *self.empty_at.get_or_insert(now) < GONE_MS {
                 return None;
             }
-            self.shown.clear();
-            self.empty_at = None;
+            *self = Watch::default();
             return Some(Say::Clear);
         }
-        self.empty_at = None;
+        let gap = self.empty_at.take().is_some();
         if !self.shown.is_empty() && steady(&self.shown, text) {
             self.seen = text.to_string();
+            self.clear = self.clear.max(clear);
+            (self.worse_at, self.poor_at) = (None, None);
+            return None;
+        }
+        let kin = if self.shown.is_empty() { Kin::Other } else { kin(&self.shown, text) };
+        if kin == Kin::Part || (kin == Kin::Near && clear < self.clear - 0.03) {
+            // То же самое, но прочитанное хуже: показанному верим больше. Держится долго — значит, и правда сменилось.
+            let since = *self.worse_at.get_or_insert(if gap { now.saturating_sub(WORSE_MS - WORSE_AFTER_GAP_MS) } else { now });
+            if now - since < WORSE_MS {
+                self.seen = text.to_string();
+                return None;
+            }
+        } else {
+            self.worse_at = None;
+        }
+        if kin == Kin::Whole || (kin == Kin::Near && clear > self.clear + 0.03) {
+            return self.show(text, clear); // та же реплика, прочитанная лучше
+        }
+        // Новая реплика читается плохо — вдруг через миг прочитается чище.
+        if clear < 0.6 && now - *self.poor_at.get_or_insert(now) < POOR_MS {
             return None;
         }
         let settled = steady(&self.seen, text);
@@ -211,13 +286,19 @@ impl Watch {
         if ready.is_empty() || steady(&self.shown, ready) {
             return None;
         }
-        self.shown = ready.to_string();
+        let ready = ready.to_string();
+        self.show(&ready, clear)
+    }
+
+    fn show(&mut self, text: &str, clear: f32) -> Option<Say> {
+        (self.worse_at, self.poor_at) = (None, None);
+        (self.shown, self.clear) = (text.to_string(), clear);
         Some(Say::Text(self.shown.clone()))
     }
 
     /// Ждём, пока текст допечатается, — смотреть чаще.
     pub fn busy(&self) -> bool {
-        self.empty_at.is_some() || (!self.seen.is_empty() && !steady(&self.shown, &self.seen))
+        self.empty_at.is_some() || self.worse_at.is_some() || self.poor_at.is_some() || (!self.seen.is_empty() && !steady(&self.shown, &self.seen))
     }
 }
 
@@ -307,22 +388,22 @@ mod tests {
     #[test]
     fn subtitles_show_at_once() {
         let mut w = Watch::default();
-        assert_eq!(w.read(0, ""), None);
-        assert_eq!(w.read(300, "She never told me the truth."), Some(Say::Text("She never told me the truth.".into())));
-        assert_eq!(w.read(600, "She never told me the truth."), None);
-        assert_eq!(w.read(900, "She never to1d me the truth"), None, "то же самое, прочитанное чуть иначе");
+        assert_eq!(w.read(0, "", 1.0), None);
+        assert_eq!(w.read(300, "She never told me the truth.", 1.0), Some(Say::Text("She never told me the truth.".into())));
+        assert_eq!(w.read(600, "She never told me the truth.", 1.0), None);
+        assert_eq!(w.read(900, "She never to1d me the truth", 1.0), None, "то же самое, прочитанное чуть иначе");
         // Без точки в конце — со второго одинакового раза.
-        assert_eq!(w.read(1200, "And honestly, I don't think"), None);
+        assert_eq!(w.read(1200, "And honestly, I don't think", 1.0), None);
         assert!(w.busy());
-        assert_eq!(w.read(1360, "And honestly, I don't think"), Some(Say::Text("And honestly, I don't think".into())));
+        assert_eq!(w.read(1360, "And honestly, I don't think", 1.0), Some(Say::Text("And honestly, I don't think".into())));
         assert!(!w.busy());
         // Один пустой кадр — ещё не конец, дольше полусекунды — конец.
-        assert_eq!(w.read(1700, ""), None);
-        assert_eq!(w.read(1860, "And honestly, I don't think"), None);
-        assert_eq!(w.read(2200, ""), None);
-        assert_eq!(w.read(2500, ""), None);
-        assert_eq!(w.read(2900, ""), Some(Say::Clear));
-        assert_eq!(w.read(3200, ""), None);
+        assert_eq!(w.read(1700, "", 1.0), None);
+        assert_eq!(w.read(1860, "And honestly, I don't think", 1.0), None);
+        assert_eq!(w.read(2200, "", 1.0), None);
+        assert_eq!(w.read(2500, "", 1.0), None);
+        assert_eq!(w.read(2900, "", 1.0), Some(Say::Clear));
+        assert_eq!(w.read(3200, "", 1.0), None);
     }
 
     #[test]
@@ -333,7 +414,7 @@ mod tests {
         let mut now = 0;
         for n in (4..=full.len()).step_by(4).chain([full.len(), full.len(), full.len()]) {
             now += 200;
-            if let Some(Say::Text(t)) = w.read(now, &full[..n]) {
+            if let Some(Say::Text(t)) = w.read(now, &full[..n], 1.0) {
                 said.push(t);
             }
         }
@@ -347,13 +428,47 @@ mod tests {
     #[test]
     fn next_reply_after_shown_one() {
         let mut w = Watch::default();
-        assert!(w.read(0, "Who are you?").is_some());
-        assert_eq!(w.read(300, "I am the guard of this gate."), Some(Say::Text("I am the guard of this gate.".into())));
+        assert!(w.read(0, "Who are you?", 1.0).is_some());
+        assert_eq!(w.read(300, "I am the guard of this gate.", 1.0), Some(Say::Text("I am the guard of this gate.".into())));
         // Счётчик меняется — перевод меняется вместе с ним.
-        assert!(w.read(600, "You have 40 seconds left.").is_some());
-        assert_eq!(w.read(900, "You have 39 seconds left."), Some(Say::Text("You have 39 seconds left.".into())));
+        assert!(w.read(600, "You have 40 seconds left.", 1.0).is_some());
+        assert_eq!(w.read(900, "You have 39 seconds left.", 1.0), Some(Say::Text("You have 39 seconds left.".into())));
         // Значки и цифры без букв — это не текст.
-        assert_eq!(w.read(1200, "12:40 *"), None);
+        assert_eq!(w.read(1200, "12:40 *", 1.0), None);
+    }
+
+    #[test]
+    fn worse_reading_changes_nothing() {
+        let mut w = Watch::default();
+        assert!(w.read(0, "Who told you that?", 1.0).is_some());
+        // То начало не прочиталось, то буквы поплыли — на экране всё то же.
+        assert_eq!(w.read(200, "told you that?", 1.0), None);
+        assert_eq!(w.read(400, "Wbo tolrl yon that?", 0.3), None);
+        assert_eq!(w.read(600, "Who told you that?", 1.0), None);
+        assert_eq!(w.read(800, "you that?", 1.0), None);
+        assert!(w.busy());
+        // Новая реплика — сразу, даже если похожа.
+        assert_eq!(w.read(1000, "Who gave you that?", 1.0), Some(Say::Text("Who gave you that?".into())));
+        // Начало прежней после паузы — это уже новая короткая реплика.
+        assert!(w.read(1300, "Come on, let's go home!", 1.0).is_some());
+        assert_eq!(w.read(1600, "", 0.0), None);
+        assert_eq!(w.read(1900, "Come on", 1.0), None);
+        assert!(w.read(2300, "Come on", 1.0).is_some());
+    }
+
+    #[test]
+    fn better_reading_replaces() {
+        let mut w = Watch::default();
+        assert_eq!(w.read(0, "I uever thonght I wonld see tbis place again.", 0.4), None, "вдруг прочитается чище");
+        assert!(w.busy());
+        assert_eq!(w.read(200, "I never thought I would see this place again.", 1.0), Some(Say::Text("I never thought I would see this place again.".into())));
+        // Чище не стало — показываем что есть, а потом поправляем.
+        assert_eq!(w.read(3000, "Lisren ro me carefnlly.", 0.2), None);
+        assert!(w.read(3800, "Lisren ro me carefnlly.", 0.2).is_some());
+        assert_eq!(w.read(4000, "Listen to me carefully.", 1.0), Some(Say::Text("Listen to me carefully.".into())));
+        // Начало прочиталось позже.
+        assert!(w.read(5000, "is gone. We have to go.", 1.0).is_some());
+        assert_eq!(w.read(5200, "The bridge is gone. We have to go.", 1.0), Some(Say::Text("The bridge is gone. We have to go.".into())));
     }
 
     #[test]

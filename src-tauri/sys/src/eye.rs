@@ -1,5 +1,8 @@
 //! Живой перевод, часть Windows: снять кусок экрана, прочитать с него строки, узнать, чьё это окно.
+use crate::lexicon::Lexicon;
 use crate::live::Line;
+use crate::look::{looked, resized, Look};
+use crate::pick::{Judge, Seen};
 use crate::Shot;
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
@@ -9,7 +12,7 @@ use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, ROP_CODE, SRCCOPY,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowRect, IsIconic, WindowFromPoint, GA_ROOT};
+use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowRect, GetWindowThreadProcessId, IsIconic, WindowFromPoint, GA_ROOT};
 
 /// Снять кусок экрана (координаты — пиксели экрана). `extra` — добавка к способу копирования (CAPTUREBLT): живому переводу
 /// она не нужна — экран и так собран вместе с полупрозрачными окнами, а от неё при частых снимках мигает курсор.
@@ -66,6 +69,13 @@ pub fn window_at(x: i32, y: i32) -> isize {
         }
         GetAncestor(hwnd, GA_ROOT).0 as isize
     }
+}
+
+/// Чьё окно — название программы: «Google Chrome», «Terraria».
+pub fn window_app(hwnd: isize) -> Option<String> {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(HWND(hwnd as _), Some(&mut pid)) };
+    crate::win::process_path(pid).map(|path| crate::app_name(&path))
 }
 
 /// Где окно: левый верхний угол. Свёрнутого и закрытого — нигде.
@@ -132,60 +142,39 @@ pub(crate) fn lines_of(engine: &OcrEngine, bitmap: &SoftwareBitmap, k: f32) -> V
     out
 }
 
-/// Мелкому тексту распознаватель рад вдвое крупнее; большой снимок и так разборчив (и вдвое больший он не возьмёт).
-pub(crate) fn bigger(shot: &Shot) -> Option<Shot> {
-    (shot.w < 1400 && shot.h < 900).then(|| shot.doubled())
-}
+/// Какими способами смотреть на место — от самого полезного (на опыте) к запасным: вид снимка и во сколько раз крупнее.
+const WAYS: [(Look, f32); 5] = [(Look::Plain, 2.0), (Look::Light(3), 1.0), (Look::Light(5), 2.0), (Look::Dark(5), 2.0), (Look::Light(5), 1.0)];
 
-/// Читает одно и то же место много раз. Язык выбирает по первым прочтениям, дальше читает только на нём — втрое быстрее.
+/// Читает одно и то же место много раз.
 pub struct Reader {
-    engines: Vec<(OcrEngine, String)>,
-    score: Vec<i64>,
-    reads: u32,
+    engines: Vec<OcrEngine>,
+    judge: Judge,
 }
 
 impl Reader {
-    pub fn new() -> Reader {
-        let engines = engines();
-        Reader { score: vec![0; engines.len()], engines, reads: 0 }
+    /// Со словарём (он приходит вместе с переводчиком) прочитанное по-английски выбирается и чинится точнее.
+    pub fn new(lexicon: Option<Lexicon>) -> Reader {
+        let (engines, langs): (Vec<_>, Vec<_>) = engines().into_iter().unzip();
+        Reader { engines, judge: Judge::new(langs, WAYS.len(), lexicon) }
     }
 
-    /// Строки сверху вниз и язык распознавания («en-US»).
-    pub fn read(&mut self, shot: &Shot) -> (Vec<Line>, String) {
-        let big = bigger(shot);
-        let k = if big.is_some() { 2.0 } else { 1.0 };
-        let Some(bitmap) = bitmap_of(big.as_ref().unwrap_or(shot)) else { return Default::default() };
-        let worth = |lines: &[Line]| lines.iter().map(|l| crate::ocr_score(&l.text)).sum::<i64>();
-        if self.reads >= 3 {
-            let best = (0..self.score.len()).max_by_key(|i| self.score[*i]).unwrap_or(0);
-            if let Some((engine, tag)) = self.engines.get(best) {
-                let lines = lines_of(engine, &bitmap, k);
-                if worth(&lines) >= 0 {
-                    return (lines, tag.clone());
-                }
-            }
-            // Вышла каша — язык на этом месте сменился: выбираем заново.
-            self.score.iter_mut().for_each(|s| *s = 0);
-            self.reads = 0;
-        }
-        let mut best: Option<(i64, Vec<Line>, String)> = None;
-        for (i, (engine, tag)) in self.engines.iter().enumerate() {
-            let lines = lines_of(engine, &bitmap, k);
-            let score = worth(&lines);
-            self.score[i] += score;
-            if best.as_ref().map_or(true, |(top, _, _)| score > *top) {
-                best = Some((score, lines, tag.clone()));
-            }
-        }
-        let (score, lines, tag) = best.unwrap_or_default();
-        self.reads += u32::from(score > 0);
-        (lines, tag)
+    pub fn read(&mut self, shot: &Shot) -> Seen {
+        let mut ready: [Option<Option<SoftwareBitmap>>; WAYS.len()] = Default::default();
+        let engines = &self.engines;
+        self.judge.read(|lang, way| {
+            let (look, k) = WAYS[way];
+            // Большое место крупнее не делаем: буквы в нём и так большие.
+            let k = if shot.w >= 1400 || shot.h >= 900 { 1.0 } else { k };
+            let bitmap = ready[way].get_or_insert_with(|| {
+                let seen = looked(shot, look);
+                bitmap_of(&if k == 1.0 { seen } else { resized(&seen, k) })
+            });
+            bitmap.as_ref().map_or_else(Vec::new, |b| lines_of(&engines[lang], b, k))
+        })
     }
-}
 
-impl Default for Reader {
-    fn default() -> Self {
-        Self::new()
+    pub fn ways(&self) -> &[usize] {
+        self.judge.ways()
     }
 }
 
@@ -193,7 +182,6 @@ impl Default for Reader {
 #[cfg(test)]
 mod lab {
     use super::*;
-    use crate::look::{looked, resized, Look};
 
     fn load(path: &std::path::Path) -> Shot {
         let mut reader = png::Decoder::new(std::fs::File::open(path).unwrap()).read_info().unwrap();
@@ -282,7 +270,7 @@ mod lab {
         crate::init_thread();
         let r: Vec<i32> = std::env::var("LAB_RECT").unwrap().split(',').map(|v| v.trim().parse().unwrap()).collect();
         let secs: u64 = std::env::var("LAB_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
-        let (mut reader, mut watch, mut last) = (Reader::new(), crate::live::Watch::default(), Vec::new());
+        let (mut reader, mut watch, mut last) = (Reader::new(None), crate::live::Watch::default(), Vec::new());
         let started = std::time::Instant::now();
         let (mut grabs, mut reads, mut grab_ms, mut read_ms) = (0u32, 0u32, 0f32, 0f32);
         while started.elapsed().as_secs() < secs {
@@ -297,12 +285,12 @@ mod lab {
             if watch.busy() || crate::live::moved(&print, &last) {
                 last = print;
                 let t = std::time::Instant::now();
-                let (lines, lang) = reader.read(&shot);
+                let Seen { lines, lang, clear } = reader.read(&shot);
                 read_ms += t.elapsed().as_secs_f32() * 1000.0;
                 reads += 1;
                 let text = crate::live::tidy(&crate::live::join(&lines));
                 let ms = started.elapsed().as_millis() as u64;
-                if let Some(say) = watch.read(ms, &text) {
+                if let Some(say) = watch.read(ms, &text, clear) {
                     // Миллисекунды от начала суток — те же часы, что у «фильма» (.github/film.cs): видно, через сколько дошло.
                     println!("{} [{lang}] {say:?}", clock());
                 }

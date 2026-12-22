@@ -48,10 +48,12 @@ body.working #trp, body.result #trp { display: flex; }
 #trp .cap.fill kbd { background: rgba(0, 0, 0, 0.14); color: #000; }
 #trp .cap:hover, #trp .x:hover { filter: brightness(1.15); }
 #trp .bar { height: 3px; border-radius: 2px; background: linear-gradient(90deg, transparent, #9ec0ff, transparent); background-size: 200% 100%; animation: sweep 1.1s linear infinite; }
+#trp .pct { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+#trp .pct i { display: block; height: 100%; border-radius: 3px; background: #9ec0ff; transition: width 0.2s ease; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
 @keyframes sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 /* Без движения — как в Windows или по выбору в «Настройках» Saar (motion.js) */
-html.reduce-motion #tip, html.reduce-motion #trp { animation: none; } html.reduce-motion #trp .bar { animation: none; background: #9ec0ff55; }
+html.reduce-motion #tip, html.reduce-motion #trp { animation: none; } html.reduce-motion #trp .bar { animation: none; background: #9ec0ff55; } html.reduce-motion #trp .pct i { transition: none; }
 </style>
 <script src="motion.js"></script>
 <script src="season.js"></script>
@@ -73,6 +75,8 @@ const MODES = {
   area: ['Снимок области', 'выдели мышью', '<path d="M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13"/>'],
   text: ['Текст с экрана', 'выдели область с текстом', '<path d="M4 7V5h16v2M12 5v14M9 19h6"/>'],
   tr: ['Перевод с экрана', 'выдели текст — перевод появится рядом', P.translate],
+  // Живой перевод: дальше Saar сам следит за этим местом (live.js, live_run в lib.rs)
+  live: ['Живой перевод', 'обведи место, где появляются субтитры или реплики', P.translate],
   // Спросить Claude: снимок куска уходит в буфер, окно Claude открывается само (вставить — Ctrl+V)
   ask: ['Показать Claude', 'выдели, о чём спросить', null],
   qr: ['QR-код', 'выдели код', '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>'],
@@ -95,6 +99,7 @@ const cancel = () => { setMode(mode); invoke('snip_cancel'); };
 const shown = () => document.body.classList.contains('result');
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') cancel();
+  else if (e.key === 'Enter' && shown() && res && res.offer) { const b = trp.querySelector('[data-a="words-get"]'); if (b) { e.preventDefault(); b.click(); } }
   else if (e.key === 'Enter' && shown() && res && res.out && !res.failed) { e.preventDefault(); copyOut(); }
 });
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('#trp')) { e.preventDefault(); cancel(); } });
@@ -109,7 +114,7 @@ document.addEventListener('mousedown', (e) => {
 function draw(e) {
   const x = Math.min(start[0], e.clientX), y = Math.min(start[1], e.clientY), w = Math.abs(e.clientX - start[0]), h = Math.abs(e.clientY - start[1]);
   // При переводе окно остаётся на экране во время снимка: рамка чуть шире выделения — её край и скруглённые углы в кадр не попадут.
-  const pad = mode === 'tr' ? 3 : 0;
+  const pad = mode === 'tr' || mode === 'live' ? 3 : 0;
   box.style.left = x - pad + 'px'; box.style.top = y - pad + 'px'; box.style.width = w + 2 * pad + 'px'; box.style.height = h + 2 * pad + 'px';
   size.textContent = `${Math.round(w * k())} × ${Math.round(h * k())}`;
   return [x, y, w, h];
@@ -134,10 +139,11 @@ document.addEventListener('mouseup', (e) => {
   const [x, y, w, h] = draw(e); start = null;
   if (w < 6 || h < 6) {      // случайный клик — не снимок; у перевода клик мимо карточки закрывает окно
     document.body.classList.remove('drag');
-    if (mode === 'tr' && sel) cancel();
+    if ((mode === 'tr' || mode === 'live') && sel) cancel();
     return;
   }
   busy = true;
+  if (mode === 'live') { sel = { x, y, w, h }; busy = false; document.body.classList.remove('drag'); live(); return; }
   const send = () => invoke('snip_done', { mode, x: x * k(), y: y * k(), w: w * k(), h: h * k() });
   if (mode !== 'tr') { send(); return; }
   sel = { x, y, w, h }; waiting = true;
@@ -169,13 +175,38 @@ function show() {
     panel('Перевод не удался', r.why || '', src, btn('retry', 'translate', 'Ещё раз', true) + btn('google', 'globe', 'Google Переводчик') + btn('copy-src', 'copy', 'Скопировать текст'));
   } else {
     panel('Перевод', 'на ' + (LANG[r.to] || 'русский'), `<div class="out">${esc(r.out)}</div>${src}`,
-      `<button class="cap fill" data-a="copy">${icon('copy', 17)}Скопировать <kbd>Enter</kbd></button>` + btn('orig', 'text', 'Оригинал') + btn('google', 'globe', 'Google'));
+      `<button class="cap fill" data-a="copy">${icon('copy', 17)}Скопировать <kbd>Enter</kbd></button>` + btn('live', 'translate', 'Следить') + btn('orig', 'text', 'Оригинал') + btn('google', 'globe', 'Google'));
   }
+}
+
+/* ---------- живой перевод ---------- */
+// Следить за этим местом: каждая новая реплика переводится сама. Переводит сам ПК; переводчика ещё нет — предлагаем скачать.
+const LIVE_MB = 31;
+function follow() {
+  const s = sel;
+  invoke('live_here', { x: s.x * k(), y: s.y * k(), w: s.w * k(), h: s.h * k() });
+  setMode(mode);
+}
+async function live() {
+  const my = ++job;
+  if (await wordsReady()) { if (my === job) follow(); return; }
+  const w = await invoke('words_state');
+  if (my === job) offer(w && w.busy ? { state: 'get', pct: 0 } : null);
+}
+function offer(w) {
+  document.body.classList.remove('working'); document.body.classList.add('result');
+  const get = !!w && w.state === 'get', bad = !!w && w.state === 'error', pct = get ? w.pct || 0 : 0;
+  res = { offer: true };
+  const text = get ? 'Скачается, и слежение начнётся само.' : bad ? w.error
+    : 'Saar будет смотреть на это место и сразу переводить каждую новую реплику. Для этого нужен переводчик на самом ПК: он из Firefox, открытый, скачивается один раз. Текст с экрана никуда не отправляется.';
+  const bar = get ? `<div class="pct"><i style="width:${pct}%"></i></div>` : '';
+  const buttons = get ? '' : btn('words-get', 'download', bad ? 'Ещё раз' : `Скачать и следить · ${LIVE_MB} МБ`, true) + btn('words-net', 'globe', 'Пока через интернет');
+  panel(get ? 'Скачиваю переводчик' : bad ? 'Переводчик не скачался' : 'Живой перевод', get ? `${pct} %` : '', `<div class="out quiet">${esc(text)}</div>${bar}`, buttons);
 }
 // Карточка — под выделением; не влезает — над ним; совсем мало места — поверх, у верхнего края выделения.
 function place() {
   if (!sel) return;
-  const w = Math.min(Math.max(sel.w, 480), 600, innerWidth - 24);
+  const w = Math.min(Math.max(sel.w, 592), 640, innerWidth - 24);      // четыре кнопки перевода — в один ряд
   trp.style.width = w + 'px';
   const h = trp.offsetHeight;
   let top = sel.y + sel.h + 12;
@@ -207,6 +238,9 @@ function copyOut() {
 }
 const ACTS = {
   close: cancel,
+  live,
+  'words-get': () => { offer({ state: 'get', pct: 0 }); invoke('words_get'); },
+  'words-net': follow,                 // открытый сервис: хватает примерно на сотню реплик в день
   copy: copyOut,
   again: () => setMode('tr'),
   retry: run,
@@ -228,6 +262,10 @@ if (T) T.event.listen('snip', (e) => {
   run();
 });
 
+if (T) T.event.listen('words', (e) => {
+  if (!shown() || !res || !res.offer) return;
+  if (e.payload.state === 'ready') follow(); else if (e.payload.state !== 'none') offer(e.payload);
+});
 if (T) T.event.listen('snip-mode', (e) => { Motion.refresh(); setMode(e.payload); });   // выбор движения могли сменить, пока окно было спрятано
 setMode('area');
 invoke('snip_mode').then((m) => { if (m) setMode(m); });

@@ -1325,11 +1325,11 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
     let _ = window.set_ignore_cursor_events(true);
     let scale = window.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
     let started = std::time::Instant::now();
-    let (mut reader, mut watch) = (saar_sys::Reader::new(), saar_sys::live::Watch::default());
+    let (mut reader, mut watch) = (saar_sys::Reader::new(words_dir(&app).ok().and_then(|dir| EN_RU.lexicon(&dir))), saar_sys::live::Watch::default());
     let (mut last, mut placed, mut waiting) = (Vec::new(), None, false);
     let (mut n, mut reads, mut black) = (0u32, 0u32, 0u32);
     selftest(format!("live on {r:?} owner={owner:#x}"));
-    let _ = app.emit("live-on", serde_json::json!({ "x": r[0], "y": r[1], "w": w, "h": h }));
+    let _ = app.emit("live-on", serde_json::json!({ "app": saar_sys::window_app(owner).unwrap_or_default() }));
     while ours() {
         if LIVE_PAUSED.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(200));
@@ -1344,6 +1344,7 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
             if !waiting {
                 waiting = true;
                 let _ = window.hide();
+                let _ = app.emit("live-wait", true);
                 selftest("live waits");
             }
             std::thread::sleep(Duration::from_millis(300));
@@ -1355,6 +1356,7 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
             if waiting {
                 waiting = false;
                 let _ = window.show();
+                let _ = app.emit("live-wait", false);
                 selftest("live again");
             }
         }
@@ -1364,20 +1366,20 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
             if watch.busy() || saar_sys::live::moved(&print, &last) {
                 last = print;
                 reads += 1;
-                let (lines, lang) = reader.read(&shot);
+                let saar_sys::pick::Seen { lines, lang, clear } = reader.read(&shot);
                 let text = live_text(&lines);
                 // Фильм с защитой, банк: программа не даёт себя снимать — сказать один раз.
                 black = if lines.is_empty() && shot.flat().is_some_and(|c| c.iter().all(|v| *v < 12)) { black + 1 } else { 0 };
                 if black == 8 {
                     let _ = app.emit("live-black", ());
                 }
-                match watch.read(started.elapsed().as_millis() as u64, &text) {
+                match watch.read(started.elapsed().as_millis() as u64, &text, clear) {
                     Some(saar_sys::live::Say::Text(text)) => {
                         n += 1;
                         let mut tall: Vec<f32> = lines.iter().map(|l| l.h).collect();
                         tall.sort_by(f32::total_cmp);
                         let size = tall.get(tall.len() / 2).map_or(20.0, |h| *h as f64) / scale;
-                        selftest(format!("live text n={n} lang={lang} size={size:.0} ms={} reads={reads}: {}", started.elapsed().as_millis(), text.replace('\n', " / ")));
+                        selftest(format!("live text n={n} lang={lang} clear={clear:.2} ways={:?} size={size:.0} ms={} reads={reads}: {}", reader.ways(), started.elapsed().as_millis(), text.replace('\n', " / ")));
                         let said = LiveText { n, text, lang, size };
                         *LIVE_LAST.lock().unwrap() = Some(said.clone());
                         let _ = app.emit("live-text", said);

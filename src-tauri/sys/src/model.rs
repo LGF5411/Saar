@@ -69,6 +69,11 @@ impl Model {
         read(&dir.join(f.name), f)
     }
 
+    /// Частые слова из словаря модели: ими проверяется, верно ли прочитано с экрана.
+    pub fn lexicon(&self, dir: &Path) -> Option<crate::lexicon::Lexicon> {
+        crate::lexicon::Lexicon::from_gz(&self.piece(dir, 1).ok()?)
+    }
+
     /// Убрать скачанное.
     pub fn remove(&self, dir: &Path) {
         for f in &self.files {

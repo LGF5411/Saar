@@ -805,10 +805,13 @@ pub mod model;
 
 /// Частые слова из словаря модели: похоже ли прочитанное на речь, и починка промахов распознавания.
 pub mod lexicon;
+
+/// Несколько прочтений одного места: лучшая строка на каждом и какими способами смотреть дальше.
+pub mod pick;
 #[cfg(windows)]
 mod eye;
 #[cfg(windows)]
-pub use eye::{region_grab, window_at, window_corner, Reader};
+pub use eye::{region_grab, window_app, window_at, window_corner, Reader};
 #[cfg(windows)]
 mod wall;
 #[cfg(windows)]
@@ -973,11 +976,13 @@ mod stub {
     pub fn region_grab(_x: i32, _y: i32, _w: i32, _h: i32) -> Option<Shot> { None }
     pub fn window_at(_x: i32, _y: i32) -> isize { 0 }
     pub fn window_corner(_hwnd: isize) -> Option<(i32, i32)> { None }
+    pub fn window_app(_hwnd: isize) -> Option<String> { None }
     #[derive(Default)]
     pub struct Reader;
     impl Reader {
-        pub fn new() -> Self { Reader }
-        pub fn read(&mut self, _shot: &Shot) -> (Vec<live::Line>, String) { Default::default() }
+        pub fn new(_lexicon: Option<lexicon::Lexicon>) -> Self { Reader }
+        pub fn read(&mut self, _shot: &Shot) -> pick::Seen { Default::default() }
+        pub fn ways(&self) -> &[usize] { &[] }
     }
     pub fn clipboard_files() -> Vec<String> { Vec::new() }
     pub fn set_clipboard_files(_paths: &[String]) -> bool { false }
