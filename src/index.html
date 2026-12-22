@@ -18,9 +18,9 @@
     <feComposite in="SourceGraphic" in2="goo" operator="atop"/>
   </filter>
 </svg>
-<div id="goo" aria-hidden="true"><i id="g-island"></i><i id="g-bubble"></i><i id="g-buddy"></i><i id="g-drop"></i>
-  <!-- Капли по кромке капсулы: под музыку они поднимаются и опускаются, фильтр сливает их в волну -->
-  <i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i><i class="wave"></i></div>
+<div id="goo" aria-hidden="true"><i id="g-island"></i><i id="g-bubble"></i><i id="g-buddy"></i><i id="g-drop"></i></div>
+<!-- Волна по кромке и полоски эквалайзера под музыку (dance.js) -->
+<canvas id="wave" width="1" height="1" aria-hidden="true"></canvas>
 <!-- Новогодний снег: лежит на капсуле и идёт в карточке — над чёрными формами, под текстом (ny.js) -->
 <canvas id="snow" width="1" height="1" aria-hidden="true"></canvas>
 <!-- Островок: чёрная капсула у верхнего края. Состояния: hidden · compact · open -->
@@ -48,6 +48,7 @@
 <script src="mix.js"></script>
 <script src="words.js"></script>
 <script src="live.js"></script>
+<script src="dance.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

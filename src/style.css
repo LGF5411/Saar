@@ -52,9 +52,10 @@ img { display: block; }
 #goo.still[data-mode="open"] i { box-shadow: 0 5px 16px rgba(0, 0, 0, 0.32); }
 #goo i { position: absolute; left: 0; top: 0; background: var(--bg); will-change: transform, width, height; }
 #g-buddy.lit { background: var(--claude); }
-#goo i.wave { width: 22px; height: 22px; border-radius: 50%; opacity: 0; }
-/* Под музыку эквалайзер слушает настоящий звук, а не крутит заготовку */
+/* Под музыку полоски слушают настоящий звук: в карточке их ведёт --v, в капсуле рисует холст волны (dance.js). */
+#wave { position: absolute; left: 0; top: 0; display: none; pointer-events: none; }
 #island.live .eq:not(.off) i { transform: scaleY(var(--v, 0.3)); }
+#island.live #compact .eq:not(.off) i { opacity: 0; }
 
 /* «Желе»: форма чуть сжимается и отпружинивает при смене состояния */
 @keyframes jelly { 0% { scale: 1 1; } 28% { scale: 1.035 0.955; } 55% { scale: 0.985 1.02; } 78% { scale: 1.008 0.994; } 100% { scale: 1 1; } }

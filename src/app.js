@@ -2879,24 +2879,22 @@ function imageOffer(img, own) {
 /* ---------- жидкое движение ---------- */
 // Чёрные формы живут в отдельном слое с «жидким» фильтром и каждый кадр повторяют
 // положение капсулы и кружков. Цикл работает только пока что-то движется.
-// Раскрытие, капли и нажатия — на полной частоте монитора. Танец под музыку идёт часами, и на мониторе 144–240 Гц столько
-// кадров ему не нужно: между ними не меньше DANCE_GAP мс, выходит 30–40 в секунду. Сами формы в танце стоят — их не перемеряем.
+// Раскрытие, капли и нажатия — на полной частоте монитора. Танец под музыку (dance.js) идёт часами, и на мониторе 144–240 Гц
+// столько кадров ему не нужно: между ними не меньше DANCE_GAP мс, выходит 30–40 в секунду. Сами формы в танце стоят.
 const DANCE_GAP = 24;
-let flowUntil = 0, flowing = false, danceTimer = 0, shapeNow = null;
+let flowUntil = 0, flowing = false, danceTimer = 0, shapeNow = null, roundNow = 0;
 function flow(ms = 1500) {
   flowUntil = Math.max(flowUntil, performance.now() + ms);
   if (danceTimer) { clearTimeout(danceTimer); danceTimer = 0; flowing = false; }
   if (!flowing) { flowing = true; goo.classList.remove('still'); requestAnimationFrame(sync); }
 }
 function sync(now) {
-  if (performance.now() < flowUntil || !shapeNow) measure();
-  danceFrame(shapeNow);
-  if (performance.now() < flowUntil) requestAnimationFrame(sync);
-  else {
-    gooArea(true);
-    if (D.on) danceTimer = setTimeout(() => { danceTimer = 0; requestAnimationFrame(sync); }, Math.max(0, DANCE_GAP - (performance.now() - now)));
-    else { flowing = false; settle(); }
-  }
+  const moving = performance.now() < flowUntil || !shapeNow;
+  if (moving) measure(); else if (!goo.classList.contains('still')) settle();
+  danceFrame(shapeNow, roundNow, moving);
+  if (moving) requestAnimationFrame(sync);
+  else if (D.on) danceTimer = setTimeout(() => { danceTimer = 0; requestAnimationFrame(sync); }, Math.max(0, DANCE_GAP - (performance.now() - now)));
+  else flowing = false;
 }
 function measure() {
   let shape = null, radius = 0, l = 1e4, t = 1e4, right = 0, b = 0;
@@ -2911,9 +2909,8 @@ function measure() {
     if (el === island) { shape = r; radius = round; }
     if (r.width && +cs.opacity) { l = Math.min(l, r.left); t = Math.min(t, r.top); right = Math.max(right, r.right); b = Math.max(b, r.bottom); }
   }
-  shapeNow = shape;
-  gooWant = [l, t, right, b];
-  gooArea();
+  shapeNow = shape; roundNow = radius;
+  if (l < right) gooArea(l, t, right, b);
   Snow.follow(shape, radius);
 }
 // Всё замерло — фильтр больше не нужен, те же формы и тень рисуются без него (#goo.still). Под фильтром прямой край стоит на
@@ -2930,86 +2927,23 @@ function settle() {
   goo.classList.add('still');
 }
 // «Жидкий» фильтр просчитывает каждую точку своей области. Всё окно ради капсулы в 36 px — это в 30 раз больше работы, чем
-// нужно, поэтому область идёт за формами: растёт сразу, сжимается с запасом, а когда всё замерло (exact) — точно по ним.
-// Запас 40 px — на волны под музыку и на само размытие.
+// нужно, поэтому область идёт за формами: растёт сразу, сжимается с запасом. По 40 px вокруг — на само размытие.
 const gooey = document.getElementById('gooey');
-let gooWant = null, gooBox = null;
-function gooArea(exact) {
-  if (!gooWant || gooWant[0] > gooWant[2]) return;
-  const [l, t, r, b] = gooWant, box = [Math.floor(l / 20 - 2) * 20, Math.max(0, Math.floor(t / 20 - 2) * 20), Math.ceil(r / 20 + 2) * 20, Math.ceil(b / 20 + 2) * 20];
+let gooBox = null;
+function gooArea(l, t, r, b) {
+  const box = [Math.floor(l / 20 - 2) * 20, Math.max(0, Math.floor(t / 20 - 2) * 20), Math.ceil(r / 20 + 2) * 20, Math.ceil(b / 20 + 2) * 20];
   const size = (x) => (x[2] - x[0]) * (x[3] - x[1]);
   const fits = gooBox && box[0] >= gooBox[0] && box[1] >= gooBox[1] && box[2] <= gooBox[2] && box[3] <= gooBox[3];
-  if (fits && size(gooBox) <= size(box) * (exact ? 1 : 1.7)) return;
+  if (fits && size(gooBox) <= size(box) * 1.7) return;
   gooBox = box;
   Object.entries({ filterUnits: 'userSpaceOnUse', x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] }).forEach(([k, v]) => gooey.setAttribute(k, v));
 }
 // Следить за формами нужно, только когда двигаются они сами: контур таймера, полоска трека и кнопки в карточке их не меняют.
 ['transitionrun', 'animationstart'].forEach((type) => document.addEventListener(type, (e) => { if (twins.some(([el]) => el === e.target)) flow(900); }, true));
 window.addEventListener('resize', () => flow(300));
-/* ---------- танец под музыку ---------- */
-// Когда в капсуле играет музыка, её кромка идёт волнами в такт настоящему звуку:
-// программа 25 раз в секунду сообщает громкость («level»), капли по краю поднимаются и опускаются.
-// Если уровень узнать нельзя (нет звукового устройства) — мягкий запасной ритм.
-const waves = [...document.querySelectorAll('#goo .wave')];
-const D = { on: false, level: 0, smooth: 0, avg: 0, kick: 0, lastLevelAt: 0, start: 0, at: 0 };
-function wantDance() {
-  return !!(S.media && S.media.playing && S.mode !== 'hidden' && S.kind === 'media' && Motion.on());
-}
-function danceCheck() {
-  const want = wantDance();
-  if (want === D.on) return;
-  D.on = want; D.start = performance.now();
-  island.classList.toggle('live', want);
-  invoke('dance', { on: want });
-  flow(want ? 200 : 600);
-}
-Motion.onChange(() => { danceCheck(); render(); });   // движение сменили в «Настройках» или в Windows
 NY.onChange(() => { lastMood = ''; showMood(); flow(300); render(); });
-function danceFrame(r) {
-  const t = performance.now() / 1000, k = Math.max(0.2, Math.min(4, (t - D.at) * 60)), ease = (part) => 1 - (1 - part) ** k;      // одинаково быстро на любом мониторе
-  D.at = t;
-  if (D.on && performance.now() - D.lastLevelAt > 600) {
-    // Запасной ритм ~110 ударов в минуту.
-    const beat = (t * 1.83) % 1;
-    D.level = 0.22 + 0.5 * Math.exp(-beat * 5) + 0.08 * Math.sin(t * 7.3);
-  }
-  const target = D.on ? Math.min(1, D.level * 1.9) : 0;
-  D.smooth += (target - D.smooth) * ease(target > D.smooth ? 0.45 : 0.12);      // быстро вверх, плавно вниз
-  D.avg += (target - D.avg) * ease(0.04);
-  if (target - D.avg > 0.16 && D.kick < 0.4) D.kick = 1;                     // удар: резкий скачок громкости
-  D.kick *= 0.9 ** k;
-  const L = D.smooth, amp = 3 + 9 * L + 5 * D.kick;
-  const live = r && L > 0.02;
-  const wide = S.mode === 'open';      // раскрытая карточка музыки: вся нижняя кромка идёт крупной волной
-  waves.forEach((w, i) => {
-    if (!live) { w.style.opacity = 0; return; }
-    w.style.width = w.style.height = (wide ? 46 : 22) + 'px';
-    if (wide) {
-      const x = r.left + 42 + (r.width - 84) * (i / (waves.length - 1));
-      const out = (3 + 13 * L + 7 * D.kick) * (0.5 + 0.5 * Math.sin(t * (2.6 + (i % 5) * 0.55) + i * 1.3));
-      w.style.opacity = 1;
-      w.style.transform = `translate(${x - 23}px, ${r.bottom - 46 + out}px)`;
-      return;
-    }
-    const bottom = i < 7, n = bottom ? 7 : 5, k = bottom ? i : i - 7;
-    const x = r.left + 20 + (r.width - 40) * (k / (n - 1));
-    const out = amp * L * (0.5 + 0.5 * Math.sin(t * (4.2 + k * 0.9) + k * 1.7 + (bottom ? 0 : 2))) * (bottom ? 1 : 0.5);
-    const y = bottom ? r.bottom - 22 + 1 + out : r.top - 1 - out;
-    w.style.opacity = 1;
-    w.style.transform = `translate(${x - 11}px, ${y}px)`;
-  });
-  // Эквалайзер и кружок музыки дышат тем же звуком.
-  if (D.on) {
-    document.querySelectorAll('#island .eq i').forEach((bar, i) => bar.style.setProperty('--v', (0.22 + 0.78 * L * (0.55 + 0.45 * Math.sin(t * (9 + i * 2.3) + i))).toFixed(3)));
-  }
-  const g = twins[0][1];
-  if (live && r) {       // капсула слегка раздувается на ударе
-    const dx = 0.8 * D.kick, dy = 1.2 * D.kick;      // вбок почти не растёт — иначе тянется к соседним кружкам
-    g.style.transform = `translate(${r.left - dx}px, ${r.top - dy}px)`;
-    g.style.width = r.width + dx * 2 + 'px'; g.style.height = r.height + dy * 2 + 'px';
-  }
-}
-listen('level', (e) => { D.level = Number(e.payload) || 0; D.lastLevelAt = performance.now(); });
+Motion.onChange(() => { danceCheck(); render(); });      // движение сменили в «Настройках» или в Windows
+listen('level', (e) => { D.level = Number(e.payload) || 0; D.heardAt = performance.now(); });
 
 function jelly() {
   island.classList.remove('jelly'); void island.offsetWidth; island.classList.add('jelly');
