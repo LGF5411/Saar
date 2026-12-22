@@ -88,7 +88,15 @@ module.exports = ({ open, check }) => ({
     }), [from, to]);
     let s = await sample('open', 'compact'); let low = Math.min(...s.map((x) => x[2]));
     check('свернулась — не тоньше 31 px', low >= 31, low); check('и встала на 36', s[s.length - 1][2] === 36, s[s.length - 1]);
-    s = await sample('hidden', 'compact'); check('из полоски вырастает плавно', s.some((x) => x[2] > 8 && x[2] < 28), s.slice(0, 20)); check('встала на 36', s[s.length - 1][2] === 36);
+    // Занятая машина пропускает кадры, поэтому плавность видна не по ним, а по самому движению, остановленному на полпути.
+    const midway = await p.w(() => new Promise((done) => {
+      setMode('hidden');
+      setTimeout(() => { const el = document.querySelector('#island'); setMode('compact'); el.getBoundingClientRect();
+        const run = el.getAnimations().filter((a) => a.transitionProperty === 'height'); run.forEach((a) => { a.pause(); a.currentTime = 80; });
+        const h = el.getBoundingClientRect().height; run.forEach((a) => a.play()); done([run.length, +h.toFixed(1)]); }, 1100);
+    }));
+    check('из полоски вырастает плавно', midway[0] === 1 && midway[1] > 8 && midway[1] < 30, midway);
+    await p.waitForTimeout(1000); check('встала на 36', (await p.w(() => document.querySelector('#island').getBoundingClientRect().height)) === 36);
     s = await sample('open', 'hidden'); check('из карточки в полоску', s[s.length - 1][2] === 6, s[s.length - 1]);
     s = await sample('compact', 'open'); check('раскрылась', s[s.length - 1][2] > 200);
   },
