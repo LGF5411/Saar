@@ -27,7 +27,7 @@ const OFTEN: &str = "a i am an and are as at be been but by can could did do doe
  these they think this those to too two up us very want was way we well were what when where which who why will with would yes yet you your about after again all \
  always another any back because before being both come came coming each ever every find found give good great know known like look looks looking made make makes \
  many may maybe might mine more most much must myself need nobody nothing only other people really right said something someone still such sure tell thing \
- things thought time told under until went while without years love hate hope feel mean guess everything everyone anything anyone enough even first last left long little night day through";
+ things thought time told under until went while without years love hate hope feel mean guess everything everyone anything anyone enough even first last left long little night day morning through";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
@@ -37,8 +37,8 @@ enum Kind {
 }
 
 /// Так распознаватель путает буквы: что вышло → что было.
-const SLIPS: [(&str, &str); 14] =
-    [("cl", "d"), ("rn", "m"), ("vv", "w"), ("VV", "W"), ("0", "o"), ("1", "l"), ("l", "I"), ("]", "I"), ("|", "I"), ("]", "l"), ("|", "l"), ("€", "e"), ("5", "s"), ("ii", "n")];
+const SLIPS: [(&str, &str); 16] =
+    [("cl", "d"), ("rn", "m"), ("m", "rn"), ("I", "l"), ("vv", "w"), ("VV", "W"), ("0", "o"), ("1", "l"), ("l", "I"), ("]", "I"), ("|", "I"), ("]", "l"), ("|", "l"), ("€", "e"), ("5", "s"), ("ii", "n")];
 
 /// Русский распознаватель видит в английском слове похожие русские буквы: «more» — «тоге», «you» — «уои». Что вышло → что могло быть.
 const TWINS: &str = "аa вb гr дg еe ёe иu кk мm нh оo пn рp сc тmt уy хx ьb іi їi єe ґr јj ѕs АA ВB ЕE ЁE ИNU КK МM НH ОO ПN РP СC ТT УY ХX ЬB ІI ЇI ЄE ЈJ ЅS ЯR";
@@ -165,7 +165,9 @@ impl Lexicon {
         // Имени в словаре может и не быть: «Топу» — «Tony». Но там буквы одинаковые, а не просто похожие: «Видео» — не «Bugeo».
         let same = word.chars().all(|c| !cyrillic(c) || "аеорсухпгтіјѕАВЕКМНОРСТУХІЈЅ".contains(c));
         let known = all.iter().filter_map(|w| self.kind(w).map(|k| (k as u8, w))).min_by_key(|(k, _)| *k).map(|(_, w)| w);
-        known.or_else(|| all.iter().find(|w| same && self.likely(w))).cloned()
+        let found = known.or_else(|| all.iter().find(|w| same && self.likely(w)))?;
+        // Малые «к» и «т» похожи на большие: «maКe» — всё-таки «make».
+        Some(if one_case(found) { found.clone() } else { found.chars().take(1).chain(found.chars().skip(1).flat_map(char::to_lowercase)).collect() })
     }
 
     /// Русские буквы в английских словах — обратно в английские. Настоящее русское слово остаётся как есть,
@@ -229,6 +231,9 @@ impl Lexicon {
             return format!("{head}{good}{tail}");
         }
         for (wrong, right) in SLIPS {
+            if wrong == "m" && core.len() < 5 {
+                continue;                                   // «Bam!» — не «Barn!»
+            }
             for (i, _) in core.match_indices(wrong) {
                 let fixed = format!("{}{right}{}", &core[..i], &core[i + wrong.len()..]);
                 // Палочка — это «I», только когда с неё начинается слово: «lt», «lwill», — а не «Ariel» → «Arie I».
@@ -386,6 +391,12 @@ mod tests {
             ("«Уои аге ту тап!»", "«You are my man!»"),
             ("tоld уоu, уоиг way", "told you, your way"),
             ("Аппа and Топу", "Anna and Tony"),
+            ("The bridge is допе.", "The bridge is gone."),
+            ("Listen to те carefully. lf something happens, гип and don't look back.", "Listen to me carefully. If something happens, run and don't look back."),
+            ("I'll maКe it worth your while.", "I'll make it worth your while."),
+            ("She was here this moming.", "She was here this morning."),
+            ("never thought wouId see this place again.", "never thought would see this place again."),
+            ("НЕLLО THЕRE", "HELLO THERE"),
         ] {
             assert_eq!(lex.mend(&lex.native(read)), right);
         }
@@ -418,7 +429,7 @@ mod tests {
             assert_eq!(lex.mend(read), right);
         }
         // Имена, названия, редкие и незнакомые слова не трогаем.
-        for keep in ["Stormwind", "Geralt of Rivia", "manticore", "half-elf", "tome", "v0.35", "Level 12", "saar@home.com", "I'm late.", "—",
+        for keep in ["Bam! Hmm.", "Ian and Al", "Stormwind", "Geralt of Rivia", "manticore", "half-elf", "tome", "v0.35", "Level 12", "saar@home.com", "I'm late.", "—",
             "armor helmet traitor villain mayor bandit clay clown closet kneel primal", "Armor", "Villain", "in the Overwatch", "Overwatch is back", "to Inverness", "befor", "isten to", "Andrew", "[door opens]", "doc]", "see options] Next", "isMatch", "originalPositionFor", "Iran", "Ivan", "Ingrid and Justin", "Theon"] {
             assert_eq!(lex.mend(keep), keep);
         }

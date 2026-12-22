@@ -834,7 +834,7 @@ pub mod pick;
 #[cfg(windows)]
 mod eye;
 #[cfg(windows)]
-pub use eye::{region_grab, window_alive, window_app, window_at, window_box, window_ours, Reader};
+pub use eye::{add_english_reading, read_langs, region_grab, window_alive, window_app, window_at, window_box, window_ours, Reader};
 #[cfg(windows)]
 mod wall;
 #[cfg(windows)]
@@ -996,6 +996,8 @@ mod stub {
     pub fn set_clipboard_image(_shot: &Shot) -> bool { false }
     pub fn ocr(_shot: &Shot) -> Option<String> { None }
     pub fn ocr_best(_shot: &Shot) -> Option<(String, String)> { None }
+    pub fn read_langs() -> Vec<String> { Vec::new() }
+    pub fn add_english_reading() -> u32 { 1 }
     pub fn region_grab(_x: i32, _y: i32, _w: i32, _h: i32) -> Option<Shot> { None }
     pub fn window_at(_x: i32, _y: i32) -> isize { 0 }
     pub fn window_box(_hwnd: isize) -> Option<[i32; 4]> { None }

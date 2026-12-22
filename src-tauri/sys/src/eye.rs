@@ -126,6 +126,28 @@ pub(crate) fn engines() -> Vec<(OcrEngine, String)> {
     engines
 }
 
+/// На каких языках Windows умеет читать текст с экрана («ru», «en-US»).
+pub fn read_langs() -> Vec<String> {
+    engines().into_iter().map(|(_, tag)| tag).collect()
+}
+
+/// Поставить в Windows чтение английского: это часть самой Windows, она скачивает её с серверов Microsoft.
+/// Нужны права администратора. Возвращает код DISM: 0 — готово.
+pub fn add_english_reading() -> u32 {
+    use std::os::windows::process::CommandExt;
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let parts = ["Basic", "OCR"].map(|part| format!("/CapabilityName:Language.{part}~~~en-US~0.0.1.0"));
+    std::process::Command::new(format!("{root}\\System32\\dism.exe"))
+        .args(["/Online", "/Add-Capability"])
+        .args(parts)
+        .args(["/Quiet", "/NoRestart"])
+        .creation_flags(0x0800_0000)      // без окна консоли
+        .status()
+        .ok()
+        .and_then(|s| s.code())
+        .map_or(1, |code| code as u32)
+}
+
 /// Картинка в том виде, в каком её берёт распознаватель Windows.
 pub(crate) fn bitmap_of(shot: &Shot) -> Option<SoftwareBitmap> {
     let mut bgra = shot.rgba.clone();

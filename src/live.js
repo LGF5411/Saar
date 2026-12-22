@@ -11,6 +11,7 @@ function liveEvent(name, p) {
     S.live = { state: 'on', app: p.app || '', at: Date.now(), zoom: store.get('liveZoom', 1), said: was ? was.said : [] };
     used('live');
     // Впереди остаётся то, что там было (музыка, таймер), перевод встаёт кружком рядом; капсула свободна — показывает его.
+    readLoad();
     if (cur && cur.kind !== 'live' && !(cur.kind === 'media' && !S.media.playing) && !(cur.kind === 'notice' && cur.n.quiet)) S.current = cur.id;
     else if (S.mode !== 'open') S.current = 'live';
     invoke('note', { text: `live island on app=${S.live.app}` });
@@ -30,7 +31,7 @@ function liveEvent(name, p) {
   }
   render();
 }
-const liveSig = () => (S.live ? [S.live.state, S.live.game, S.live.app, S.live.zoom, S.live.said.length, S.live.said[0] && S.live.said[0].n + S.live.said[0].src.length, S.liveCopied] : 0) + JSON.stringify(S.words || 0);
+const liveSig = () => (S.live ? [S.live.state, S.live.game, S.live.app, S.live.zoom, S.live.said.length, S.live.said[0] && S.live.said[0].n + S.live.said[0].src.length, S.liveCopied] : 0) + JSON.stringify([S.words || 0, S.read || 0]);
 const liveSay = () => ({ on: 'Слежу за текстом', paused: 'Перевод на паузе', over: 'Жду: окно перекрыто', gone: 'Окно закрылось, жду его', black: 'Вижу только чёрный экран' })[S.live.state];
 
 function liveCapsule() {
@@ -49,6 +50,7 @@ function pageLive() {
       <button class="cap" data-a="live-pause">${icon(paused ? 'play' : 'pause', 16)}${paused ? 'Дальше' : 'Пауза'}</button>
     </div>
     ${last ? `<div class="scroll lv-list">${L.said.map(row).join('')}</div>` : ''}
+    ${readSet()}
     <div class="buttons">
       <button class="cap fill grow" data-a="live-stop"${S.liveHot ? ' title="Или Ctrl + Alt + Shift + T. Ещё раз — снова на этом же месте"' : ''}>${icon('x', 16)}Убрать перевод</button>
       <button class="cap" data-a="live-move">${icon('crop', 16)}Другое место</button>
@@ -72,6 +74,15 @@ function wordsSet() {
   return `<div class="set">${icon('eye', 18)}<span class="grow">Живой перевод: включить там же, где в прошлый раз, и выключить<small>${hot}</small></span>${['Ctrl', 'Alt', 'Shift', 'T'].map((x) => `<kbd>${x}</kbd>`).join('')}</div>
     <div class="set">${icon('globe', 18)}<span class="grow">Переводчик на самом ПК<small>${sub}</small></span>${button}</div>`;
 }
+/* Чтение английского: в русской Windows бывает только русское распознавание текста. Есть английское — предлагать нечего. */
+function readLoad() { invoke('read_state').then((r) => { S.read = r; render(); }).catch(() => {}); }
+function readSet() {
+  const r = S.read;
+  if (!r || (r.en && !r.added)) return '';
+  const sub = r.en ? 'готово: субтитры читаются без путаницы в буквах' : r.busy ? 'Windows скачивает английское распознавание, обычно это около минуты'
+    : r.error ? esc(r.error) : 'в Windows нет английского распознавания, и отдельные слова путаются · добавит сама Windows, бесплатно';
+  return `<div class="set">${icon(r.en ? 'check' : 'text', 18)}<span class="grow">Читать английский точнее<small>${sub}</small></span>${r.en || r.busy ? '' : `<button class="cap small" data-a="read-add">${icon('download', 14)}Добавить</button>`}</div>`;
+}
 function wordsEvent(p) {
   S.words = p.state === 'get' ? { busy: true, pct: p.pct } : p.state === 'ready' ? { ready: true } : p.state === 'error' ? { error: p.error } : {};
   if (p.state === 'none') wordsStop();
@@ -81,6 +92,7 @@ const LIVE_ACTS = {
   'live-open': () => { S.current = 'live'; S.page = null; render(); },
   'words-get': () => { S.words = { busy: true, pct: 0 }; render(); invoke('words_get'); },
   'words-remove': () => invoke('words_remove'),
+  'read-add': () => { S.read = { en: false, busy: true }; render(); invoke('read_add'); },
   'live-pause': () => invoke('live_pause', { on: S.live && S.live.state !== 'paused' }),
   'live-stop': () => { invoke('live_stop'); setMode('compact'); },
   'live-move': () => { setMode('compact'); setTimeout(() => invoke('snip_start', { mode: 'live' }), 150); },

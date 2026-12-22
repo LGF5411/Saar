@@ -1367,6 +1367,9 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
     let mut closed: Option<std::time::Instant> = None;
     let _ = app.emit("live-on", serde_json::json!({ "app": place.app }));
     while ours() {
+        if READ_FRESH.swap(false, Ordering::Relaxed) {
+            (reader, last) = (saar_sys::Reader::new(), Vec::new());
+        }
         if LIVE_PAUSED.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(200));
             continue;
@@ -1700,6 +1703,50 @@ fn words_remove(app: AppHandle) {
         EN_RU.remove(&dir);
     }
     let _ = app.emit("words", serde_json::json!({ "state": "none" }));
+}
+
+/* ---------- чтение английского ---------- */
+
+/// Точнее всего английский читает английское распознавание Windows. В русской Windows его может не быть: тогда читает русское,
+/// буквы на место возвращает словарь (sys/src/lexicon.rs), но отдельное слово иногда путается. Добавляет его сама Windows —
+/// по кнопке и через окно «Разрешить внести изменения?».
+const READ_EN_ARG: &str = "--saar-read-en";
+static READ_BUSY: AtomicBool = AtomicBool::new(false);
+/// Чтение английского только что появилось: идущему переводу пора взять его.
+static READ_FRESH: AtomicBool = AtomicBool::new(false);
+
+fn reads_english() -> bool {
+    saar_sys::init_thread();
+    saar_sys::read_langs().iter().any(|l| l.starts_with("en"))
+}
+
+#[tauri::command(async)]
+fn read_state() -> serde_json::Value {
+    serde_json::json!({ "en": reads_english(), "busy": READ_BUSY.load(Ordering::Relaxed) })
+}
+
+/// Добавить чтение английского. Чем кончилось — событие «read»: { en, busy, error }.
+#[tauri::command]
+fn read_add(app: AppHandle) {
+    if READ_BUSY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let _ = app.emit("read", serde_json::json!({ "en": false, "busy": true }));
+        let result = saar_sys::run_elevated(&exe_path(), READ_EN_ARG, 45 * 60_000);
+        READ_BUSY.store(false, Ordering::Relaxed);
+        let en = reads_english();
+        READ_FRESH.store(en, Ordering::Relaxed);
+        selftest(format!("read add {result:?} en={en}"));
+        let error = match result {
+            _ if en => String::new(),
+            Err(1223) => "ты нажал «Нет», можно попробовать ещё раз".to_string(),
+            Ok(259) => "Windows всё ещё скачивает, загляни сюда позже".to_string(),
+            Ok(code) => format!("Windows не смогла его добавить (код {code:X})"),
+            Err(code) => format!("окно разрешения не открылось (код {code})"),
+        };
+        let _ = app.emit("read", serde_json::json!({ "en": en, "busy": false, "error": error }));
+    });
 }
 
 /* ---------- запись экрана ---------- */
@@ -3647,9 +3694,12 @@ fn phone_grant() -> serde_json::Value {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Копия, запущенная через окно UAC кнопкой «Разрешить» (счётчик кадров, телефон): только сделать это одно
+    // Копия, запущенная через окно UAC кнопкой «Разрешить» (счётчик кадров, телефон, чтение английского): только сделать это одно
     // и выйти — раньше, чем второй экземпляр успеет что-то открыть.
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == READ_EN_ARG) {
+        std::process::exit(saar_sys::add_english_reading() as i32);
+    }
     if args.iter().any(|a| a == PHONE_WALL_ARG) {
         std::process::exit(saar_sys::phone_wall_open(&exe_path()).err().map_or(0, |code| code.max(1) as i32));
     }
@@ -3676,7 +3726,7 @@ pub fn run() {
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
-            live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove
+            live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove, read_state, read_add
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

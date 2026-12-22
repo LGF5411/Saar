@@ -1038,4 +1038,5 @@ button.telrow:active { scale: 0.98; }
 .lv:first-child { background: var(--fill); }
 .lv:first-child b { font-size: 16px; color: var(--text); }
 .lv svg { position: absolute; right: 14px; top: 13px; color: var(--system); }
+.lv-list + .set { margin-top: 10px; }
 html.reduce-motion .lv-eye { animation: none; }
