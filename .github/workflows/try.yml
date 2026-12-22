@@ -9,15 +9,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        br: [firefox, webkit]
-    runs-on: ubuntu-latest
+        who: [mac, iphone, firefox]
+    runs-on: ${{ matrix.who == 'firefox' && 'ubuntu-latest' || 'macos-latest' }}
     timeout-minutes: 8
     env:
-      BR: ${{ matrix.br }}
+      BR: ${{ matrix.who }}
     steps:
       - uses: actions/checkout@v4
-      - run: npm i --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps $BR
-      - run: node look/check.js
+      - if: matrix.who == 'firefox'
+        run: npm i --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps firefox && node look/check.js x 1440x900
+      - if: matrix.who != 'firefox'
+        run: node look/apple.js $BR
       - if: always()
         run: |
           git config user.name saar && git config user.email saar@users.noreply.github.com

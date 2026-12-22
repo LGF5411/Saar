@@ -2,11 +2,16 @@
    выдуманными данными. Ничего не сохраняет и никуда не ходит: сеть и хранилище тоже подставные. */
 const DEMO_EN = document.documentElement.lang === 'en';
 
-// «Жидкий» слой — SVG-фильтр, область которого идёт за формами. Safari её не пересчитывает, и от островка остаются куски:
-// вне Chrome и Edge те же чёрные формы и тени рисуются без фильтра, только не сливаются.
+// Сам Saar всегда в WebView2, а страницу откроют и в Safari, и в Firefox — им островок дорисован здесь.
+// «Жидкий» слой — SVG-фильтр, область которого идёт за формами: Safari её не пересчитывает, и от островка остаются куски.
+// Без фильтра те же формы и тени, только не сливаются. Дорожку и ручку ползунков Firefox знает под своими именами.
 if (!/Chrome\//.test(navigator.userAgent)) {
-  document.head.append(Object.assign(document.createElement('style'), { textContent: `#goo, #goo[data-mode] { filter: none !important; transition: none !important; }
-    #goo i { box-shadow: 0 5px 24px rgba(0, 0, 0, 0.2); } #goo[data-mode="open"] i { box-shadow: 0 5px 16px rgba(0, 0, 0, 0.32); }` }));
+  document.head.append(Object.assign(document.createElement('style'), { textContent: `
+    #goo, #goo[data-mode] { filter: none !important; transition: none !important; }
+    #goo i { box-shadow: 0 5px 24px rgba(0, 0, 0, 0.2); }
+    #goo[data-mode="open"] i { box-shadow: 0 5px 16px rgba(0, 0, 0, 0.32); }
+    input[type="range"]::-moz-range-track { height: 5px; border-radius: 3px; background: var(--fill-hover); }
+    input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }` }));
 }
 
 // Часы истории: на странице идёт свой день, и островок живёт по нему.
