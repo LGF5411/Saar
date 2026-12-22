@@ -9,7 +9,7 @@ const CK_SITES = {
 };
 const CK_SAVER = 'a1841308-3541-4fab-bc81-f71556f20b4a', CK_BALANCED = '381b4222-f694-41f0-9685-ff5bb260df2e';
 const CK_EVERY = 12 * 3600e3;
-let ckBusy = false, ckAt = 0, ckTest = false, ckSoon = false, ckNextAt = Infinity;
+let ckBusy = false, ckAt = 0, ckTest = false, ckSoon = false, ckNextAt = Infinity, ckWaits = false;
 
 /* ---------- что за ПК ---------- */
 const ckName = (name) => (name || '').replace(/\((?:R|TM|C)\)/gi, '').replace(/^NVIDIA |^AMD |^Intel /i, '').replace(/ (?:CPU|Processor|\d+-Core Processor).*$/i, '').replace(/\s+/g, ' ').trim();
@@ -183,15 +183,18 @@ function ckStart() {
   if (!selftest || ckTest || ckSoon) ckNextAt = Date.now() + (selftest ? 6000 : 3 * 60e3);
 }
 function ckTick() {
-  if (Date.now() < ckNextAt || S.game || ckBusy) return;
+  if (S.game || ckBusy) return;
+  if (ckWaits && freeQuiet()) ckSay();
+  if (Date.now() < ckNextAt) return;
   ckNextAt = Date.now() + CK_EVERY;
   ckLoad('self').then(ckSay);
 }
 function ckSay() {
+  ckWaits = false;
   if (!S.coachOn || !S.ck) return;
   const now = ckTips().filter((t) => t.sure > 1), ids = now.map((t) => t.id), fresh = now.filter((t) => !S.ckSaid.includes(t.id));
-  const wait = fresh.length && !freeQuiet();
-  if (wait) { ckNextAt = Date.now() + 60e3; return; }      // занят — подойду позже
+  ckWaits = !!fresh.length && !freeQuiet();      // занят — скажу, когда освободится; сам ПК заново не проверяю
+  if (ckWaits) return;
   S.ckSaid = ids; store.set('ckSaid', S.ckSaid);
   if (!fresh.length) return;
   notify('checkup', 'gauge', fresh.length > 1 ? `Для игр: ${fresh.length} ${plural(fresh.length, ['совет', 'совета', 'советов'])}` : fresh[0].title, '', 30 * 60e3, true);
