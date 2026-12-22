@@ -7,6 +7,8 @@ $script:shotH = 740
 $root = $PWD.Path
 function Say($text) { "live: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
 function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
+# Что прочитано с отметки LogMark: сами реплики через « | ».
+function Heard { @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match '^live text' } | ForEach-Object { $_ -replace '^live text .*? reads=\d+: ' }) -join ' | ' }
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /codepage:65001 /target:winexe /out:"$root\film.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll .github\film.cs | Out-File -Append shots\info.txt
 function Film($mode) {
@@ -42,9 +44,10 @@ foreach ($i in 1..4) { Full "224-live-subs-$i"; Start-Sleep -Milliseconds 1700 }
 Say "load while watching a film: $(Load 12)"
 Tap "open" 3; Tap "tab:live" 2; Shot "225-live-card"
 LogMark; Tap "live-pause" 1; Start-Sleep 5; Shot "226-live-paused"
-Say "said while paused: $(@(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match 'live text' }).Count)"
-# Карточка лежит поверх места и ждёт, пока курсор уйдёт: убираем его, и перевод идёт дальше.
-LogMark; Tap "live-pause" 1; [M]::SetCursorPos(60, 700) | Out-Null; Say "goes on after a pause: $(WaitLog 'live text' 16)"
+Say "said while paused: [$(Heard)]"
+# Карточка лежит поверх места: свои кнопки Saar не читает, даже когда курсор ушёл с неё. Свернули — перевод идёт дальше.
+LogMark; Tap "live-pause" 1; [M]::SetCursorPos(60, 700) | Out-Null; Start-Sleep 6; Say "reads its own card: [$(Heard)]"
+LogMark; Tap "collapse" 1; [M]::SetCursorPos(60, 700) | Out-Null; Say "goes on after a pause: $(WaitLog 'live text' 16)"
 
 # --- Окно закрыли — перевод ждёт; «игра» открылась на том же месте — следит дальше ---
 "--- film subs" | Out-File -Append -Encoding utf8 shots\film.txt; Get-Content film.log -Encoding utf8 | Out-File -Append -Encoding utf8 shots\film.txt
@@ -63,6 +66,17 @@ Say "load while a game talks: $(Load 12)"
 Tap "open" 3; Tap "tab:live" 2; Tap "live-move" 3; LogMark; Keys "{ENTER}" 1; Say "Enter follows the same place: $(WaitLog 'live on ' 6) $(LastLog 'live on ')"
 WaitLog 'ui: live shown' 20 | Out-Null
 Tap "open" 3; Tap "tab:live" 2; Shot "230-live-card-game"; LogMark; Tap "live-stop" 1; Say "off: $(WaitLog 'live off' 6)"; Start-Sleep 1; Full "231-live-off"
+
+# --- Одной клавишей, не уходя из окна: Ctrl+Alt+Shift+T — следить на том же месте, ещё раз — выключить ---
+[M]::SetCursorPos(500, 300) | Out-Null; Click; Start-Sleep 1; [M]::SetCursorPos(60, 700) | Out-Null
+LogMark; Hotkey 0x54 -shift; Say "the key follows: $(WaitLog 'live on ' 6) $(LastLog 'live on ')"; Start-Sleep -Milliseconds 700; Full "231b-live-key"
+Say "the key translates: $(WaitLog 'ui: live shown' 20)"
+LogMark; Hotkey 0x54 -shift; Say "the key stops: $(WaitLog 'live off' 6)"
+
+# --- Обвели всё окно вместе с капсулой: капсулу не читает, только реплики ---
+[M]::SetCursorPos(500, 300) | Out-Null; Click; Start-Sleep 1
+AltSpace; Start-Sleep 3; Keys "live" 1; Keys "{ENTER}" 3; LogMark; Pull 4 4 994 594; WaitLog 'live on ' 10 | Out-Null; [M]::SetCursorPos(60, 700) | Out-Null
+Start-Sleep 11; Full "231c-live-whole-window"; Say "whole window: [$(Heard)]"; LogMark; Hotkey 0x54 -shift; WaitLog 'live off' 6 | Out-Null
 
 # --- Перевод с экрана: рядом с ним «Следить»; переводит сам ПК ---
 Film 'youtube'; Start-Sleep 2; Hotkey 0x54; Start-Sleep 3; LogMark; Pull 20 460 980 590

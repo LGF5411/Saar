@@ -89,8 +89,8 @@ pub fn window_ours(hwnd: isize) -> bool {
     pid == std::process::id()
 }
 
-/// Где окно: левый верхний угол. Свёрнутого и закрытого — нигде.
-pub fn window_corner(hwnd: isize) -> Option<(i32, i32)> {
+/// Где окно: левый верхний угол, ширина и высота. Свёрнутого и закрытого — нигде.
+pub fn window_box(hwnd: isize) -> Option<[i32; 4]> {
     let mut r = RECT::default();
     unsafe {
         let hwnd = HWND(hwnd as _);
@@ -99,7 +99,7 @@ pub fn window_corner(hwnd: isize) -> Option<(i32, i32)> {
         }
         GetWindowRect(hwnd, &mut r).ok()?;
     }
-    Some((r.left, r.top))
+    Some([r.left, r.top, r.right - r.left, r.bottom - r.top])
 }
 
 /// Все языки распознавания, что стоят в Windows (сначала языки пользователя), — не больше четырёх.

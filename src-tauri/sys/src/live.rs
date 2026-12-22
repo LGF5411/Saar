@@ -409,9 +409,72 @@ pub fn moved(a: &[u8], b: &[u8]) -> bool {
     a.len() != b.len() || a.iter().zip(b).any(|(x, y)| x.abs_diff(*y) > 3)
 }
 
+/// Сколько точек общие у двух прямоугольников [x, y, ширина, высота].
+pub fn overlap(a: [f64; 4], b: [f64; 4]) -> f64 {
+    let side = |i: usize| ((a[i] + a[i + 2]).min(b[i] + b[i + 2]) - a[i].max(b[i])).max(0.0);
+    side(0) * side(1)
+}
+
+/// Где встать словам перевода — сторона и прямоугольник окна. Под местом; снизу тесно (субтитры у края экрана) — над ним;
+/// место во всю высоту (чат сбоку) — рядом; во весь экран — поверх него, сверху под капсулой. k — масштаб Windows.
+pub fn spot((mw, mh): (f64, f64), [x, y, w, h]: [f64; 4], k: f64) -> (&'static str, [f64; 4]) {
+    let (gap, edge) = (6.0 * k, 12.0 * k);
+    let wide = w.clamp(440.0 * k, 980.0 * k).min(mw - 2.0 * edge);
+    let left = (x + (w - wide) / 2.0).clamp(edge, (mw - wide - edge).max(edge));
+    let (above, below) = (y - gap, mh - (y + h) - gap);
+    let over = below < 130.0 * k && above > below;
+    let room = if over { above } else { below };
+    if room >= 90.0 * k {
+        let tall = room.min(360.0 * k);
+        return if over { ("over", [left, y - gap - tall, wide, tall]) } else { ("under", [left, y + h + gap, wide, tall]) };
+    }
+    let (before, after) = (x - gap, mw - (x + w) - gap);
+    if before.max(after) >= 240.0 * k {
+        // Новое в чате — внизу: перевод там же, вровень с низом места.
+        let (wide, tall) = (before.max(after).min(560.0 * k), h.min(420.0 * k));
+        let top = y + h - tall;
+        return if before > after { ("left", [x - gap - wide, top, wide, tall]) } else { ("right", [x + w + gap, top, wide, tall]) };
+    }
+    let top = y.max(56.0 * k);
+    ("in", [left, top, wide, (200.0 * k).min(mh - top - edge)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translation_finds_room() {
+        let screen = (1920.0, 1080.0);
+        // Субтитры внизу кадра — над ними; реплика посередине — под ней; окно не вылезает за край экрана.
+        assert_eq!(spot(screen, [400.0, 900.0, 1120.0, 130.0], 1.0), ("over", [470.0, 534.0, 980.0, 360.0]));
+        assert_eq!(spot(screen, [600.0, 400.0, 700.0, 150.0], 1.0), ("under", [600.0, 556.0, 700.0, 360.0]));
+        assert_eq!(spot(screen, [10.0, 100.0, 200.0, 60.0], 1.0).1[0], 12.0);
+        // Чат во всю высоту — сбоку, где просторнее, и вровень с его низом.
+        assert_eq!(spot(screen, [1500.0, 20.0, 400.0, 1040.0], 1.0), ("left", [934.0, 640.0, 560.0, 420.0]));
+        assert_eq!(spot(screen, [0.0, 0.0, 420.0, 1080.0], 1.0), ("right", [426.0, 660.0, 560.0, 420.0]));
+        // Весь экран — поверх, сверху, ниже капсулы.
+        assert_eq!(spot(screen, [0.0, 0.0, 1920.0, 1080.0], 1.0), ("in", [470.0, 56.0, 980.0, 200.0]));
+        // Масштаб 150 %: те же отступы, но в точках экрана.
+        assert_eq!(spot((2880.0, 1620.0), [600.0, 1350.0, 1680.0, 195.0], 1.5), ("over", [705.0, 801.0, 1470.0, 540.0]));
+        for place in [[0.0, 0.0, 1920.0, 1080.0], [30.0, 5.0, 1700.0, 1060.0], [0.0, 950.0, 1920.0, 130.0], [900.0, 0.0, 60.0, 1080.0]] {
+            let [x, y, w, h] = spot(screen, place, 1.0).1;
+            assert!(x >= 0.0 && y >= 0.0 && x + w <= screen.0 && y + h <= screen.1, "{place:?} → {x} {y} {w} {h}");
+        }
+    }
+
+    #[test]
+    fn own_shapes_are_cut_out() {
+        assert_eq!(overlap([0.0, 0.0, 100.0, 50.0], [60.0, 40.0, 100.0, 50.0]), 400.0);
+        assert_eq!(overlap([0.0, 0.0, 100.0, 50.0], [100.0, 0.0, 100.0, 50.0]), 0.0);
+        // Белая капсула на синем: закрашена синим, остальное не тронуто; за край картинки не выходим.
+        let mut shot = crate::Shot { w: 40, h: 20, rgba: [20u8, 40, 90, 255].repeat(800) };
+        for y in 0..6 { for x in 10..30 { let p = (y * 40 + x) * 4; shot.rgba[p..p + 3].copy_from_slice(&[255; 3]); } }
+        shot.blank(10, -4, 20, 10);
+        assert!(shot.rgba.chunks_exact(4).all(|p| p == [20, 40, 90, 255]));
+        shot.blank(-5, -5, 100, 100);
+        shot.blank(50, 50, 10, 10);
+    }
 
     fn line(text: &str, y: f32, w: f32) -> Line {
         Line { text: text.into(), x: 10.0, y, w, h: 20.0 }

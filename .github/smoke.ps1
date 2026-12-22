@@ -84,10 +84,12 @@ function Pos($key) {
 }
 # Навести курсор на кнопку: капля под курсором не уходит — так нажатие не опаздывает к её 5 с (машина проверки медленная).
 function Hover($key) { $t = Pos $key; if ($t) { [M]::SetCursorPos($t[0], $t[1]) | Out-Null; Start-Sleep -Milliseconds 900 } else { "hover $key : not found" | Out-File -Append shots\info.txt } }
-function Hotkey($vk) {   # Ctrl+Alt+клавиша
-  [M]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [M]::keybd_event($vk, 0, 0, [UIntPtr]::Zero)
+function Hotkey($vk, [switch]$shift) {   # Ctrl+Alt+клавиша, с -shift — Ctrl+Alt+Shift+клавиша
+  $keys = @(0x11, 0x12) + $(if ($shift) { 0x10 }) + $vk
+  foreach ($k in $keys) { [M]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }
   Start-Sleep -Milliseconds 80
-  [M]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); [M]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+  [array]::Reverse($keys)
+  foreach ($k in $keys) { [M]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
 }
 function Wheel($d) { [M]::mouse_event(0x0800, 0, 0, $d, [UIntPtr]::Zero) }
 # Ждать новую строку в журнале Saar (после отметки LogMark), не дольше $secs секунд.
@@ -246,7 +248,7 @@ Tap "page:home" 2
 Tap "page:settings" 3; Shot "30-settings"
 # 0.27.1: движение — как в Windows или своё («Движение» в «Настройках»); туда и обратно, в журнале motion on=…
 # Строка внизу длинной страницы: сначала прокрутить (карта кнопок перепишется после прокрутки).
-[M]::SetCursorPos([int]($b.Width / 2), 420) | Out-Null; Start-Sleep 1; Wheel -600; Start-Sleep 2
+[M]::SetCursorPos([int]($b.Width / 2), 420) | Out-Null; Start-Sleep 1; Wheel -1200; Start-Sleep 2
 LogMark; Tap "motion" 2; WaitLog 'motion on=' 6 | Out-Null; Shot "30b-motion"
 Tap "motion" 2
 Tap "page:home" 2

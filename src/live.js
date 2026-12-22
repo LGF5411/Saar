@@ -10,11 +10,10 @@ function liveEvent(name, p) {
     // Перенёс на другое место — реплики остаются: это то же кино.
     S.live = { state: 'on', app: p.app || '', at: Date.now(), zoom: store.get('liveZoom', 1), said: was ? was.said : [] };
     used('live');
-    // Где следили в этой программе — предложим то же место в следующий раз (snip.html).
+    // Где следили в этой программе — то же место в следующий раз: по клавише сразу, в выделении (snip.html) — по Enter.
     if (p.app && p.place) {
-      const places = store.get('livePlaces', {});
-      delete places[p.app];
-      store.set('livePlaces', Object.fromEntries([...Object.entries(places), [p.app, p.place]].slice(-30)));
+      const [x, y, w, h, W, H] = p.place, others = livePlaces().filter((o) => o.app !== p.app || o.win[0] !== W || o.win[1] !== H);
+      store.set('livePlaces', [...others, { app: p.app, win: [W, H], at: [x, y, w, h] }].slice(-30));
     }
     // Впереди остаётся то, что там было (музыка, таймер), перевод встаёт кружком рядом; капсула свободна — показывает его.
     if (cur && cur.kind !== 'live' && !(cur.kind === 'media' && !S.media.playing) && !(cur.kind === 'notice' && cur.n.quiet)) S.current = cur.id;
@@ -36,6 +35,15 @@ function liveEvent(name, p) {
   }
   render();
 }
+// Ctrl+Alt+Shift+T, не уходя из игры: идёт — выключить, не идёт — следить там же, где в прошлый раз. Места в этом окне ещё нет
+// или переводчик не скачан — открывается выделение, там это и решается.
+async function liveKey() {
+  const L = S.live, k = window.devicePixelRatio || 1;
+  if (L) { if (L.state === 'paused') invoke('live_pause', { on: false }); else invoke('live_stop'); return; }
+  const at = livePlaceOf(await invoke('live_front'), screen.width * k, screen.height * k);
+  if (at && at.same && await wordsReady()) invoke('live_here', { x: at.x, y: at.y, w: at.w, h: at.h });
+  else invoke('snip_start', { mode: 'live' });
+}
 const liveSig = () => (S.live ? [S.live.state, S.live.app, S.live.zoom, S.live.said.length, S.live.said[0] && S.live.said[0].n + S.live.said[0].src.length, S.liveCopied] : 0) + JSON.stringify(S.words || 0);
 const liveSay = () => ({ on: 'Слежу за текстом', paused: 'Перевод на паузе', over: 'Жду: окно перекрыто', gone: 'Окно закрылось, жду его', black: 'Это место не снимается' })[S.live.state];
 
@@ -56,7 +64,7 @@ function pageLive() {
     </div>
     ${last ? `<div class="scroll lv-list">${L.said.map(row).join('')}</div>` : ''}
     <div class="buttons">
-      <button class="cap fill grow" data-a="live-stop">${icon('x', 16)}Убрать перевод</button>
+      <button class="cap fill grow" data-a="live-stop"${S.liveHot ? ' title="Или Ctrl + Alt + Shift + T. Ещё раз — снова на этом же месте"' : ''}>${icon('x', 16)}Убрать перевод</button>
       <button class="cap" data-a="live-move">${icon('crop', 16)}Другое место</button>
       <button class="cap" data-a="live-zoom" data-v="-1" aria-label="Мельче" title="Перевод на экране мельче">A−</button>
       <button class="cap" data-a="live-zoom" data-v="1" aria-label="Крупнее" title="Перевод на экране крупнее">A+</button>
@@ -69,12 +77,14 @@ function liveRow() {
       <span class="grow"><b>Живой перевод</b><small>${L ? `${liveSay()}${L.app ? ' · ' + esc(L.app) : ''}` : 'субтитры и реплики в играх, сразу по-русски рядом с ними'}</small></span>
       ${L ? `<button class="cap" data-a="live-open">${icon('open', 16)}Открыть</button>` : `<button class="cap" data-a="live-move">${icon('crop', 16)}Выделить</button>`}</div>`;
 }
-/* Строка в «Настройках»: переводчик на самом ПК — скачать, увидеть, сколько занимает, удалить. */
+/* Строки в «Настройках»: клавиша живого перевода и переводчик на самом ПК — скачать, увидеть, сколько занимает, удалить. */
 function wordsSet() {
   const w = S.words || {}, what = 'английский → русский без интернета и дневного лимита';
   const sub = w.busy ? `скачиваю: ${w.pct || 0} %` : w.error ? `не скачался: ${esc(w.error)}` : w.ready ? `${what} · 31 МБ на диске` : `${what} · из Firefox, открытый`;
   const button = w.busy ? '' : w.ready ? `<button class="cap small" data-a="words-remove">${icon('trash', 14)}Удалить</button>` : `<button class="cap small" data-a="words-get">${icon('download', 14)}Скачать · 31 МБ</button>`;
-  return `<div class="set">${icon('globe', 18)}<span class="grow">Переводчик на самом ПК<small>${sub}</small></span>${button}</div>`;
+  const hot = !S.trKey ? 'клавиша выключена вместе с Ctrl + Alt + T' : S.liveHot === false ? 'клавиша занята другой программой' : 'субтитры и реплики в игре, не уходя из неё · в первый раз выдели место';
+  return `<div class="set">${icon('eye', 18)}<span class="grow">Живой перевод: включить там же, где в прошлый раз, и выключить<small>${hot}</small></span>${['Ctrl', 'Alt', 'Shift', 'T'].map((x) => `<kbd>${x}</kbd>`).join('')}</div>
+    <div class="set">${icon('globe', 18)}<span class="grow">Переводчик на самом ПК<small>${sub}</small></span>${button}</div>`;
 }
 function wordsEvent(p) {
   S.words = p.state === 'get' ? { busy: true, pct: p.pct } : p.state === 'ready' ? { ready: true } : p.state === 'error' ? { error: p.error } : {};

@@ -92,3 +92,20 @@ async function wordsSay(text) {
   }
   return said.join('\n').trim();
 }
+
+/* ---------- живой перевод: где следили в прошлый раз ---------- */
+// Места помним от угла окна и вместе с его размером, свежие — в конце: { app, win: [ширина, высота], at: [x, y, ширина, высота] }.
+function livePlaces() {
+  try { const list = JSON.parse(localStorage.getItem('saar.livePlaces')); return Array.isArray(list) ? list : []; } catch (e) { return []; }
+}
+// w — окно, где работают сейчас. Оно того же размера — то же место (same); другого (сменили разрешение, видео не на весь
+// экран) — место в тех же долях окна. Окно за краем или на другом мониторе — предлагать нечего.
+function livePlaceOf(w, screenW, screenH) {
+  const mine = w ? livePlaces().filter((p) => p.app === w.app) : [];
+  const as = (p) => Math.abs(p.win[0] - w.w) < 9 && Math.abs(p.win[1] - w.h) < 9;
+  const p = mine.filter(as).pop() || mine.pop();
+  if (!p) return null;
+  const same = as(p), kx = same ? 1 : w.w / p.win[0], ky = same ? 1 : w.h / p.win[1];
+  const r = { x: w.x + p.at[0] * kx, y: w.y + p.at[1] * ky, w: p.at[2] * kx, h: p.at[3] * ky, same };
+  return r.x < -4 || r.y < -4 || r.x + r.w > screenW + 4 || r.y + r.h > screenH + 4 ? null : r;
+}

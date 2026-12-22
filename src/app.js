@@ -93,7 +93,7 @@ const S = {
   clipQuery: '', text: store.get('text', ''), textDone: '', confirm: null,
   apps: null, appsAt: 0, appUse: store.get('appUse', {}), quick: null, quickTr: null, quickHot: null,   // быстрая строка
   tips: store.get('tips', true), tip: null, tipCopied: null, homeCur: store.get('homeCur', null),     // умный буфер
-  trKey: store.get('trKey', true), trHot: null,     // перевод с экрана по Ctrl+Alt+T: включён ли и свободна ли клавиша
+  trKey: store.get('trKey', true), trHot: null, liveHot: null,     // перевод по Ctrl+Alt+T и живой по Ctrl+Alt+Shift+T: включены ли и свободны ли клавиши
   // Утро, вечер и «День в цифрах»: сегодня (от Saar раз в 30 с), последние дни, включено ли и во сколько итоги.
   day: null, days: null, dayOff: false, helloShown: '', eveShown: '',
   helloOn: store.get('helloOn', true), eveOn: store.get('eveOn', true), eveAt: store.get('eveAt', 21),
@@ -1015,7 +1015,13 @@ function barHTML(mode, d) {
 function gameBar() {
   if (!S.game) return;
   const html = barHTML(S.barMode, { stats: S.stats, fps: S.fps, ping: S.ping, periph: S.periph, power: S.power });
-  if (html !== barText) { barText = html; gamebar.innerHTML = html; }
+  if (html !== barText) { barText = html; gamebar.innerHTML = html; barBox(); }
+}
+// Где строка стоит в окне: перевод с экрана и живой перевод свою же строку не читают (island_shapes в lib.rs).
+let boxSent = '0,0,0,0';
+function barBox() {
+  const r = gamebar.getBoundingClientRect(), box = [r.x, r.y, r.width, r.height].map(Math.round);      // спрятана — нули
+  if (String(box) !== boxSent) { boxSent = String(box); invoke('set_bar_rect', { x: box[0], y: box[1], w: box[2], h: box[3] }); }
 }
 // Окно в игре переезжает в угол монитора с игрой, пока видна только строка; показал островок — он снова по центру.
 let barSent = '';
@@ -1024,6 +1030,7 @@ function syncBar() {
   gamebar.dataset.side = side; gamebar.dataset.mode = S.barMode;
   const key = `${on}:${side}`;
   if (key !== barSent) { barSent = key; invoke('game_bar', { on, side }); }
+  barBox();
 }
 // Место для игры (exe) или общее. Совпало с тем, что и так было бы, — своё место не хранится.
 function setBarSide(side, exe = S.gameExe) {
@@ -2383,6 +2390,7 @@ listen('download-done', (e) => {
 listen('phone', (e) => telEvent(e.payload || {}));
 listen('words-ask', (e) => wordsAnswer(e.payload));
 listen('words', (e) => wordsEvent(e.payload));
+listen('live-key', liveKey);
 invoke('words_state').then((w) => { S.words = w || {}; }).catch(() => {});
 ['on', 'off', 'paused', 'wait', 'black', 'said'].forEach((name) => listen('live-' + name, (e) => liveEvent(name, e.payload == null ? {} : e.payload)));
 listen('download-gone', (e) => { S.dls = S.dls.filter((d) => d.id !== e.payload); if (S.current === 'dl' + e.payload) S.current = null; render(); });
@@ -2987,7 +2995,7 @@ function signature(list, cur) {
     S.dock.map((d) => d.path || d.id), S.running && S.running.length, !!S.stats, S.stats && !!S.stats.gpu,
     S.clips.length, S.clips[0], S.copied, S.mic, S.auto, S.power, S.clipQuery, S.textDone, S.confirm, S.audio && S.audio.device,
     S.upd.state, S.upd.pct, S.upd.version, S.upd.error,
-    S.tip && [S.tip.kind, S.tip.busy, S.tip.out, S.tip.failed], S.tipCopied, S.tips, S.homeCur, S.quickHot, S.trKey, S.trHot,
+    S.tip && [S.tip.kind, S.tip.busy, S.tip.out, S.tip.failed], S.tipCopied, S.tips, S.homeCur, S.quickHot, S.trKey, S.trHot, S.liveHot,
     S.day && [S.day.date, Math.round(S.day.pc / 60), Math.round(S.day.game / 60), Math.round(S.day.music / 60), S.day.first, S.day.last],
     S.days && S.days.map((d) => [d.date, Math.round(d.pc / 60), Math.round(d.game / 60), Object.keys(d.apps || {}).length, JSON.stringify(d.done || {})]), S.dayOff, S.helloOn, S.eveOn, S.eveAt,
     Motion.on(), Motion.chosen(), Motion.windowsOff(),
@@ -3482,6 +3490,10 @@ function motionSub() {
   const on = Motion.on();
   if (Motion.windowsOff()) return on ? 'в Windows анимации выключены, а Saar всё равно двигается' : 'в Windows выключены «Эффекты анимации», поэтому Saar стоит · включи, чтобы двигался';
   return on ? 'как в Windows: анимации включены' : 'выключено здесь: Saar стоит, хотя в Windows анимации включены';
+}
+// Включить или выключить обе клавиши перевода; занятую другой программой Windows не отдаст.
+function trKeys() {
+  invoke('tr_hotkeys', { on: S.trKey }).then((ok) => { [S.trHot, S.liveHot] = ok || [false, false]; render(); }).catch(() => {});
 }
 function pageSettings() {
   const key = (k) => `<kbd>${k}</kbd>`;
@@ -3989,7 +4001,7 @@ const actions = {
   'tip-gt': () => { const t = S.tip; if (t && t.src) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(t.src), title: 'Google Переводчик' }); },
   'snip-tr-copy': () => { if (S.snip && S.snip.out) { ownCopy = S.snip.out; invoke('copy_text', { text: S.snip.out }); toast('check', 'Скопировано', 'перевод в буфере'); } },
   'snip-gt': () => { if (S.snip && S.snip.text) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(S.snip.text), title: 'Google Переводчик' }); },
-  'tr-key': () => { S.trKey = !S.trKey; store.set('trKey', S.trKey); invoke('tr_hotkey', { on: S.trKey }).then((ok) => { S.trHot = !!ok; render(); }); render(); },
+  'tr-key': () => { S.trKey = !S.trKey; store.set('trKey', S.trKey); trKeys(); render(); },
   'qr-copy': () => { if (!S.qr) return; ownCopy = S.qr.url; invoke('copy_text', { text: S.qr.url }); S.qrCopied = true; render(); },
   // Раздачи: страница игры — в Steam, если он стоит (там он уже вошёл), иначе в браузере.
   'ny-on': () => { NY.set(!NY.on()); invoke('note', { text: `ny on=${NY.on()}` }); if (!NY.on() && S.page === 'ny') go('home'); },
@@ -4514,7 +4526,7 @@ setInterval(loadWeather, 15 * 60e3);
   invoke('game_mode', { on: S.gameOn });
   invoke('fps_enable', { on: S.fpsOn });
   loadPm();
-  if (T) invoke('tr_hotkey', { on: S.trKey }).then((ok) => { S.trHot = !!ok; render(); }).catch(() => {});
+  if (T) trKeys();
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
   invoke('note', { text: `motion on=${Motion.on()} windows-off=${Motion.windowsOff()} chosen=${Motion.chosen()}` });
   loadRates();
