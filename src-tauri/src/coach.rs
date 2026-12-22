@@ -150,10 +150,11 @@ pub fn faults_watch(app: &AppHandle) {
     }));
 }
 
-/// Сколько памяти занимает сам Saar, МБ, — строка в «Настройках».
+/// Сколько памяти занимает сам Saar, МБ: сейчас, без дела и в игре (последние два — с долей ядра, %), — строка в «Настройках».
 #[tauri::command(async)]
-pub fn own_size() -> u32 {
-    saar_sys::own_usage().1
+pub fn own_size() -> serde_json::Value {
+    let [idle, game] = *rest::IDLE.lock().unwrap();
+    serde_json::json!({ "now": saar_sys::own_usage().1, "idle": idle, "game": game })
 }
 
 /// Что за ПК и что с самим Saar. Имён, файлов и текстов здесь нет.

@@ -110,17 +110,25 @@ pub fn tick(app: &AppHandle, gaming: bool) {
     }
 }
 
+/// Сколько Saar занимает, когда его не трогают: память (МБ) и доля одного ядра (%) — обычно и в игре. Меряет сам, раз за дремоту:
+/// открытые «Настройки» такого не покажут, при них он уже не дремлет.
+pub static IDLE: Mutex<[Option<(u32, f32)>; 2]> = Mutex::new([None; 2]);
+/// Столько смотреть, во что обходится дремота.
+const IDLE_LOOK: Duration = Duration::from_secs(60);
+
 /// Дремота: островок свёрнут, и его давно не трогали — лишняя память один раз отдаётся Windows. Тронули, началась или
 /// кончилась игра, закрылось окно — отсчёт заново.
 pub struct Doze {
     calm: Instant,
     seen: (bool, u64),
-    done: bool,
+    /// Когда задремал и сколько процессор к тому времени поработал на Saar.
+    since: Option<(Instant, Duration)>,
+    measured: bool,
 }
 
 impl Default for Doze {
     fn default() -> Self {
-        Self { calm: Instant::now(), seen: (false, 0), done: false }
+        Self { calm: Instant::now(), seen: (false, 0), since: None, measured: false }
     }
 }
 
@@ -130,14 +138,23 @@ impl Doze {
         if busy || now != self.seen {
             *self = Self { seen: now, ..Default::default() };
         }
-        // Проверка на GitHub: ждать не пять минут, а столько секунд.
+        // Проверка на GitHub: ждать не пять минут, а столько секунд, и потом смотреть четверть минуты.
         let test = || std::env::var("SAAR_DOZE_TEST").ok().and_then(|secs| secs.parse().ok()).map(Duration::from_secs);
-        if self.done || self.calm.elapsed() < if gaming { DOZE_GAME } else { test().unwrap_or(DOZE) } {
+        let Some((since, work)) = self.since else {
+            if self.calm.elapsed() >= if gaming { DOZE_GAME } else { test().unwrap_or(DOZE) } {
+                let own = saar_sys::own_processes(std::process::id());
+                selftest(format!("dozed game={gaming} processes={}/{}", saar_sys::let_go(&own), own.len()));
+                self.since = Some((Instant::now(), saar_sys::own_work()));
+            }
             return;
+        };
+        if !self.measured && since.elapsed() >= if test().is_some() { IDLE_LOOK / 4 } else { IDLE_LOOK } {
+            self.measured = true;
+            let core = saar_sys::own_work().saturating_sub(work).as_secs_f32() / since.elapsed().as_secs_f32() * 100.0;
+            let memory = saar_sys::own_usage().1;
+            IDLE.lock().unwrap()[gaming as usize] = Some((memory, core));
+            selftest(format!("idle game={gaming} memory={memory} MB core={core:.2} %"));
         }
-        self.done = true;
-        let own = saar_sys::own_processes(std::process::id());
-        selftest(format!("dozed game={gaming} processes={}/{}", saar_sys::let_go(&own), own.len()));
     }
 }
 

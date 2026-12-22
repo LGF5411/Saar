@@ -813,6 +813,9 @@ pub mod update;
 /// Файлы в строке: имена файлов этого ПК и поиск по ним (чистая логика, тесты и на Linux).
 pub mod files;
 
+/// Рабочие места: какое окно где стояло и куда его вернуть (чистая логика, тесты и на Linux).
+pub mod place;
+
 /// Счётчик кадров: разбор CSV Intel PresentMon (чистая логика, тесты и на Linux).
 pub mod fps;
 
@@ -860,7 +863,7 @@ pub use checkup::{checkup, checkup_set, on_hard_disk, rate_at, rate_back, rate_s
 #[cfg(windows)]
 mod calm;
 #[cfg(windows)]
-pub use calm::{let_go, main_monitor, own_processes, own_usage, thrift, window_scale, FolderWatch, Speaker};
+pub use calm::{let_go, main_monitor, own_processes, own_usage, own_work, thrift, window_scale, FolderWatch, Speaker};
 #[cfg(windows)]
 mod wall;
 #[cfg(windows)]
@@ -886,6 +889,9 @@ mod mix;
 #[cfg(windows)]
 pub use mix::{app_sounds, fade_app_sound, set_app_sound, set_windows_ducking, windows_ducking};
 
+/// Рабочие места: окна, открытые сейчас, и возвращение на место.
+#[cfg(windows)]
+pub mod seats;
 #[cfg(windows)]
 mod logi;
 #[cfg(windows)]
@@ -1050,6 +1056,7 @@ mod stub {
     pub fn thrift(_pids: &[u32], _on: bool) -> u32 { 0 }
     pub fn let_go(_pids: &[u32]) -> u32 { 0 }
     pub fn own_usage() -> (u32, u32) { (0, 0) }
+    pub fn own_work() -> std::time::Duration { Default::default() }
     #[derive(Default)]
     pub struct Speaker;
     impl Speaker {

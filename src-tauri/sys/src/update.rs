@@ -11,6 +11,9 @@ use std::time::Duration;
 
 /// Последний выпуск в репозитории (черновики и предварительные GitHub сюда не отдаёт).
 const LATEST_API: &str = "https://api.github.com/repos/LGF5411/saar/releases/latest";
+/// Тот же ответ файлом рядом с установщиком (его кладёт .github/publish.sh). У api.github.com предел — 60 вопросов в час с одного
+/// адреса, а за одним адресом бывает целый дом или общежитие.
+const LATEST_FILE: &str = "https://github.com/LGF5411/saar/releases/latest/download/latest.json";
 /// Установщик скачивается только отсюда (сравнение без учёта регистра: репозиторий переименовывали в Saar).
 const DOWNLOAD_PREFIX: &str = "https://github.com/lgf5411/saar/releases/download/";
 /// Строка, которую сборка дописывает в каждый выпуск, — в «что нового» она не нужна.
@@ -165,7 +168,10 @@ fn fetch_with(url: &str, who: &str, extra: &[&str]) -> Result<String, String> {
 
 /// Спросить GitHub о последнем выпуске.
 pub fn latest() -> Result<Release, String> {
-    parse_release(&fetch_with(LATEST_API, "GitHub", &["-H", "Accept: application/vnd.github+json"])?)
+    match fetch_with(LATEST_API, "GitHub", &["-H", "Accept: application/vnd.github+json"]) {
+        Ok(json) => parse_release(&json),
+        Err(error) => fetch(LATEST_FILE, "GitHub").and_then(|json| parse_release(&json)).map_err(|_| error),
+    }
 }
 
 /// Скачать установщик в `dir`, сверить размер и SHA-256. `progress` получает число скачанных байт.

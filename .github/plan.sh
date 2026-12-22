@@ -20,7 +20,7 @@ windows-2022 coach
 windows-2022 base+quick
 windows-2022 phone+update
 windows-2022 shelf+game
-windows-2022 screen+line
+windows-2022 screen+line+seats
 windows-2022 tools+rec
 windows-2022 free+find
 windows-2022 mark+drop
@@ -33,7 +33,7 @@ windows-latest base+quick
 windows-latest shelf+update
 windows-latest mark+game
 windows-latest tr+signs
-windows-latest find+rec'
+windows-latest find+rec+seats'
 
 case "${OS:-both}" in both | '') systems='["windows-latest","windows-2022"]' ;; *) systems="[\"$OS\"]" ;; esac
 if [ "$GITHUB_REF" = refs/heads/main ]; then

@@ -2,10 +2,11 @@
 //! Windows, устройство звука открывается один раз, а на время игры Saar работает в экономном режиме.
 use super::Audio;
 use std::ffi::c_void;
+use std::time::Duration;
 use windows::core::HSTRING;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, STATUS_INFO_LENGTH_MISMATCH, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, POINT, STATUS_INFO_LENGTH_MISMATCH, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
@@ -14,7 +15,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, S
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows::Win32::System::ProcessStatus::{K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{
-    OpenProcess, ProcessPowerThrottling, SetPriorityClass, SetProcessInformation, WaitForSingleObject, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
+    GetProcessTimes, OpenProcess, ProcessPowerThrottling, SetPriorityClass, SetProcessInformation, WaitForSingleObject, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
     PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_SET_INFORMATION, PROCESS_SET_QUOTA,
 };
@@ -196,6 +197,19 @@ pub fn own_usage() -> (u32, u32) {
     let own = own_processes(std::process::id());
     let bytes = private_sets(&own).unwrap_or_else(|| own.iter().filter_map(|pid| committed(*pid)).sum());
     (own.len() as u32, (bytes >> 20) as u32)
+}
+
+/// Сколько процессор уже поработал на Saar: все его процессы и все ядра вместе.
+pub fn own_work() -> Duration {
+    let worked = |pid: u32| unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let [mut born, mut gone, mut kernel, mut user] = [FILETIME::default(); 4];
+        let ok = GetProcessTimes(process, &mut born, &mut gone, &mut kernel, &mut user).is_ok();
+        let _ = CloseHandle(process);
+        let ticks = |t: FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
+        ok.then(|| Duration::from_nanos((ticks(kernel) + ticks(user)) * 100))
+    };
+    own_processes(std::process::id()).into_iter().filter_map(worked).sum()
 }
 
 /// Своя память процессов из того же списка, по которому её показывает «Диспетчер задач». По одному процессу Windows

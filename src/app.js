@@ -24,7 +24,7 @@ const CARD_MAX = WIN_H - TOP - 32;
 // Внутри вкладки — подвкладки, страницы прежние. Вкладка открывает свою первую страницу.
 const GROUPS = [
   ['home', 'home', 'Главная', [['home', 'grid', 'Обзор'], ['weather', 'cloud', 'Погода'], ['day', 'chart', 'Сегодня'], ['ai', 'spark', 'ИИ']]],
-  ['screen', 'crop', 'Экран', [['screen', 'crop', 'Снимок и запись'], ['text', 'text', 'Текст']]],
+  ['screen', 'crop', 'Экран', [['screen', 'crop', 'Снимок и запись'], ['text', 'text', 'Текст'], ['places', 'windows', 'Рабочие места']]],
   ['pocket', 'pocket', 'Карман', [['clip', 'clip', 'Буфер'], ['shelf', 'tray', 'Полка'], ['phone', 'phone', 'Телефон']]],
   ['note', 'edit', 'Заметки', [['note', 'edit', 'Заметки']]],
   ['sys', 'cpu', 'Система', [['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['scenes', 'wand', 'Сценарии']]],
@@ -94,6 +94,8 @@ const S = {
   apps: null, appsAt: 0, appUse: store.get('appUse', {}), quick: null, quickTr: null, quickHot: null,   // быстрая строка
   tips: store.get('tips', true), tip: null, tipCopied: null, homeCur: store.get('homeCur', null),     // умный буфер
   filesOn: store.get('filesOn', true), files: null,      // файлы в строке: искать ли их и что нашлось { q, list, done, sel }
+  places: store.get('places', []).filter((p) => p && p.id && Array.isArray(p.spots)),      // рабочие места (0.39)
+  pl: { look: null, off: null, edit: null, msg: null, busy: null, back: false, fresh: null, name: '', site: '' },      // что открыто сейчас; отмеченное «не брать»; какое место правят; набранное в полях
   trKey: store.get('trKey', true), trHot: null, liveHot: null,     // перевод по Ctrl+Alt+T и живой по Ctrl+Alt+Shift+T: включены ли и свободны ли клавиши
   // Утро, вечер и «День в цифрах»: сегодня (от Saar раз в 30 с), последние дни, включено ли и во сколько итоги.
   day: null, days: null, dayOff: false, helloShown: '', eveShown: '',
@@ -121,7 +123,7 @@ const S = {
   freeOn: store.get('freeOn', true), free: store.get('free', { at: 0, list: [], errors: {} }), freeSeen: store.get('freeSeen', []), freeGot: store.get('freeGot', {}), freeLook: store.get('freeLook', []),
   // Советы для игр (coach.js): что нашла проверка ПК, что поменяно отсюда, разборы последних игр и о чём уже сказал.
   coachOn: store.get('coachOn', true), ck: null, ckTrial: null, ckMsg: '', ckDone: store.get('ckDone', {}), ckSaid: store.get('ckSaid', []),
-  plays: store.get('plays', []), play: 0, playSaid: store.get('playSaid', {}), report: null, reportDone: false, ownMb: 0,
+  plays: store.get('plays', []), play: 0, playSaid: store.get('playSaid', {}), report: null, reportDone: false, ownMb: 0, idle: store.get('idle', {}),
   nyMet: store.get('nyMet', 0), nySaw: store.get('nySaw', false),      // Новый год (ny.js): какой уже встретили, смотрел ли салют сам
 };
 
@@ -651,8 +653,11 @@ function loadApps(force) {
   S.appsAt = Date.now();
   invoke('start_apps').then((list) => { S.apps = (list || []).sort((a, b) => a.name.localeCompare(b.name)); askShow(); }).catch(() => {});
 }
-// Набрал «ыеуфь» в русской раскладке — это «steam»; и наоборот.
-const swapLayout = (q) => [...q].map((ch) => { let i = LAY_RU.indexOf(ch); if (i >= 0) return LAY_EN[i]; i = LAY_EN.indexOf(ch); return i >= 0 ? LAY_RU[i] : ch; }).join('');
+// Набрал «ыеуфь» в русской раскладке — это «steam»; и наоборот. Куда переводить, видно по буквам слова: в «ex`,f» запятая — это «б».
+const swapLayout = (q) => q.replace(/\S+/g, (word) => {
+  const ru = /[а-яёіїєґ]/i.test(word), [from, to] = ru ? [LAY_RU, LAY_EN] : [LAY_EN, LAY_RU];
+  return ru || /[a-z]/i.test(word) ? [...word].map((ch) => { const i = from.indexOf(ch); return i >= 0 ? to[i] : ch; }).join('') : word;
+});
 function appMatches(raw, asTyped) {
   const q = raw.trim().toLowerCase();
   if (!S.apps || q.length < 2 || q.length > 40) return [];
@@ -717,7 +722,7 @@ function quickTry(raw, again) {
     const v = Math.min(100, Number(m[1]));
     return { kind: 'vol', ic: 'volume', text: `Громкость: ${v}%`, hint: 'Enter — поставить', v };
   }
-  const mix = mixQuick(t) || liveQuick(t) || coachQuick(t);
+  const mix = mixQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t);
   if (mix) return mix;
   if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(\d{1,2})\s*(?:мин\S*|хв\S*|m|min)?)?$/i))) {
     const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
@@ -755,7 +760,7 @@ function quickTry(raw, again) {
   // «дшму» — это «live» в русской раскладке, «uhjvrjcnm 30» — «громкость 30». Такая команда важнее программы, чьё имя тоже пришлось
   // читать в другой раскладке: в Windows 11 есть «Live captions». Команды со своим текстом не угадываем: он мог быть набран верно.
   const other = quickTry(swapLayout(t.toLowerCase()), true);
-  return other && !other.q && !/^(?:calc|tr)$/.test(other.kind) ? other : open;
+  return other && !other.q && !/^(?:calc|tr)$/.test(other.kind) ? other : open || plBegins(t);
 }
 function askShow() {
   const el = $('#ask'), box = $('[data-b="calc"]'), row = $('[data-b="apps"]');
@@ -774,7 +779,7 @@ function askShow() {
     : q && q.kind === 'help' ? QUICK_HELP.map(([ic, ex, shown, note]) => `<button class="cap small qx" data-a="quick-ex" data-v="${esc(ex)}">${icon(ic, 14)}${esc(shown)}${note ? `<small>${esc(note)}</small>` : ''}</button>`).join('') : '';
   filesLook(el ? el.value : '');
   if (S.mode === 'open') layout();      // плашка и примеры меняют высоту карточки: длинная — прокручивается внутри
-  if (selftest) { clearTimeout(mapTimer); mapTimer = setTimeout(writeMap, 700); }      // примеры «?» — новые кнопки: проверке нужна карта
+  mapSoon();      // примеры «?» и найденные файлы — новые кнопки
 }
 // Enter в строке: сделать то, что показано на плашке. Нечего — значит, это поиск.
 function quickRun() {
@@ -796,6 +801,10 @@ function quickRun() {
   if (q.kind === 'tr') { quickTranslate(q.src); return true; }
   if (q.kind === 'files') { if (!S.files || !S.files.done || !q.find) return true; if (el) el.value = q.find; return false; }      // нет такого — Google
   if (q.kind === 'bri') { done('bri ' + q.v); brightnessAll(q.v); return true; }
+  if (q.kind === 'place') { done('place'); placeGo(q.id); return true; }
+  if (q.kind === 'places') { if (el) el.value = ''; S.quick = null; go('places', true); return true; }
+  if (q.kind === 'placenew') { if (!q.name) return true; done('place new'); placeFromLine(q.name); return true; }
+  if (q.kind === 'placeback') { if (!S.pl.back) return true; done('place back'); placeBack(); return true; }
   if (q.kind === 'mix') { if (q.key == null) return true; done(`mix ${q.name} ${q.v == null ? 'mute=' + q.mute : q.v}`); used('mix'); mixRun(q); return true; }
   if (q.kind === 'vol') { done('vol ' + q.v); volSetAt = 0; invoke('set_volume', { percent: q.v }); if (!T) toast('volume', 'Громкость', q.v + '%', q.v / 100); return true; }
   if (q.kind === 'rest') { done('rest ' + q.min); startBreak(q.min); return true; }
@@ -2290,6 +2299,7 @@ function used(key) {
 const HINTS = [
   { id: 'quick', used: 'quick', ic: 'search', title: 'Alt + Пробел — быстрая строка', text: 'Таймер, расчёт, перевод, программы и «claude …» прямо с клавиатуры. Набери «?» — покажет всё, что она умеет', try: 'Открыть строку', run: () => quickOpen('?') },
   { id: 'files', used: 'files', ic: 'folder', title: 'Любой файл — за пару букв', text: 'Alt+Пробел и часть имени: стрелка вниз и Enter откроют, а мышью файл можно утащить прямо в чат' },
+  { id: 'places', used: 'places', ic: 'windows', title: 'Окна сами встанут по местам', text: 'Расставь их один раз и назови место: «учёба», «работа», «игра». Дальше хватит одного слова в строке', try: 'Попробовать', run: () => { go('places'); setMode('open'); } },
   { id: 'scenes', used: 'scenes', ic: 'wand', title: 'Сценарии: Saar подстраивается сам', text: 'Игра, вечер, фокус и созвон — что Saar делает без тебя. Смотреть и выключать — в «Системе»', try: 'Посмотреть', run: () => { go('scenes'); setMode('open'); } },
   { id: 'focus', used: 'focus', ic: 'focus', title: 'Фокус: сообщения подождут', text: 'Напиши в строке «фокус 50» — до конца таймера островок не отвлекает, потом позову размяться', try: 'Фокус 25 минут', run: () => startFocus(25) },
   { id: 'trscreen', used: 'trscreen', ic: 'translate', title: 'Ctrl + Alt + T — перевод прямо на экране', text: 'Выдели мышью текст на любом языке — перевод появится рядом, Enter скопирует', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'tr' }) },
@@ -2413,7 +2423,7 @@ const QUICK_HELP = [
   ['folder', 'файл договор', 'файл договор'], ['timer', 'таймер 25', 'таймер 25'], ['focus', 'фокус 50', 'фокус 50', 'сообщения ждут'], ['bell', 'напомни в 18:00 позвонить', 'напомни в 18:00 …'],
   ['gauge', '15% от 2400', '15% от 2400'], ['gauge', '100 usd в eur', '100 usd в eur'], ['translate', 'перевод good morning', 'перевод good morning'],
   ['crop', 'перевод', 'перевод', 'с экрана'], ['translate', 'живой перевод', 'живой перевод', 'субтитры'], ['spark', 'claude ', 'claude …', 'вопрос Claude'], ['crop', 'claude экран', 'claude экран'], ['marker', 'пометки', 'пометки', 'стрелка, размыть'],
-  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['volume', 'громкость хром 30', 'громкость хром 30', 'одной программе'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['gauge', 'проверка пк', 'проверка пк', 'для игр'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
+  ['sun', 'яркость 40', 'яркость 40'], ['volume', 'громкость 30', 'громкость 30'], ['volume', 'громкость хром 30', 'громкость хром 30', 'одной программе'], ['windows', 'места', 'места', 'окна по местам'], ['clock', 'перерыв', 'перерыв', '5 минут'], ['gift', 'раздачи', 'раздачи', 'что бесплатно'], ['gauge', 'проверка пк', 'проверка пк', 'для игр'], ['phone', 'телефон', 'телефон', 'фото на ПК'], ['open', 'telegram', 'telegram', 'открыть программу'],
 ];
 
 /* ---------- загрузки из браузера ---------- */
@@ -3041,7 +3051,7 @@ function signature(list, cur) {
     JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
-    mixSig(), duckSig(), liveSig(), coachSig(),
+    mixSig(), duckSig(), liveSig(), coachSig(), placesSig(),
     S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
     S.tel.state, S.tel.link, S.tel.why, S.telNear.map((n) => n.name + n.on), S.telMore, S.telBusy, S.telMsg, S.telGot.length, S.telIn && [S.telIn.id, S.telIn.n], S.telTexts, Object.keys(S.telTook).length,
   ]);
@@ -3113,7 +3123,7 @@ function render() {
     update(list, cur);        // сначала цифры, потом замер размеров
     layout(list);
     if (bodyTop) { const b = card.querySelector('.body.tall'); if (b) b.scrollTop = bodyTop; }
-    if (selftest) { clearTimeout(mapTimer); mapTimer = setTimeout(writeMap, 700); }
+    mapSoon();
     danceCheck();
   }
   update(list, cur);
@@ -3405,7 +3415,7 @@ function pageHome() {
     : `<div class="t-top">${icon('clip', 26)}</div><div class="t-name">Буфер обмена</div><div class="t-sub">${icon('info', 13)}пока пусто</div>`;
   const ai = aiNow();
   return `
-    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" role="combobox" aria-autocomplete="list" aria-controls="qfiles" aria-expanded="false" placeholder="${S.filesOn ? 'Файл, программа' : 'Программа'}, «таймер 25», «claude вопрос» · «?» — что ещё умею" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
+    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" role="combobox" aria-autocomplete="list" aria-controls="qfiles" aria-expanded="false" placeholder="${S.filesOn ? 'Файл, программа' : 'Программа'}, «таймер 25» · «?» — всё, что умею" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
       <button class="cap" data-a="ask-google" title="Enter">${icon('globe', 15)}Google</button>
       <button class="cap" data-a="ask-ai" title="Ctrl+Enter">${icon('spark', 15)}${ai[1]}</button>
       <button class="tab" data-a="ask-next" aria-label="Сменить ИИ" title="Сменить ИИ: ChatGPT, Gemini, Claude, Duck.ai, Perplexity, Copilot">${icon('restart')}</button></div>
@@ -3543,7 +3553,7 @@ function trKeys() {
 function pageSettings() {
   const key = (k) => `<kbd>${k}</kbd>`;
   return `
-    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}${S.ownMb ? ` · занимает ${S.ownMb} МБ памяти${S.mini.id ? ' вместе с окном сайта' : ''}` : ''}</small></span>${updButton(false)}${updBar()}</div>
+    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}${S.ownMb ? ` · занимает ${S.ownMb} МБ памяти${S.mini.id ? ' вместе с окном сайта' : ''}${S.idle.calm ? `, а без дела ${S.idle.calm[0]}` : ''}` : ''}</small></span>${updButton(false)}${updBar()}</div>
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок<small>или колесом мыши над островком: вверх — спрятать, вниз — раскрыть</small></span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
@@ -3666,7 +3676,7 @@ function cardHTML(list, cur, page) {
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl()
     : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : page === 'free' ? pageFree() : page === 'ny' ? pageNy() : page === 'phone' ? pagePhone()
-    : page === 'checkup' ? pageCheckup() : page === 'play' ? pagePlay() : page === 'report' ? pageReport() : pageHome();
+    : page === 'places' ? pagePlaces() : page === 'checkup' ? pageCheckup() : page === 'play' ? pagePlay() : page === 'report' ? pageReport() : pageHome();
   // Вкладки сверху: пять дел с подписями и шестерёнка «Настроек»; под ними — подвкладки этого дела.
   const as = page === 'ny' ? page : PAGE_AS[page] || page, grp = groupOf(page);      // у «Нового года» горит своя кнопка справа
   const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
@@ -3748,7 +3758,7 @@ const scrollEnd = (b) => b.classList.toggle('end', !b.classList.contains('tall')
 document.addEventListener('scroll', (e) => {
   if (!(e.target.classList && e.target.classList.contains('tall'))) return;
   scrollEnd(e.target);
-  if (selftest) { clearTimeout(mapTimer); mapTimer = setTimeout(writeMap, 700); }      // проверка нажимает по карте — после прокрутки она другая
+  mapSoon();      // после прокрутки кнопки в других местах
 }, true);
 function fitCard() {
   const body = card.querySelector('.body');
@@ -3815,7 +3825,7 @@ function setMode(mode) {
   island.dataset.from = S.mode;
   S.mode = mode;
   if (mode !== 'compact') { S.toast = null; S.drop = null; S.dropHover = null; }
-  if (mode !== 'open') { S.page = null; typing(false); tipDone(); filesClose(); }
+  if (mode !== 'open') { S.page = null; typing(false); tipDone(); filesClose(); plClose(); }
   else invoke('island_up');
   island.dataset.mode = mode;
   gooMode(mode);
@@ -3847,6 +3857,7 @@ function go(page, keep) {
   if (page === 'pc') loadClean();
   if (page === 'free') { used('free'); if (T && Date.now() - Math.max(S.free.at, freeAskAt) > 20 * 60e3) loadFree('page'); }
   if (page === 'phone') telEnter();
+  if (page === 'places') { S.pl.msg = S.pl.fresh = null; setTimeout(plLook, 0); } else plClose();
   if (page === 'weather' && !(S.weather && Date.now() - S.weather.stamp < 20 * 60e3)) loadWeather();
   if (page === 'day') { loadDays(); if (S.day) store.set('dayOpen', S.day.date); }
   if (page === 'scenes') { duckLoad(); used('scenes'); loadScreens(); }
@@ -3855,10 +3866,10 @@ function go(page, keep) {
   if (page === 'shelf') { S.shelfMsg = S.dropping ? null : S.shelfMsg; setTimeout(() => shelfRefresh(), 0); }
   if (page !== 'shelf') S.shelfSel = [];
   S.remError = false;
-  if (page === 'settings') { S.ownMb = 0; if (T) invoke('own_size').then((mb) => { S.ownMb = mb || 0; render(); }).catch(() => {}); readLoad(); invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); }); invoke('quick_hotkey').then((ok) => { S.quickHot = !!ok; render(); }).catch(() => {}); }
+  if (page === 'settings') { S.ownMb = 0; if (T) invoke('own_size').then(ownSize).catch(() => {}); readLoad(); invoke('autostart', { on: null }).then((on) => { S.auto = !!on; render(); }); invoke('quick_hotkey').then((ok) => { S.quickHot = !!ok; render(); }).catch(() => {}); }
   if (page === 'add') { S.running = null; invoke('running_apps').then((apps) => { S.running = apps || []; render(); }); }
   // Перешёл мышью на страницу без полей — строка Alt+Пробел закончилась, и её «ушёл в другое окно» карточку уже не свернёт.
-  if (!keep && !['city', 'add', 'note', 'new', 'clip', 'text', 'home', 'ai', 'report'].includes(page)) { quickSession = false; typing(false); }
+  if (!keep && !['city', 'add', 'note', 'new', 'clip', 'text', 'home', 'ai', 'report', 'places'].includes(page)) { quickSession = false; typing(false); }
   S.clipQuery = ''; S.textDone = ''; S.confirm = null;
   S.copied = -1;
   render();
@@ -3880,6 +3891,8 @@ document.addEventListener('pointerdown', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'ask') askShow();
+  if (e.target.id === 'plnew') S.pl.name = e.target.value;
+  if (e.target.id === 'plsite') S.pl.site = e.target.value;
   if (e.target.id === 'report') S.report = e.target.value;
   if (e.target.id === 'aiq') { S.aiq = e.target.value; store.set('aiq', S.aiq); }
   if (e.target.id === 'note') { const n = curNote(); n.text = e.target.value; saveNotes(); }
@@ -3898,11 +3911,15 @@ document.addEventListener('keydown', (e) => {
   if (e.target.id === 'ask' && /^Arrow(?:Down|Up)$/.test(e.key) && filesStep(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
   if (e.key === 'Enter' && e.target.id === 'ask') { if (e.shiftKey && filesPicked()) return fileReveal(filesPicked()); if (!e.ctrlKey && quickRun()) return; ask(e.ctrlKey ? 'ai' : 'google'); }
   if (e.key === 'Enter' && e.target.id === 'url') actions['pin-url']();
+  if (e.key === 'Enter' && e.target.id === 'plnew') actions['place-save']();
+  if (e.key === 'Enter' && e.target.id === 'plsite') actions['place-site'](S.pl.edit);
+  if (e.key === 'Enter' && e.target.id === 'plname') e.target.blur();
   if (e.key === 'Escape') { typing(false); setMode('compact'); }
 });
 
 // Название вкладки заметки: ушёл из поля — сохранилось.
 document.addEventListener('focusout', (e) => {
+  if (e.target.id === 'plname') return plRename(e.target);
   if (e.target.id !== 'ntitle') return;
   const n = S.notes.find((x) => x.id === S.noteRename);
   if (n) { const t = e.target.value.trim(); n.title = t && t !== noteTitle({ ...n, title: '' }) ? t.slice(0, 24) : ''; saveNotes(); }
@@ -3939,6 +3956,7 @@ function togglePin(item) {
 const actions = {
   ...LIVE_ACTS,
   ...COACH_ACTS,
+  ...PLACE_ACTS,
   'rec-start': () => {
     if (S.rec || S.recBusy) return;
     if (!T) { S.rec = { at: Date.now(), audio: S.recAudio }; S.current = 'rec'; setMode('compact'); return; }
@@ -4500,6 +4518,7 @@ window.addEventListener('blur', () => {
   if (S.mode === 'open') setMode('compact');
 });
 listen('files-more', filesMore);
+listen('places', (e) => plStep(e.payload || {}));
 listen('mic', (e) => {
   const was = S.mic.apps || [], apps = e.payload.apps || [];
   S.mic = { app: apps.includes(S.callApp) ? S.callApp : apps[0] || null, apps, muted: e.payload.muted };
@@ -4514,8 +4533,16 @@ listen('toggle-hide', () => setMode(S.mode === 'hidden' ? 'compact' : 'hidden'))
 listen('show', () => { if (S.mode === 'hidden') setMode('compact'); });
 
 /* ---------- запуск ---------- */
-// Проверочный запуск: записать, где на экране какие кнопки, чтобы сценарий проверки мог по ним нажимать.
-let selftest = false, mapTimer;
+// Проверочный запуск: записать, где на экране какие кнопки, чтобы сценарий проверки мог по ним нажимать. Пишется, когда всё
+// 0,7 с стоит на месте; список, который всё дополняется, дольше 1,5 с не ждём — запишем и потом ещё раз.
+let selftest = false, mapTimer = 0, mapSince = 0, mapAgain = false;
+function mapSoon() {
+  if (!selftest) return;
+  if (!mapTimer) mapSince = performance.now();
+  else if (performance.now() - mapSince > 1500) { mapAgain = true; return; }
+  clearTimeout(mapTimer);
+  mapTimer = setTimeout(() => { mapTimer = 0; writeMap(); if (mapAgain) { mapAgain = false; mapSoon(); } }, 700);
+}
 function writeMap() {
   const map = {};
   document.querySelectorAll('[data-a], input, textarea').forEach((el) => {

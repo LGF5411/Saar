@@ -1091,3 +1091,38 @@ button.telrow:active { scale: 0.98; }
 .t-mid small { margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .chips .cap.small small { margin-left: 7px; color: var(--muted); }
 .field.area.report { height: 264px; font: 12px/1.5 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; scrollbar-width: thin; scrollbar-color: var(--fill-hover) transparent; }
+
+/* ---------- рабочие места (0.39) ---------- */
+.places { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pl { position: relative; border-radius: 24px; background: var(--fill); transition: background 0.15s ease, box-shadow 0.15s ease; }
+.pl:hover { background: var(--fill-hover); }
+.pl.on { box-shadow: inset 0 0 0 1.5px var(--system); }
+.pl.fresh { animation: surface 0.45s var(--spring) both; }
+.pl-go { width: 100%; min-height: 104px; padding: 12px 44px 12px 12px; border-radius: inherit; display: flex; align-items: center; gap: 14px; text-align: left; transition: scale 0.2s ease; }
+.pl-go:active { scale: 0.98; }
+.pl-name { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pl-name b { font-size: 17px; line-height: 1.2; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.pl-name small { font-size: 12px; line-height: 1.35; color: var(--muted); }
+.pl-edit { position: absolute; right: 4px; top: 4px; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: var(--muted); }
+.pl-edit:hover, .pl.on .pl-edit { color: var(--text); }
+/* Мониторы и окна маленькой схемой: окно тем светлее, чем оно выше. */
+.pl-map { position: relative; flex: none; }
+.pl-mon { position: absolute; font-style: normal; border-radius: 9px; background: #0d0d0f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); overflow: hidden; }
+.pl-win { position: absolute; border-radius: 6px; background: #35353b; box-shadow: 0 0 0 1.5px #0d0d0f; }
+.pl-win > i { position: absolute; translate: -50% -50%; font-style: normal; }
+.pl-win .qi { width: var(--s); height: var(--s); }
+.pl:hover .pl-win { background: #45454d; }
+.pl-now { margin-top: 12px; padding: 14px; border-radius: 24px; background: var(--fill); display: flex; align-items: center; gap: 16px; }
+.pl-side { min-width: 0; flex: 1; }
+.pl-side .sec { padding: 0 2px 8px; }
+.pl-side .chips { margin-top: 0; }
+.pl-chip { opacity: 0.6; }
+.pl-chip.on { opacity: 1; color: var(--text); background: var(--fill-hover); }
+.pl-panel { margin-top: 10px; padding: 12px 14px 8px; border-radius: 24px; background: var(--fill); }
+.pl-panel .chips { margin: 10px 0; }
+.pl-line { display: flex; align-items: center; gap: 8px; }
+.pl-line .field { flex: 1; width: auto; }
+.pl-panel .set { margin-top: 6px; }
+.pl-lead { padding: 4px 4px 2px; display: flex; flex-direction: column; gap: 5px; }
+.pl-lead b { font-size: 19px; font-weight: 700; }
+.pl-lead span { font-size: 13px; line-height: 1.45; color: var(--muted); }

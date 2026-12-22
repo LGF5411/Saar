@@ -324,6 +324,18 @@ addEventListener('error', (e) => { if (e.message) fault(e.message, `${String(e.f
 addEventListener('unhandledrejection', (e) => fault((e.reason && e.reason.message) || e.reason || 'обещание не выполнено', String((e.reason && e.reason.stack) || '').split('\n')[1]?.trim().split('/').pop() || ''));
 
 const when = (at) => { const d = new Date(at); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${clock(d)}`; };
+// Сколько Saar занимает сейчас, без дела и в игре. Без дела он меряет себя сам, раз за дремоту: последнее помним и после перезапуска.
+function ownSize(own) {
+  S.ownMb = own.now || 0;
+  if (own.idle || own.game) {
+    if (S.idle.v !== S.version) S.idle = { v: S.version };
+    if (own.idle) S.idle.calm = own.idle;
+    if (own.game) S.idle.game = own.game;
+    store.set('idle', S.idle);
+  }
+  render();
+}
+const idleText = () => [['calm', 'без дела'], ['game', 'в игре']].filter(([k]) => S.idle[k]).map(([k, name]) => `; ${name} ${S.idle[k][0]} МБ и ${String(Math.round(S.idle[k][1] * 10) / 10).replace('.', ',')} % ядра${S.idle.v === S.version ? '' : ` (${S.idle.v})`}`).join('');
 function reportText(a) {
   const ck = (a && a.pc) || S.ck || {}, p = S.plays[0], on = (v, name) => v && name;
   const faults = [...((a && a.faults) || []), ...store.get('faults', []).map((f) => `${when(f.at)} ${f.place} ${f.text}${f.n > 1 ? ` ×${f.n}` : ''}`)];
@@ -335,7 +347,7 @@ function reportText(a) {
     `Saar ${S.version} · ${ck.windows || '?'} · WebView2 ${(a && a.webview) || '?'}`,
     `ПК: ${ck.cpu || '?'}${ck.laptop ? ' (ноутбук)' : ''}; ${cards || 'видеокарту не видно'}; ${ram || 'память не видно'}; плата ${ck.name || '?'}`,
     `Экран: ${screens || '?'}; масштаб ${Math.round(devicePixelRatio * 100)} %; движение ${Motion.on() ? 'включено' : 'выключено'}`,
-    a && a.processes ? `Память Saar: ${a.memory} МБ, процессов ${a.processes}, работает ${hm(a.up * 60)}; FPS в играх: ${a.access}` : '',
+    a && a.processes ? `Память Saar: ${a.memory} МБ, процессов ${a.processes}, работает ${hm(a.up * 60)}${idleText()}; FPS в играх: ${a.access}` : '',
     `Включено: ${uses || 'ничего'}`,
     ck.windows ? `Проверка ПК: ${ckTips(ck).map((t) => t.title).join('; ') || 'всё в порядке'}` : '',
     p ? `Последняя игра: ${p.mins} мин, FPS ${p.fps || '?'}, 1 % low ${p.low || '?'}, предел ${p.limit || '?'}, ${p.gpu != null ? `видеокарта ${p.gpu} %, ` : ''}процессор ${p.cpu} %` : '',
@@ -345,7 +357,7 @@ function reportText(a) {
 }
 function reportLoad() {
   S.report = null; S.reportDone = false; render();
-  (T ? invoke('about') : Promise.resolve({ pc: CK_DEMO(), processes: 7, memory: 104, webview: '143.0.3650.96', up: 192, access: 'ok', trail: ['19:41 bar on=true side=right', '19:41 thrift on=true processes=6/6'], faults: [] }))
+  (T ? invoke('own_size').then(ownSize).catch(() => {}).then(() => invoke('about')) : Promise.resolve({ pc: CK_DEMO(), processes: 7, memory: 104, webview: '143.0.3650.96', up: 192, access: 'ok', trail: ['19:41 bar on=true side=right', '19:41 thrift on=true processes=6/6'], faults: [] }))
     .catch(() => null).then((a) => { S.report = `Что случилось: \n\n${reportText(a)}`; render(); const el = $('#report'); if (el && S.mode === 'open') { typing(true); el.focus(); el.setSelectionRange(15, 15); el.scrollTop = 0; } });
 }
 function pageReport() {
@@ -369,7 +381,7 @@ const COACH_ACTS = {
   'report-again': () => reportLoad(),
 };
 const coachSet = () => `<div class="set">${icon('gauge', 18)}<span class="grow">Советы для игр: сказать, что нашлось<small>проверка ПК и разбор игры · тихо, один раз про каждую находку</small></span><button class="cap small" data-a="page" data-v="checkup">${icon('chev', 14)}Открыть</button><button class="switch ${S.coachOn ? 'on' : ''}" data-a="coach-on" role="switch" aria-checked="${S.coachOn}" aria-label="Советы для игр"><i></i></button></div>`;
-const coachSig = () => [ckBusy, S.ck && ckTips().map((t) => t.id + t.title), S.ckTrial && S.ckTrial.id, S.ckMsg, Object.keys(S.ckDone), S.plays.length, S.play, S.coachOn, S.report == null, S.reportDone, S.ownMb];
+const coachSig = () => [ckBusy, S.ck && ckTips().map((t) => t.id + t.title), S.ckTrial && S.ckTrial.id, S.ckMsg, Object.keys(S.ckDone), S.plays.length, S.play, S.coachOn, S.report == null, S.reportDone, S.ownMb, S.idle.calm];
 // Слова в быстрой строке.
 function coachQuick(t) {
   if (/^(?:проверка(?:\s+пк)?|проверить\s+пк|оптимизаци[яию]|советы(?:\s+для\s+игр)?|фпс|fps|перевірка(?:\s+пк)?|оптимізаці[яії]|checkup)$/i.test(t)) { const n = S.ck ? ckCount() : 0; return { kind: 'checkup', ic: 'gauge', text: n ? `Проверка ПК: ${n} ${plural(n, ['совет', 'совета', 'советов'])} для игр` : 'Проверка ПК: что мешает играм', hint: 'Enter — открыть' }; }
