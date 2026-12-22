@@ -59,15 +59,12 @@ const PLAY_MINS: f64 = 5.0;
 /// Игра закрылась — подождать, пока счётчик кадров отдаст последнее.
 const PLAY_LAST: Duration = Duration::from_secs(3);
 
-pub fn play_open(pid: u32, exe: &str, monitor: Option<[i32; 4]>) {
-    if pid == 0 {
-        return;
-    }
-    let hz = monitor.and_then(saar_sys::rate_at).unwrap_or(0);
+pub fn play_open(pid: u32, exe: &str, path: String, monitor: [i32; 4]) {
+    let hz = saar_sys::rate_at(monitor).unwrap_or(0);
     let mut all = PLAYED.lock().unwrap();
     match all.iter_mut().find(|(game, _)| game.pid == pid) {
         Some((game, _)) => game.hz = hz,
-        None => all.push((Session::new(pid, exe, saar_sys::foreground_path().unwrap_or_default(), hz), None)),
+        None => all.push((Session::new(pid, exe, path, hz), None)),
     }
 }
 

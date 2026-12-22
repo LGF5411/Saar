@@ -179,7 +179,8 @@ impl Default for Monitor {
 #[derive(Clone, Debug, Serialize)]
 pub struct Proc {
     pub name: String,
-    pub cpu: u8,
+    /// Доля всего процессора в процентах, с точностью до десятых: на многих ядрах занятая программа берёт и меньше 1 %.
+    pub cpu: f32,
     pub ram_mb: u32,
     pub count: u32,
     /// На ней держится сама игра (магазин, вход, античит) — перед игрой не закрывать.
@@ -233,11 +234,12 @@ pub fn top_apps(limit: usize) -> Vec<Proc> {
     }
     let mut list: Vec<Proc> = map
         .into_iter()
-        .map(|(name, (cpu, ram, count))| Proc { keep: game_needs(&name), name, cpu: cpu.round().clamp(0.0, 100.0) as u8, ram_mb: (ram / 1024 / 1024) as u32, count })
-        .filter(|p| p.cpu >= 1 || p.ram_mb >= 120)
+        .map(|(name, (cpu, ram, count))| Proc { keep: game_needs(&name), name, cpu: (cpu * 10.0).round().clamp(0.0, 1000.0) / 10.0, ram_mb: (ram / 1024 / 1024) as u32, count })
+        .filter(|p| p.cpu >= 1.0 || p.ram_mb >= 120)
         .collect();
     // Сначала те, кто грузит процессор, потом — кто занял больше памяти.
-    list.sort_by(|a, b| (b.cpu as u32 * 60 + b.ram_mb).cmp(&(a.cpu as u32 * 60 + a.ram_mb)));
+    let weight = |p: &Proc| p.cpu * 60.0 + p.ram_mb as f32;
+    list.sort_by(|a, b| weight(b).total_cmp(&weight(a)));
     list.truncate(limit);
     list
 }
@@ -820,6 +822,10 @@ pub mod bios;
 /// «Разбор игры»: замеры за всю игру и во что она упиралась (чистая логика, тесты и на Linux).
 pub mod session;
 
+/// Кто занял весь экран: игра, фильм или только система (чистая логика, тесты и на Linux).
+pub mod who;
+pub use who::{Full, Who};
+
 /// Раздачи: что сейчас отдают бесплатно Epic и Steam (разбор ответов — чистая логика, тесты и на Linux).
 pub mod free;
 
@@ -865,7 +871,7 @@ pub use rec::{hide_from_capture, rec_start, Recorder};
 #[cfg(windows)]
 mod game;
 #[cfg(windows)]
-pub use game::{country, foreground_game, handles_links, perf_access, perf_access_grant, pid_alive, ping_ms, run_elevated, user_sid};
+pub use game::{country, handles_links, perf_access, perf_access_grant, pid_alive, ping_ms, run_elevated, user_sid};
 
 #[cfg(windows)]
 mod scene;
@@ -960,7 +966,7 @@ mod stub {
     pub fn media_seek(_ms: i64) -> bool { false }
     pub fn audio() -> Option<Audio> { None }
     pub fn power() -> Option<Power> { None }
-    pub fn fullscreen() -> bool { false }
+    pub fn fullscreen(_was: Option<Full>) -> Option<Full> { None }
     pub fn foreground_debug() -> String { String::new() }
     pub fn cursor() -> Option<(i32, i32)> { None }
     pub fn focus_app(_aumid: &str) {}
@@ -991,7 +997,8 @@ mod stub {
     pub fn peripherals() -> PeripheralScan { PeripheralScan { note: "только Windows".into(), ..Default::default() } }
     pub fn power_action(_action: &str) {}
     pub fn screen_grab() -> Option<Shot> { None }
-    pub fn foreground_exe() -> Option<String> { None }
+    pub fn foreground_pid() -> Option<u32> { None }
+    pub fn process_path(_pid: u32) -> Option<String> { None }
     pub fn foreground_path() -> Option<String> { None }
     pub fn app_name(path: &str) -> String { path.rsplit(['\\', '/']).next().unwrap_or(path).trim_end_matches(".exe").to_string() }
     pub fn idle_ms() -> u32 { 0 }
@@ -1086,7 +1093,6 @@ mod stub {
     pub fn country() -> String { String::new() }
     pub fn handles_links(_protocol: &str) -> bool { false }
     pub fn ping_ms(_ip: [u8; 4], _timeout_ms: u32) -> Option<u32> { None }
-    pub fn foreground_game() -> Option<(u32, [i32; 4])> { None }
     pub fn pid_alive(_pid: u32) -> Option<bool> { None }
     pub fn close_politely(_name: &str, _pids: &[u32]) -> bool { false }
     pub fn bring_back(_path: &str) -> bool { false }

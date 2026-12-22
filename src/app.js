@@ -1060,12 +1060,19 @@ function setBarMode(mode) {
 listen('game', (e) => {
   const p = e.payload, on = p && typeof p === 'object' ? !!p.on : !!p;
   S.game = on;
-  if (on) { S.gameExe = (p && p.exe) || ''; S.fps = null; S.ping = null; if (S.gameExe) store.set('lastGame', S.gameExe); }      // имя игры остаётся после неё — для настроек на вкладке
+  if (on) { S.gameExe = (p && p.exe) || ''; S.fps = null; S.ping = null; } else S.gameExe = store.get('lastGame', '');
   if (on) gameStart(S.gameExe, (p && p.pid) || 0); else gameAt = 0;
   invoke('note', { text: 'game=' + S.game + (on ? ` exe=${S.gameExe} side=${barSide()} mode=${S.barMode}` : '') });
   if (S.game) setMode('hidden'); else if (S.mode === 'hidden') setMode('compact');
   barText = ''; gameBar(); layout();
 });
+// Пробыла на весь экран минуту — точно игра: её имя остаётся и после неё, для настроек на вкладке «Игра».
+listen('game-sure', (e) => { if (e.payload) store.set('lastGame', e.payload); });
+// До 0.37 «последней игрой» мог стать и сам Saar, и рамка снимка: сохранённое имя перепроверяется при запуске.
+function gameRecall() {
+  if (!S.gameExe || !T) return;
+  invoke('is_game', { exe: S.gameExe }).then((ok) => { if (ok === false && !S.game) { S.gameExe = ''; store.set('lastGame', ''); render(); } }).catch(() => {});
+}
 // Ctrl+Shift+стрелки в игре: ← → двигают строку (место запоминается для этой игры), ↑ ↓ — больше или меньше данных.
 listen('bar-key', (e) => {
   const k = e.payload;
@@ -1153,6 +1160,7 @@ function barSettings() {
 function pageGame() {
   const sw = (a, on, label) => `<button class="switch ${on ? 'on' : ''}" data-a="${a}" role="switch" aria-checked="${!!on}" aria-label="${label}"><i></i></button>`;
   const mem = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' ГБ' : mb + ' МБ');
+  const share = (v) => (v >= 10 || v === 0 ? Math.round(v) : String(v).replace('.', ','));      // на 24 потоках и занятая программа берёт доли процента
   const rows = S.procs == null ? `<div class="hint pad">${icon('gauge', 13)}замеряю нагрузку…</div>`
     : !S.procs.length ? `<div class="hint pad">${icon('check', 13)}Тяжёлых программ в фоне нет</div>`
     : S.procs.map((p) => {
@@ -1160,7 +1168,7 @@ function pageGame() {
       // Сценарий «Игра»: отметить, что закрывать при запуске этой игры (саму игру — нельзя).
       const mine = S.sc.game && S.gameExe && p.name.toLowerCase() !== S.gameExe.toLowerCase(), can = mine && !p.keep, picked = can && (S.gameClose[S.gameExe] || []).includes(p.name);
       const pick = mine && p.keep ? '<span class="p-keep" title="Магазин игр или античит: закрыть его — закрыть и игру">нужна игре</span>' : can ? `<button class="cap small ${picked ? 'on' : ''}" data-a="game-pick" data-v="${esc(p.name)}" title="${picked ? 'Не закрывать' : 'Закрывать'} при запуске ${esc(gameName(S.gameExe))}">${icon(picked ? 'check' : 'gamepad', 14)}При игре</button>` : '';
-      return `<div class="proc"><span class="p-name">${esc(p.name.replace(/\.exe$/i, ''))}${p.count > 1 ? `<small>×${p.count}</small>` : ''}</span><span class="p-val">${icon('cpu', 13)}${p.cpu}%</span><span class="p-val">${icon('ram', 13)}${mem(p.ram_mb)}</span>${pick}<button class="cap small ${ask ? 'ask' : ''}" data-a="proc-close" data-v="${esc(p.name)}">${icon('x', 14)}${ask ? 'Точно закрыть?' : 'Закрыть'}</button></div>`;
+      return `<div class="proc"><span class="p-name">${esc(p.name.replace(/\.exe$/i, ''))}${p.count > 1 ? `<small>×${p.count}</small>` : ''}</span><span class="p-val">${icon('cpu', 13)}${share(p.cpu)}%</span><span class="p-val">${icon('ram', 13)}${mem(p.ram_mb)}</span>${pick}<button class="cap small ${ask ? 'ask' : ''}" data-a="proc-close" data-v="${esc(p.name)}">${icon('x', 14)}${ask ? 'Точно закрыть?' : 'Закрыть'}</button></div>`;
     }).join('');
   return `
     ${freeTop()}
@@ -4574,6 +4582,7 @@ setInterval(loadWeather, 15 * 60e3);
   invoke('peripherals_refresh');
   if (S.shelf.length) shelfRefresh();
   invoke('game_mode', { on: S.gameOn });
+  gameRecall();
   invoke('fps_enable', { on: S.fpsOn });
   loadPm();
   if (T) trKeys();

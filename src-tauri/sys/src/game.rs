@@ -8,7 +8,6 @@ use std::mem::size_of;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, BOOL, HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Globalization::GetUserDefaultGeoName;
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::NetworkManagement::IpHelper::{IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY};
 use windows::Win32::NetworkManagement::NetManagement::{
     NetApiBufferFree, NetLocalGroupAddMembers, NetLocalGroupGetMembers, LOCALGROUP_MEMBERS_INFO_0, MAX_PREFERRED_LENGTH,
@@ -20,7 +19,7 @@ use windows::Win32::Security::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject};
 use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SW_HIDE};
+use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 /// Группа «Пользователи журналов производительности».
 const PERF_LOG_USERS: &str = "S-1-5-32-559";
@@ -254,23 +253,5 @@ pub fn pid_alive(pid: u32) -> Option<bool> {
             // Такого процесса уже нет — Windows отвечает «неверный параметр»; «нет доступа» — не знаем.
             Err(e) => (e.code() == windows::core::HRESULT::from_win32(ERROR_INVALID_PARAMETER)).then_some(false),
         }
-    }
-}
-
-/// Игра на переднем плане: id её процесса и монитор, на котором она (x, y, ширина, высота в пикселях экрана).
-pub fn foreground_game() -> Option<(u32, [i32; 4])> {
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.0.is_null() {
-            return None;
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
-            return None;
-        }
-        let m = info.rcMonitor;
-        Some((pid, [m.left, m.top, m.right - m.left, m.bottom - m.top]))
     }
 }

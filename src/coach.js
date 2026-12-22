@@ -272,7 +272,7 @@ function pagePlay() {
   const tips = playTips(p), prev = playPrev(p), [ic, who] = PLAY_WHO[p.limit] || PLAY_WHO[''];
   const tile = (i, name, big, sub) => `<div class="tile still"><div class="t-top">${icon(i, 22)}<span class="t-mid">${big}</span></div><div class="t-name">${name}</div><div class="t-sub">${sub}</div></div>`;
   const bar = (i, name, v, max = 100, unit = ' %') => (v == null ? '' : `<div class="da"><span class="da-n">${icon(i, 13)}${name}</span><span class="da-bar ${v / max >= 0.94 ? 'hot' : ''}"><i style="width:${Math.min(100, (v / max) * 100).toFixed(0)}%"></i></span><b>${v}${unit}</b></div>`);
-  const others = S.plays.filter((x) => x !== p).slice(0, 4);
+  const others = S.plays.filter((x) => x !== p).slice(0, 4), calm = p.fps && (!p.low || p.low >= p.fps * 0.6);
   return `
     <div class="row">
       <div class="art">${icon(ic, 26)}</div>
@@ -285,7 +285,7 @@ function pagePlay() {
       ${tile('wifi', 'Пинг', p.ping != null ? `${p.ping}<small>мс</small>` : '—', p.lost >= 0.1 ? `пропало ${pct(p.lost)}` : p.ping != null ? 'без потерь' : 'сеть не ответила')}
     </div>
     <div class="pl-load">${bar('gpu', 'Видеокарта', p.gpu)}${bar('cpu', 'Процессор', p.cpu)}${bar('gpu', 'Память видеокарты', p.vram)}${bar('ram', 'Память ПК', p.ram)}${bar('temp', 'Температура', p.temp, 90, '°')}</div>
-    <div class="ck-list">${tips.length ? tips.map((t) => ckRow(t)).join('') : `<div class="set ck done">${icon('check', 18)}<span class="grow">Убавлять нечего<small>игра шла ровно, и ничто её не тормозило</small></span></div>`}</div>
+    <div class="ck-list">${tips.length ? tips.map((t) => ckRow(t)).join('') : `<div class="set ck ${calm ? 'done' : ''}">${icon(calm ? 'check' : 'info', 18)}<span class="grow">${calm ? 'Убавлять нечего<small>игра шла ровно, и ничто её не тормозило' : p.fps ? 'Что мешало, не видно<small>кадры временами падали, но ни видеокарта, ни процессор, ни память до предела не доходили' : 'Явного тормоза не видно<small>ни видеокарта, ни процессор, ни память до предела не доходили'}</small></span></div>`}</div>
     ${p.fps ? '' : playPerf()}
     ${others.length ? `<div class="sect">${icon('clock', 13)}Раньше</div><div class="chips">${others.map((x) => `<button class="cap small" data-a="play-open" data-v="${x.at}">${esc(cut(x.name, 22))}${x.fps ? ` · ${x.fps}` : ''}<small>${playDay(x.at)}</small></button>`).join('')}</div>` : ''}`;
 }
@@ -327,8 +327,8 @@ const when = (at) => { const d = new Date(at); return `${pad(d.getDate())}.${pad
 function reportText(a) {
   const ck = (a && a.pc) || S.ck || {}, p = S.plays[0], on = (v, name) => v && name;
   const faults = [...((a && a.faults) || []), ...store.get('faults', []).map((f) => `${when(f.at)} ${f.place} ${f.text}${f.n > 1 ? ` ×${f.n}` : ''}`)];
-  const ram = (ck.ram || []).map((s) => `${s.gb} ГБ ${s.kind} ${s.now}${s.rated > s.now ? ` из ${s.rated}` : ''} МГц`).join(' + ');
-  const cards = (ck.cards || []).map((c) => `${c.name} ${ckGb(c.vram_mb)} ГБ, драйвер ${c.driver} от ${c.date}, мониторов ${c.outputs}`).join('; ');
+  const ram = (ck.ram || []).map((s) => [`${s.gb} ГБ`, s.kind, s.now && `${s.now}${s.rated > s.now ? ` из ${s.rated}` : ''} МГц`].filter(Boolean).join(' ')).join(' + ');
+  const cards = (ck.cards || []).map((c) => [c.vram_mb ? `${c.name} ${ckGb(c.vram_mb)} ГБ` : c.name, c.driver && `драйвер ${c.driver}${c.date ? ` от ${c.date}` : ''}`, `мониторов ${c.outputs}`].filter(Boolean).join(', ')).join('; ');
   const screens = (ck.rates || []).map((r) => `${r.w}×${r.h} ${r.hz} Гц${r.best > r.hz ? ` из ${r.best}` : ''}${r.main ? ', главный' : ''}`).join('; ');
   const uses = [on(S.sc.game, 'игра'), on(S.sc.evening, 'вечер'), on(S.sc.focus, 'фокус'), on(S.sc.call, 'созвон'), on(S.msgOn, 'сообщения'), on(S.tips, 'капля'), on(S.breakOn, 'перерывы'), on(S.gameOn, 'игровой режим'), on(S.fpsOn, 'FPS'), on(S.live, 'живой перевод идёт')].filter(Boolean).join(', ');
   return [
@@ -338,7 +338,7 @@ function reportText(a) {
     a && a.processes ? `Память Saar: ${a.memory} МБ, процессов ${a.processes}, работает ${hm(a.up * 60)}; FPS в играх: ${a.access}` : '',
     `Включено: ${uses || 'ничего'}`,
     ck.windows ? `Проверка ПК: ${ckTips(ck).map((t) => t.title).join('; ') || 'всё в порядке'}` : '',
-    p ? `Последняя игра: ${p.mins} мин, FPS ${p.fps || '?'}, 1 % low ${p.low || '?'}, предел ${p.limit || '?'}, видеокарта ${p.gpu ?? '?'} %, процессор ${p.cpu} %` : '',
+    p ? `Последняя игра: ${p.mins} мин, FPS ${p.fps || '?'}, 1 % low ${p.low || '?'}, предел ${p.limit || '?'}, ${p.gpu != null ? `видеокарта ${p.gpu} %, ` : ''}процессор ${p.cpu} %` : '',
     `Сбои: ${faults.length ? '\n' + faults.map((f) => '  ' + f).join('\n') : 'не было'}`,
     a && a.trail && a.trail.length ? `События:\n${a.trail.slice(-16).map((t) => '  ' + t).join('\n')}` : '',
   ].filter(Boolean).join('\n');

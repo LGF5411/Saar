@@ -4,19 +4,21 @@ use super::Audio;
 use std::ffi::c_void;
 use windows::core::HSTRING;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, WAIT_OBJECT_0};
+use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, STATUS_INFO_LENGTH_MISMATCH, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX, PROCESS_MEMORY_COUNTERS_EX2};
+use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{
     OpenProcess, ProcessPowerThrottling, SetPriorityClass, SetProcessInformation, WaitForSingleObject, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
     PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_SET_INFORMATION,
 };
+use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 
 /// Масштаб монитора, на котором стоит окно: 1,0 — 100 %, 1,5 — 150 %.
@@ -180,22 +182,47 @@ pub fn thrift(pids: &[u32], on: bool) -> u32 {
 /// Сколько у Saar процессов и сколько памяти они занимают вместе, МБ (своей, не общей с другими программами).
 pub fn own_usage() -> (u32, u32) {
     let own = own_processes(std::process::id());
-    let bytes = own.iter().filter_map(|pid| memory_of(*pid)).sum::<usize>();
+    let bytes = private_sets(&own).unwrap_or_else(|| own.iter().filter_map(|pid| committed(*pid)).sum());
     (own.len() as u32, (bytes >> 20) as u32)
 }
 
-fn memory_of(pid: u32) -> Option<usize> {
+/// Своя память процессов из того же списка, по которому её показывает «Диспетчер задач». По одному процессу Windows
+/// называет её только в новых версиях, а в прежних отвечает нулём.
+fn private_sets(pids: &[u32]) -> Option<usize> {
+    // u64 — чтобы записи лежали ровно; полмегабайта хватает почти всегда, иначе Windows скажет, сколько нужно.
+    let mut list = vec![0u64; 64 * 1024];
+    loop {
+        let mut need = 0u32;
+        let answer = unsafe { NtQuerySystemInformation(SystemProcessInformation, list.as_mut_ptr().cast(), (list.len() * 8) as u32, &mut need) };
+        if answer.is_ok() {
+            break;
+        }
+        if answer != STATUS_INFO_LENGTH_MISMATCH || list.len() > 2 * 1024 * 1024 {
+            return None;
+        }
+        list.resize((need as usize / 8 + 8 * 1024).max(list.len() * 2), 0);
+    }
+    let (mut at, mut sum) = (0usize, 0usize);
+    loop {
+        let row = unsafe { &*list.as_ptr().cast::<u8>().add(at).cast::<SYSTEM_PROCESS_INFORMATION>() };
+        if pids.contains(&(row.UniqueProcessId.0 as usize as u32)) {
+            // Первые восемь байт «зарезервированного» — своя память процесса в ОЗУ (WorkingSetPrivateSize).
+            sum += u64::from_le_bytes(row.Reserved1[..8].try_into().ok()?) as usize;
+        }
+        if row.NextEntryOffset == 0 {
+            return (sum > 0).then_some(sum);
+        }
+        at += row.NextEntryOffset as usize;
+    }
+}
+
+/// Запасной ответ, чуть с запасом: сколько памяти процессу выделено.
+fn committed(pid: u32) -> Option<usize> {
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        // Новая Windows отвечает точно, старая — чуть с запасом: сколько памяти процессу выделено.
-        let mut new = PROCESS_MEMORY_COUNTERS_EX2::default();
-        let mut old = PROCESS_MEMORY_COUNTERS_EX::default();
-        let found = if K32GetProcessMemoryInfo(process, &mut new as *mut _ as *mut PROCESS_MEMORY_COUNTERS, size_of_val(&new) as u32).as_bool() {
-            Some(new.PrivateWorkingSetSize)
-        } else {
-            K32GetProcessMemoryInfo(process, &mut old as *mut _ as *mut PROCESS_MEMORY_COUNTERS, size_of_val(&old) as u32).as_bool().then_some(old.PrivateUsage)
-        };
+        let mut memory = PROCESS_MEMORY_COUNTERS_EX::default();
+        let ok = K32GetProcessMemoryInfo(process, &mut memory as *mut _ as *mut PROCESS_MEMORY_COUNTERS, size_of_val(&memory) as u32).as_bool();
         let _ = CloseHandle(process);
-        found
+        ok.then_some(memory.PrivateUsage)
     }
 }

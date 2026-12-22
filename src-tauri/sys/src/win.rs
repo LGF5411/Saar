@@ -1,3 +1,4 @@
+use super::who::{judge, Front, Full};
 use super::{App, Audio, AudioOut, Media, Power, Shot};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::{w, HSTRING, PCWSTR, PWSTR};
@@ -192,8 +193,8 @@ pub fn power() -> Option<Power> {
     }
 }
 
-/// Окно на переднем плане: (класс, занимает ли весь монитор, есть ли заголовок, наше ли оно).
-fn foreground() -> Option<(String, bool, bool, bool)> {
+/// Окно на переднем плане: чьё оно, занимает ли весь монитор и есть ли у него заголовок.
+fn foreground() -> Option<Front> {
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd.0.is_null() {
@@ -212,34 +213,38 @@ fn foreground() -> Option<(String, bool, bool, bool)> {
         let covers = rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom;
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         let caption = style & WS_CAPTION.0 == WS_CAPTION.0;
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        Some((class, covers, caption, pid == std::process::id()))
+        let pid = pid_of(hwnd);
+        let ours = pid == std::process::id();
+        let exe = if covers && !ours { process_path(pid).map(|path| file_name(&path)).unwrap_or_default() } else { String::new() };
+        Some(Front { pid, exe, class, covers, caption, ours, monitor: [m.left, m.top, m.right - m.left, m.bottom - m.top] })
     }
+}
+
+fn pid_of(hwnd: HWND) -> u32 {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid
+}
+
+/// Имя файла программы маленькими буквами: «C:\\Games\\CS2.exe» → «cs2.exe».
+fn file_name(path: &str) -> String {
+    path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase()
 }
 
 /// Строка для проверочного журнала: что программа видит на переднем плане.
 pub fn foreground_debug() -> String {
-    format!("{:?}", foreground())
+    format!("{:?}", foreground().map(|f| (f.class, f.covers, f.caption, f.ours)))
 }
 
-/// Идёт ли что-то на весь экран (игра, фильм, презентация).
-/// Два признака: Windows сама говорит «занято», или переднее окно без заголовка закрывает весь монитор
-/// (развёрнутое обычное окно заголовок сохраняет, рабочий стол и панель задач не считаются).
-pub fn fullscreen() -> bool {
-    let by_system = unsafe {
-        match SHQueryUserNotificationState() {
-            Ok(s) => s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE,
-            Err(_) => false,
-        }
-    };
-    let by_window = match foreground() {
-        Some((class, covers, caption, ours)) => {
-            covers && !caption && !ours && !matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
-        }
-        None => false,
-    };
-    by_system || by_window
+/// Что сейчас на весь экран: игра, фильм, презентация. Два признака — Windows сама говорит «занято», и переднее окно
+/// закрывает весь монитор; `was` — ответ прошлого круга.
+pub fn fullscreen(was: Option<Full>) -> Option<Full> {
+    let state = unsafe { SHQueryUserNotificationState() }.ok();
+    let busy = state == Some(QUNS_BUSY) || state == Some(QUNS_RUNNING_D3D_FULL_SCREEN);
+    let front = foreground();
+    let now = judge(front.as_ref(), busy, state == Some(QUNS_PRESENTATION_MODE), was);
+    // Осталось прежнее решение — программа за ним должна быть жива.
+    now.filter(|full| full.pid == 0 || front.is_some_and(|f| f.pid == full.pid) || super::pid_alive(full.pid) != Some(false))
 }
 
 /// Позиция курсора в физических пикселях экрана.
@@ -824,43 +829,19 @@ pub fn ocr_best(shot: &Shot) -> Option<(String, String)> {
 }
 
 /* ---------- игровой режим ---------- */
-/// Имя файла программы на переднем плане (в нижнем регистре): «cs2.exe», «msedge.exe».
-pub fn foreground_exe() -> Option<String> {
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.0.is_null() {
-            return None;
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 520];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(handle, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
-        let _ = CloseHandle(handle);
-        if !ok {
-            return None;
-        }
-        let path = String::from_utf16_lossy(&buf[..len as usize]);
-        Some(path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase())
-    }
-}
-
 /// Полный путь программы на переднем плане: из него — название для «Дня в цифрах».
 pub fn foreground_path() -> Option<String> {
-    let mut pid = 0u32;
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.0.is_null() {
-            return None;
-        }
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    }
-    process_path(pid)
+    process_path(foreground_pid()?)
+}
+
+/// Чьё окно на переднем плане: номер процесса.
+pub fn foreground_pid() -> Option<u32> {
+    let hwnd = unsafe { GetForegroundWindow() };
+    (!hwnd.0.is_null()).then(|| pid_of(hwnd))
 }
 
 /// Полный путь программы по номеру процесса.
-pub(crate) fn process_path(pid: u32) -> Option<String> {
+pub fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 520];

@@ -527,7 +527,9 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .p-name small { margin-left: 7px; color: var(--muted); font-size: 11px; }
 .p-val { display: flex; align-items: center; gap: 5px; min-width: 74px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .p-val svg { color: var(--system); }
-.p-keep { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+/* «нужна игре» — на месте кнопки «При игре»: столбцы с процессором и памятью стоят ровно. */
+.p-keep, .proc .cap[data-a="game-pick"] { min-width: 108px; justify-content: center; }
+.p-keep { color: var(--muted); font-size: 11.5px; text-align: center; white-space: nowrap; }
 .cap.ask { background: color-mix(in srgb, var(--alarm) 26%, transparent); color: var(--alarm); }
 .row.gap { gap: 8px; margin-top: 2px; }
 .hint.bad { color: var(--alarm); }
@@ -1062,4 +1064,4 @@ button.telrow:active { scale: 0.98; }
 .da-bar.hot i { background: var(--timer); }
 .t-mid small { margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .chips .cap.small small { margin-left: 7px; color: var(--muted); }
-.field.area.report { height: 264px; font: 12px/1.5 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; }
+.field.area.report { height: 264px; font: 12px/1.5 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; scrollbar-width: thin; scrollbar-color: var(--fill-hover) transparent; }

@@ -200,6 +200,7 @@ mod tests {
             ("CMK16GX4M2B3200C16", Some(3200)),
             ("KHX3200C16D4/8GX", Some(3200)),
             ("KF432C16BB/8", Some(3200)),
+            ("KF3200C16D4/8GX", Some(3200)),
             ("KF556C40-16", Some(5600)),
             ("BL8G32C16U4B.8FE", Some(3200)),
             ("TEAMGROUP-UD4-3200", Some(3200)),

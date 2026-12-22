@@ -64,6 +64,10 @@ struct Shared {
     game_mode: AtomicBool,
     /// Игра на весь экран прямо сейчас.
     game: Mutex<Option<GameNow>>,
+    /// Последняя программа, про которую стало ясно, что это игра (номер процесса): вернулись в неё после Alt+Tab — ждать незачем.
+    game_sure: std::sync::atomic::AtomicU32,
+    /// Фильм, созвон или презентация на весь экран: островок спрятан совсем.
+    covered: AtomicBool,
     /// Игровая строка: видна ли, с какой стороны экрана и сколько ей нужно места.
     bar: Mutex<Bar>,
     /// Карточка раскрыта — нагрузку на компьютер мерить чаще.
@@ -768,7 +772,7 @@ fn snip_grab(app: &AppHandle, mode: &str, r: [f64; 4], island: bool, overlay: bo
     let shot = saar_sys::screen_grab();
     if let Some(main) = &main {
         // При фильме на весь экран островок и был спрятан; в игре его окно — это игровая строка.
-        if !saar_sys::fullscreen() || app.state::<Shared>().game.lock().unwrap().is_some() {
+        if !app.state::<Shared>().covered.load(Ordering::Relaxed) {
             let _ = main.show();
             let _ = main.set_always_on_top(true);
         }
@@ -1946,6 +1950,8 @@ struct DayClock {
     count: u32,
     /// С какого момента он за компьютером без перерыва (для мягкого «пора размяться»).
     streak: Option<SystemTime>,
+    /// Первые секунды программы на весь экран: подтвердится, что это игра, — они достанутся ей.
+    early: u32,
 }
 
 fn days_load(app: &AppHandle) {
@@ -1977,13 +1983,13 @@ fn days_save(app: &AppHandle) {
 }
 
 /// Один замер раз в 5 секунд: за компьютером ли он, что на переднем плане, идёт ли игра, играет ли музыка.
-fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: bool, fullscreen: bool) {
+fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: Option<GameNow>, fullscreen: bool) {
     let now = SystemTime::now();
     let gap = clock.last.and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
     clock.last = Some(now);
     let idle = Duration::from_millis(saar_sys::idle_ms() as u64);
     // Игра или видео на весь экран — он здесь, даже если играет с геймпада и не трогает мышь.
-    let present = game || fullscreen;
+    let present = game.is_some() || fullscreen;
     let input_at = if present { now } else { now.checked_sub(idle).unwrap_or(now) };
     if let Some(seen) = clock.seen {
         // Вернулся после долгого перерыва (или ПК спал): интерфейс поздоровается, если сегодня ещё не здоровался.
@@ -2008,8 +2014,17 @@ fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: 
     // После сна в счёт идёт только один обычный промежуток: время сна — не время за компьютером.
     let secs = gap.min(Duration::from_secs(10)).as_secs() as u32;
     let active = present || idle < AWAY_AFTER;
+    let film = fullscreen && game.is_none();
+    // В счёт игры — только пока перед ним она сама: Discord на втором мониторе — это уже Discord.
+    let game = game.filter(|g| saar_sys::foreground_pid() == Some(g.pid));
+    let mut early = 0;
+    match &game {
+        Some(g) if g.sure => early = std::mem::take(&mut clock.early),
+        Some(_) => clock.early += secs,
+        None => clock.early = 0,
+    }
     let mut name = None;
-    if active {
+    if active && game.is_none() {
         if let Some(path) = saar_sys::foreground_path() {
             let exe = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
             // Впереди мини-окно Saar (Claude, сайт из дока) — считать по сервису, а не «Saar».
@@ -2023,8 +2038,9 @@ fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: 
     }
     let sample = saar_sys::day::Sample {
         active,
-        game: game.then(|| name.as_deref().unwrap_or("Игра")),
-        app: if game { None } else { name.as_deref() },
+        game: game.as_ref().filter(|g| g.sure).map(|g| g.name.as_str()),
+        early,
+        app: name.as_deref(),
         track,
     };
     let (date, hhmm) = day_now();
@@ -2036,7 +2052,7 @@ fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: 
     // Сводка сегодняшнего дня для «Главной» и вечерних итогов — раз в 30 секунд; на диск — раз в минуту.
     if clock.count % 6 == 1 {
         let streak = clock.streak.and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
-        day_emit(app, idle, streak, fullscreen && !game, clock.count % 24 == 1);
+        day_emit(app, idle, streak, film, clock.count % 24 == 1);
     }
     if clock.count % 12 == 0 {
         days_save(app);
@@ -2418,11 +2434,27 @@ const FPS_SESSION: &str = "SaarFPS";
 /// В игре: Ctrl+Shift+← → двигают строку, ↑ ↓ — больше или меньше данных. Только пока идёт игра.
 const BAR_KEYS: [&str; 4] = ["ctrl+shift+ArrowLeft", "ctrl+shift+ArrowRight", "ctrl+shift+ArrowUp", "ctrl+shift+ArrowDown"];
 
-/// Игра на весь экран: процесс, имя exe и монитор (x, y, ширина, высота в пикселях экрана).
+/// Игра на весь экран: процесс, имя exe, название и монитор (x, y, ширина, высота в пикселях экрана).
 #[derive(Clone, Debug)]
 struct GameNow {
     pid: u32,
-    monitor: Option<[i32; 4]>,
+    exe: String,
+    name: String,
+    monitor: [i32; 4],
+    since: Instant,
+    /// На весь экран уже минуту (GAME_SURE) — точно игра, а не просмотрщик или загрузчик: её запоминаем и считаем в «День в цифрах».
+    sure: bool,
+}
+
+/// Через сколько программа на весь экран считается игрой; в проверочном запуске ждать минуту незачем.
+fn game_sure_after() -> Duration {
+    Duration::from_secs(if std::env::var("SAAR_SELFTEST").is_ok() { 10 } else { saar_sys::day::GAME_SURE as u64 })
+}
+
+/// Игра ли это — по имени файла: страница перепроверяет «последнюю игру», сохранённую прежней версией.
+#[tauri::command]
+fn is_game(exe: String) -> bool {
+    saar_sys::who::who(&exe) == saar_sys::Who::Game
 }
 
 /// Игровая строка: видна ли (в игре и островок спрятан), с какой стороны экрана и сколько места ей нужно.
@@ -2855,18 +2887,6 @@ fn power_set(guid: String) -> bool {
     saar_sys::power_set(&guid)
 }
 
-/// Браузеры, плееры, звонки и программы на весь экран — не игра: там островок прячется целиком.
-fn is_video_app(exe: &str) -> bool {
-    matches!(
-        exe,
-        "msedge.exe" | "chrome.exe" | "firefox.exe" | "opera.exe" | "opera_gx.exe" | "brave.exe" | "vivaldi.exe" | "browser.exe" | "vlc.exe"
-            | "mpc-hc64.exe" | "mpc-hc.exe" | "mpc-be64.exe" | "potplayermini64.exe" | "wmplayer.exe" | "video.ui.exe" | "applicationframehost.exe"
-            | "powerpnt.exe" | "explorer.exe" | "discord.exe" | "telegram.exe" | "zoom.exe" | "ms-teams.exe" | "teams.exe" | "slack.exe"
-            | "skype.exe" | "whatsapp.exe" | "webex.exe" | "code.exe" | "figma.exe" | "acrobat.exe" | "photos.exe" | "microsoft.photos.exe"
-            | "steam.exe" | "steamwebhelper.exe"
-    )
-}
-
 /* ---------- док приложений ---------- */
 
 /// Открытые сейчас программы со значками — чтобы закрепить нужные в доке.
@@ -3015,7 +3035,7 @@ fn place(app: &AppHandle) {
     let hwnd = main_hwnd(app);
     let state = app.state::<Shared>();
     let bar = state.bar.lock().unwrap().clone();
-    let game = state.game.lock().unwrap().as_ref().and_then(|g| g.monitor);
+    let game = state.game.lock().unwrap().as_ref().map(|g| g.monitor);
     let (Some(now), Some(scale)) = (saar_sys::window_box(hwnd), saar_sys::window_scale(hwnd)) else { return };
     let size = |(w, h): (f64, f64)| ((w * scale).round() as i32, (h * scale).round() as i32);
     let want = match (bar.on, game) {
@@ -3533,7 +3553,7 @@ fn poll_loop(app: AppHandle) {
     let mut last_clip = saar_sys::clipboard_seq();
     let mut last_mic: Option<(Vec<String>, Option<bool>)> = None;
     selftest(format!("probe mic={:?} muted={:?} clip_seq={}", saar_sys::mics_in_use(), saar_sys::mic_muted(), last_clip));
-    let mut was_fullscreen = false;
+    let mut was_full = None;
     let [mut stats_at, mut mic_at, mut sound_at, mut power_at, mut media_at, mut day_at, mut rest_at, mut thrift_at, mut over_at]: [Every; 9] = Default::default();
     let (mut speaker, mut mic, mut player) = (saar_sys::Speaker::default(), saar_sys::Speaker::mic(), saar_sys::Player::default());
     let mut watched = false;
@@ -3551,7 +3571,7 @@ fn poll_loop(app: AppHandle) {
     selftest(format!("probe radios={:?}", saar_sys::radios()));
     selftest(format!("probe power={:?}", saar_sys::power()));
     selftest(format!("probe media={:?}", saar_sys::media()));
-    selftest(format!("probe fullscreen={} cursor={:?}", saar_sys::fullscreen(), saar_sys::cursor()));
+    selftest(format!("probe fullscreen={} cursor={:?}", saar_sys::fullscreen(None).is_some(), saar_sys::cursor()));
     let secs = Duration::from_secs;
     loop {
         let state = app.state::<Shared>();
@@ -3632,7 +3652,8 @@ fn poll_loop(app: AppHandle) {
             }
         }
 
-        let fullscreen = saar_sys::fullscreen();
+        let full = saar_sys::fullscreen(was_full);
+        let fullscreen = full.is_some();
         if test {
             let now = saar_sys::foreground_debug();
             if now != last_fg {
@@ -3640,12 +3661,21 @@ fn poll_loop(app: AppHandle) {
                 last_fg = now;
             }
         }
-        if fullscreen != was_fullscreen {
-            was_fullscreen = fullscreen;
+        if full != was_full {
+            was_full = full;
             selftest(format!("fullscreen={fullscreen}"));
-            full_screen(&app, fullscreen);
+            full_screen(&app, full);
         }
-        if !fullscreen || state.game.lock().unwrap().is_some() {
+        let sure = state.game.lock().unwrap().as_mut().filter(|g| !g.sure && g.since.elapsed() >= game_sure_after()).map(|g| {
+            g.sure = true;
+            (g.pid, g.exe.clone())
+        });
+        if let Some((pid, exe)) = sure {
+            state.game_sure.store(pid, Ordering::Relaxed);
+            selftest(format!("game sure exe={exe}"));
+            let _ = app.emit("game-sure", exe);
+        }
+        if !state.covered.load(Ordering::Relaxed) {
             place(&app);
         }
 
@@ -3683,7 +3713,7 @@ fn poll_loop(app: AppHandle) {
         }
 
         if day_at.due(secs(5)) {
-            let game = state.game.lock().unwrap().is_some();
+            let game = state.game.lock().unwrap().clone();
             day_sample(&app, &mut day_clock, now_track.as_deref(), game, fullscreen);
         }
 
@@ -3711,42 +3741,63 @@ fn poll_loop(app: AppHandle) {
     }
 }
 
-/// Что-то открылось на весь экран или закрылось. Игра — островок сменяется строкой; фильм, созвон, презентация — прячется
-/// совсем, и страница об этом знает: рисовать ей пока не для кого.
-fn full_screen(app: &AppHandle, on: bool) {
+/// На весь экран что-то открылось, сменилось другим или закрылось. Игра — островок сменяется строкой; фильм, созвон,
+/// презентация — прячется совсем, и страница об этом знает: рисовать ей пока не для кого.
+fn full_screen(app: &AppHandle, now: Option<saar_sys::Full>) {
     let Some(window) = app.get_webview_window("main") else { return };
     let state = app.state::<Shared>();
-    if on {
-        let exe = saar_sys::foreground_exe().unwrap_or_default();
-        let game = state.game_mode.load(Ordering::Relaxed) && !is_video_app(&exe);
-        selftest(format!("fullscreen exe={exe} game={game}"));
-        if game {
-            let found = saar_sys::foreground_game();
-            selftest(format!("game monitor={:?}", found.map(|g| g.1)));
-            *state.game.lock().unwrap() = Some(GameNow { pid: found.map_or(0, |g| g.0), monitor: found.map(|g| g.1) });
-            coach::play_open(found.map_or(0, |g| g.0), &exe, found.map(|g| g.1));
-            BELL.ring();
-            bar_keys(app, true);
-            let _ = window.set_always_on_top(true);
-            let _ = app.emit("game", serde_json::json!({ "on": true, "exe": exe, "pid": found.map_or(0, |g| g.0) }));
-        } else {
-            let _ = window.hide();
-            let _ = app.emit_to("main", "unseen", true);
-        }
-    } else {
-        if state.game.lock().unwrap().take().is_some() {
-            BELL.ring();
-            bar_keys(app, false);
-        }
-        unbar(app);
-        let _ = window.show();
-        let _ = window.set_always_on_top(true);
-        if state.recorder.lock().unwrap().is_some() {
-            selftest(format!("rec island unseen={}", island_unseen(app, true)));
-        }
-        let _ = app.emit_to("main", "unseen", false);
-        let _ = app.emit("game", serde_json::json!({ "on": false }));
+    let path = now.and_then(|full| saar_sys::process_path(full.pid)).unwrap_or_default();
+    let exe = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+    // Режим презентации — без программы (pid 0) и точно не игра.
+    let game = now.filter(|full| full.pid != 0 && state.game_mode.load(Ordering::Relaxed) && saar_sys::who::who(&exe) == saar_sys::Who::Game);
+    if now.is_some() {
+        selftest(format!("fullscreen exe={exe} game={}", game.is_some()));
     }
+    let was = state.game.lock().unwrap().take();
+    // Фильм на втором мониторе островку не мешает: он на главном.
+    let covered = game.is_none() && now.is_some_and(|full| full.pid == 0 || saar_sys::main_monitor().map_or(true, |main| main == full.monitor));
+    let was_covered = state.covered.swap(covered, Ordering::Relaxed);
+    if was.is_some() != game.is_some() {
+        BELL.ring();
+        bar_keys(app, game.is_some());
+    }
+    if let Some(full) = game {
+        selftest(format!("game monitor={:?}", full.monitor));
+        // Та же игра сменила разрешение или монитор — она продолжается.
+        let same = was.filter(|g| g.pid == full.pid);
+        *state.game.lock().unwrap() = Some(GameNow {
+            pid: full.pid,
+            exe: exe.clone(),
+            name: if path.is_empty() { "Игра".to_string() } else { saar_sys::app_name(&path) },
+            monitor: full.monitor,
+            since: same.as_ref().map_or_else(Instant::now, |g| g.since),
+            sure: same.is_some_and(|g| g.sure) || state.game_sure.load(Ordering::Relaxed) == full.pid,
+        });
+        coach::play_open(full.pid, &exe, path, full.monitor);
+        if was_covered {
+            let _ = window.show();
+            let _ = app.emit_to("main", "unseen", false);
+        }
+        let _ = window.set_always_on_top(true);
+        let _ = app.emit("game", serde_json::json!({ "on": true, "exe": exe, "pid": full.pid }));
+        return;
+    }
+    if covered {
+        if was.is_some() {
+            let _ = app.emit("game", serde_json::json!({ "on": false }));
+        }
+        let _ = window.hide();
+        let _ = app.emit_to("main", "unseen", true);
+        return;
+    }
+    unbar(app);
+    let _ = window.show();
+    let _ = window.set_always_on_top(true);
+    if state.recorder.lock().unwrap().is_some() {
+        selftest(format!("rec island unseen={}", island_unseen(app, true)));
+    }
+    let _ = app.emit_to("main", "unseen", false);
+    let _ = app.emit("game", serde_json::json!({ "on": false }));
 }
 
 fn tray(app: &tauri::App) -> tauri::Result<()> {
@@ -3925,7 +3976,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_hit_rect, set_bar_rect, island_up, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance, stats_watch,
-            salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
+            salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, is_game, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, app_sounds, set_app_sound, music_duck, music_back, windows_ducking, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkeys, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,

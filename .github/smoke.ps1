@@ -223,6 +223,13 @@ Start-Sleep 4
 # сразу (build.yml, задание parts), здесь — одна часть или несколько подряд: smoke=ny, smoke=game+update. При выпуске (main)
 # этот же код уже прошёл полную проверку на dev — только установка и обновление.
 if (-not (Test-Path shots\selftest.log)) { New-Item shots\selftest.log -ItemType File | Out-Null }
+# Первый запуск на свежей машине — до полуминуты (WebView2 ещё не в памяти): прогреть, чтобы все части начинали одинаково.
+# Пример данных (SAAR_DEMO) ничего не сохраняет, и для части это по-прежнему первый запуск за день.
+LogMark
+$warm = Start-Process "src-tauri\target\release\saar.exe" -PassThru
+$sw = [Diagnostics.Stopwatch]::StartNew()
+"warm: ready=$(WaitLog 'ui: map' 90) in $([int]$sw.Elapsed.TotalSeconds) s" | Out-File -Append -Encoding utf8 shots\info.txt
+Stop-Process -Id $warm.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
 foreach ($part in ($env:SAAR_SMOKE -replace '^release$', 'update') -split '\+') {
   $file = "$PSScriptRoot\smoke-$part.ps1"
   if (-not (Test-Path $file)) { "нет части $part" | Out-File -Append -Encoding utf8 shots\info.txt; continue }
