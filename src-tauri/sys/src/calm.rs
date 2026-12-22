@@ -12,11 +12,11 @@ use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IMMDeviceEnumera
 use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+use windows::Win32::System::ProcessStatus::{K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{
     OpenProcess, ProcessPowerThrottling, SetPriorityClass, SetProcessInformation, WaitForSingleObject, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
     PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SET_INFORMATION,
+    PROCESS_SET_INFORMATION, PROCESS_SET_QUOTA,
 };
 use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -177,6 +177,18 @@ pub fn thrift(pids: &[u32], on: bool) -> u32 {
         }
     }
     done
+}
+
+/// Вернуть Windows память, к которой процессы сейчас не притрагиваются. Понадобится — вернётся сама и сразу: Windows держит
+/// её рядом, пока она не нужна кому-то ещё. Возвращает, для скольких процессов вышло.
+pub fn let_go(pids: &[u32]) -> u32 {
+    let one = |pid: &&u32| unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, false, **pid) else { return false };
+        let done = K32EmptyWorkingSet(process).as_bool();
+        let _ = CloseHandle(process);
+        done
+    };
+    pids.iter().filter(one).count() as u32
 }
 
 /// Сколько у Saar процессов и сколько памяти они занимают вместе, МБ (своей, не общей с другими программами).

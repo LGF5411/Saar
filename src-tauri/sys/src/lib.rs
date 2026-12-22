@@ -857,7 +857,7 @@ pub use checkup::{checkup, checkup_set, on_hard_disk, rate_at, rate_back, rate_s
 #[cfg(windows)]
 mod calm;
 #[cfg(windows)]
-pub use calm::{main_monitor, own_processes, own_usage, thrift, window_scale, FolderWatch, Speaker};
+pub use calm::{let_go, main_monitor, own_processes, own_usage, thrift, window_scale, FolderWatch, Speaker};
 #[cfg(windows)]
 mod wall;
 #[cfg(windows)]
@@ -1043,6 +1043,7 @@ mod stub {
     pub fn main_monitor() -> Option<[i32; 4]> { None }
     pub fn own_processes(root: u32) -> Vec<u32> { vec![root] }
     pub fn thrift(_pids: &[u32], _on: bool) -> u32 { 0 }
+    pub fn let_go(_pids: &[u32]) -> u32 { 0 }
     pub fn own_usage() -> (u32, u32) { (0, 0) }
     #[derive(Default)]
     pub struct Speaker;

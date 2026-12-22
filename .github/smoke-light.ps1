@@ -73,11 +73,13 @@ $ps5 = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 function Measure-Saar($name, $exe) {
   $script:ver = $name
   $env:SAAR_REST_TEST = "40"      # закрытые окна освобождают память не через полчаса, а через 40 секунд
+  $env:SAAR_DOZE_TEST = "110"     # нетронутый островок отдаёт лишнюю память не через 5 минут, а через 110 секунд
   LogMark
   $script:p = Start-Process $exe -PassThru
   WaitLog 'ui: map' 60 | Out-Null
   Away; Click; Start-Sleep 45
   Cost "покой" 30; Shot "300-$name-idle"
+  WaitLog '^dozed game=false' 90 | Out-Null; Start-Sleep 5; Cost "задремал" 30; Shot "300b-$name-dozed"
   CtrlShift 0x20; Start-Sleep 4; Cost "спрятан" 20; CtrlShift 0x20; Start-Sleep 2
   [M]::SetCursorPos($cx - 20, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 3; Cost "карточка раскрыта" 15; Shot "301-$name-card"
   Wheel 120; Start-Sleep 1; Away; Start-Sleep 8; Cost "после карточки" 15
@@ -86,7 +88,7 @@ function Measure-Saar($name, $exe) {
   WaitLog 'rest closed shell' 50 | Out-Null; Start-Sleep 6; Cost "Claude закрыт давно" 15
   Hotkey 0x20; Start-Sleep 10; Shot "302b-$name-claude-back"; Hotkey 0x20; Start-Sleep 3
   Hotkey 0x54; Start-Sleep 5; Keys "{ESC}" 2; Away; Start-Sleep 8; Cost "после снимка" 15
-  $g = GameOn "$env:TEMP\saar-light-game.ps1"; Start-Sleep 12
+  $g = GameOn "$env:TEMP\saar-light-game.ps1"; WaitLog '^dozed game=true' 90 | Out-Null; Start-Sleep 5
   Cost "в игре" 30; Shot "303-$name-game"; Full "304-$name-game-full"
   Stop-Process -Id $g.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 10
   Cost "после игры" 20

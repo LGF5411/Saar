@@ -3572,6 +3572,7 @@ fn poll_loop(app: AppHandle) {
     let mut samples = 0;
     let mut stats_last = Instant::now();
     let mut thrifty = false;
+    let mut doze = rest::Doze::default();
     // «День в цифрах»: что играет сейчас и память замеров.
     let mut now_track: Option<String> = None;
     let mut day_clock = DayClock::default();
@@ -3732,6 +3733,8 @@ fn poll_loop(app: AppHandle) {
         if rest_at.due(secs(15)) {
             rest::tick(&app, gaming);
         }
+        let busy = state.watching.load(Ordering::Relaxed) || LIVE_ON.load(Ordering::Relaxed) || mini_current(&app).is_some() || state.recorder.try_lock().map_or(true, |rec| rec.is_some());
+        doze.tick(busy, gaming);
 
         if over_at.due(secs(2)) {
             coach::play_over(&app);

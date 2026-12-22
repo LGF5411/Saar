@@ -4,6 +4,7 @@
 //! закрывается совсем. Адрес остаётся в памяти программы, и следующее открытие вернёт тот же разговор.
 use super::*;
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicU64;
 
 /// Столько закрытое мини-окно ждёт наготове, чтобы открыться мгновенно.
 const SITE_REST: Duration = Duration::from_secs(30 * 60);
@@ -12,6 +13,10 @@ const SITE_REST_GAME: Duration = Duration::from_secs(3 * 60);
 const CHAT_REST: Duration = Duration::from_secs(2 * 3600);
 /// Окно выделения открывается за доли секунды и без запаса.
 const SNIP_REST: Duration = Duration::from_secs(10 * 60);
+/// Столько островок не трогают — и память, к которой он сам не притрагивается, возвращается Windows. В игре она нужнее ей:
+/// ждать только, пока встанет на место строка с FPS.
+const DOZE: Duration = Duration::from_secs(5 * 60);
+const DOZE_GAME: Duration = Duration::from_secs(25);
 
 struct Nap {
     since: Instant,
@@ -23,6 +28,8 @@ struct Nap {
 
 /// Идёт ли игра.
 static GAMING: AtomicBool = AtomicBool::new(false);
+/// Сколько окон закрылось совсем: каждое закрытие снова поднимает в память то, что лежало без дела.
+static CLOSED: AtomicU64 = AtomicU64::new(0);
 
 fn limit(label: &str, gaming: bool, in_game: bool) -> Duration {
     match label {
@@ -103,6 +110,37 @@ pub fn tick(app: &AppHandle, gaming: bool) {
     }
 }
 
+/// Дремота: островок свёрнут, и его давно не трогали — лишняя память один раз отдаётся Windows. Тронули, началась или
+/// кончилась игра, закрылось окно — отсчёт заново.
+pub struct Doze {
+    calm: Instant,
+    seen: (bool, u64),
+    done: bool,
+}
+
+impl Default for Doze {
+    fn default() -> Self {
+        Self { calm: Instant::now(), seen: (false, 0), done: false }
+    }
+}
+
+impl Doze {
+    pub fn tick(&mut self, busy: bool, gaming: bool) {
+        let now = (gaming, CLOSED.load(Ordering::Relaxed));
+        if busy || now != self.seen {
+            *self = Self { seen: now, ..Default::default() };
+        }
+        // Проверка на GitHub: ждать не пять минут, а столько секунд.
+        let test = || std::env::var("SAAR_DOZE_TEST").ok().and_then(|secs| secs.parse().ok()).map(Duration::from_secs);
+        if self.done || self.calm.elapsed() < if gaming { DOZE_GAME } else { test().unwrap_or(DOZE) } {
+            return;
+        }
+        self.done = true;
+        let own = saar_sys::own_processes(std::process::id());
+        selftest(format!("dozed game={gaming} processes={}/{}", saar_sys::let_go(&own), own.len()));
+    }
+}
+
 fn close(app: &AppHandle, label: &str) {
     let _turn = TURN.lock().unwrap();
     // Пока ждали очереди, окно могли открыть снова.
@@ -123,6 +161,7 @@ fn close(app: &AppHandle, label: &str) {
     }
     awake(label);
     gone(app, window);
+    CLOSED.fetch_add(1, Ordering::Relaxed);
     selftest(format!("rest closed {label}"));
     // Сайтов больше нет — рамка с шапкой тоже не нужна.
     if label.starts_with("mini-") && mini_current(app).is_none() && !app.webview_windows().keys().any(|l| l.starts_with("mini-")) {
