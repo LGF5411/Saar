@@ -1,5 +1,6 @@
 // «Фильм» для проверки живого перевода: пёстрая движущаяся картинка и субтитры поверх неё или реплика в игре, которая печатается по буквам.
-// film.exe subs|youtube|thin|yellow|chat|game [x y w h] — пишет в film.log, когда какая реплика появилась (миллисекунды от начала суток).
+// film.exe subs|youtube|thin|yellow|chat|game|grow [x y w h] — пишет в film.log, когда какая реплика появилась (миллисекунды от начала суток).
+// grow: пока рядом лежит файл grow.txt, окно больше, а субтитры крупнее и в другом месте — как видео, развёрнутое на весь экран.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -23,14 +24,19 @@ class Film : Form {
     readonly DateTime start = DateTime.Now;
     readonly Random dice = new Random(7);
     readonly float[] spots = new float[60];
+    readonly Rectangle small;
     int said = -1;
+    bool big;
     Film(string mode, Rectangle at) {
-        this.mode = mode;
+        this.mode = mode; small = at;
         Text = "Saar film test"; FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; Bounds = at;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
         for (int i = 0; i < spots.Length; i++) spots[i] = (float)dice.NextDouble();
         var tick = new Timer { Interval = 33 };
-        tick.Tick += (s, e) => Invalidate();
+        tick.Tick += (s, e) => {
+            if (mode == "grow" && big != File.Exists("grow.txt")) { big = !big; Bounds = big ? new Rectangle(0, 0, 1010, 640) : small; Log("--- window " + Width + "x" + Height); }
+            Invalidate();
+        };
         tick.Start();
     }
     static void Log(string text) { File.AppendAllText("film.log", (long)DateTime.Now.TimeOfDay.TotalMilliseconds + " " + text.Replace("\n", " / ") + "\r\n"); }
@@ -43,7 +49,7 @@ class Film : Form {
             using (var b = new SolidBrush(Color.FromArgb(60 + (int)(190 * spots[i]), 60 + (int)(190 * spots[i + 1]), 60 + (int)(190 * spots[i + 3])))) g.FillEllipse(b, x, y - r / 2, r * 1.6f, r);
         }
         // Реплика — 2,6 с, пауза — 0,5 с; в игре реплика ещё и печатается: 28 букв в секунду.
-        float each = mode == "game" ? 5.2f : 3.1f, pause = 0.5f, from = t - 1.5f;
+        float each = mode == "game" ? 5.2f : mode == "grow" ? 6.5f : 3.1f, pause = 0.5f, from = t - 1.5f;
         if (from < 0) return;
         int n = (int)(from / each); float into = from - n * each;
         if (into > each - pause) return;
@@ -82,7 +88,8 @@ class Film : Form {
         }
         bool yellow = mode == "yellow";
         using (var path = new GraphicsPath()) using (var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Far }) {
-            path.AddString(line, new FontFamily("Arial"), (int)FontStyle.Bold, 34f, new RectangleF(0, h - 150, w, 130), middle);
+            float em = mode != "grow" ? 34f : big ? 42f : 26f, top = big ? h * 0.2f : h - 150;
+            path.AddString(line, new FontFamily("Arial"), (int)FontStyle.Bold, em, new RectangleF(0, top, w, 130), middle);
             using (var edge = new Pen(Color.Black, yellow ? 4 : 6) { LineJoin = LineJoin.Round }) g.DrawPath(edge, path);
             using (var fill = new SolidBrush(yellow ? Color.FromArgb(255, 226, 50) : Color.White)) g.FillPath(fill, path);
         }

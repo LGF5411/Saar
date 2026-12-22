@@ -16,7 +16,7 @@ body[data-side="right"] { justify-content: flex-start; }
 body[data-side="over"] #say { margin: 12px 12px 4px; translate: 0 -6px; }
 body #say.on { opacity: 1; translate: 0 0; }
 #say.short { text-align: center; }
-#say.note { font-size: 14px; color: #a1a1a8; }
+#say.note { font-size: 14px; color: #a1a1a8; text-align: center; }
 #txt { display: block; transition: opacity 0.12s ease; }
 #txt.old { opacity: 0.45; }      /* реплика уже сменилась, новый перевод вот-вот придёт */
 html.reduce-motion #say, html.reduce-motion #txt { transition: none; translate: none; }
@@ -47,11 +47,14 @@ function show(text, size, note) {
   requestAnimationFrame(() => say.classList.add('on'));
 }
 function hide() { clearTimeout(hideTimer); say.classList.remove('on'); }
-// Следим, а текста ещё нет: сказать, что всё идёт, и как выключить. Пришла реплика — она важнее.
-function hello() {
-  job = 0;
-  show('Слежу за этим местом' + (key ? ' · Ctrl + Alt + Shift + T — выключить' : ''), 16, true);
-  hideTimer = setTimeout(hide, 2600);
+// Сказать что-то самим — на несколько секунд; пришла реплика — она важнее.
+function note(text, ms) { show(text, 16, true); hideTimer = setTimeout(hide, ms); }
+function hello() { job = 0; note('Слежу за этим местом' + (key ? ' · Ctrl + Alt + Shift + T — выключить' : ''), 2600); }
+// Окно стало другого размера. Где теперь текст, Saar не нашёл (guess) и смотрит в тех же долях окна — подсказать, что делать.
+let lost = 0;
+function moved(guess) {
+  job = 0; clearTimeout(lost); hide();
+  if (guess) lost = setTimeout(() => { if (!job) note('Окно изменилось, а текста здесь нет\n' + (key ? 'Ctrl + Alt + Shift + T — обвести заново' : 'Обвести заново — «Другое место» в карточке Saar'), 7000); }, 3000);
 }
 
 async function next({ n, text, size }) {
@@ -80,7 +83,8 @@ if (T) {
   T.event.listen('live-paused', (e) => { if (e.payload) hide(); });
   T.event.listen('live-on', hello);      // «Другое место»: окно уже открыто
   invoke('live_info').then((i) => { if (!i) return; key = !!i.key; document.body.dataset.side = i.side; if (job) return; if (i.last) next(i.last); else hello(); });
-  T.event.listen('live-black', () => show('Это видео не даёт себя снимать, поэтому перевести его не выйдет', 16, true));
+  T.event.listen('live-moved', (e) => moved(e.payload));
+  T.event.listen('live-black', (e) => show(e.payload ? 'Игра в полном экране не даёт себя снимать: включи в её настройках «окно без рамки»' : 'Это видео не даёт себя снимать, поэтому перевести его не выйдет', 16, true));
 }
 </script>
 </body>

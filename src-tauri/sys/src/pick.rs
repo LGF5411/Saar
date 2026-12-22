@@ -198,8 +198,7 @@ impl Judge {
                 self.chosen += 1;
             }
         }
-        // При равных очках — первый: языки пользователя стоят впереди.
-        let lang = (0..self.langs.len()).rev().max_by_key(|l| self.score[*l]).unwrap_or(0);
+        let lang = self.lang();
         let words = self.lexicon.as_ref().filter(|_| self.langs[lang].starts_with("en"));
         let worth = |text: &str| words.map_or_else(|| crate::ocr_score(text), |w| w.worth(text));
         let lines = self.eyes.look(
@@ -254,9 +253,14 @@ impl Judge {
         Seen { clear: clear(&lines, &worth).clamp(0.0, 1.0), lines, lang: self.langs.get(lang).cloned().unwrap_or_default() }
     }
 
-    /// Какими способами смотрим — для журнала.
+    /// Какими способами смотрим.
     pub fn ways(&self) -> &[usize] {
         self.eyes.now()
+    }
+
+    /// Каким языком читаем. При равных очках — первый: языки пользователя стоят впереди.
+    pub fn lang(&self) -> usize {
+        (0..self.langs.len()).rev().max_by_key(|l| self.score[*l]).unwrap_or(0)
     }
 }
 

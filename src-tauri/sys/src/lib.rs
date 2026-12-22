@@ -1008,6 +1008,7 @@ mod stub {
         pub fn new() -> Self { Reader }
         pub fn read(&mut self, _shot: &Shot) -> pick::Seen { Default::default() }
         pub fn ways(&self) -> &[usize] { &[] }
+        pub fn find(&self, _shot: &Shot, _said: &str) -> Option<live::Mark> { None }
     }
     pub fn clipboard_files() -> Vec<String> { Vec::new() }
     pub fn set_clipboard_files(_paths: &[String]) -> bool { false }

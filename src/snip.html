@@ -100,9 +100,9 @@ function setMode(m) {
 }
 // Прежнее место в этой же программе — пунктирной рамкой: Enter — следить за ним, мышью — выбрать другое.
 async function samePlace() {
-  const my = job, p = livePlaceOf(await invoke('live_front'), innerWidth * k(), innerHeight * k());
+  const my = job, p = await invoke('live_again');
   if (!p || my !== job || start) return;
-  const r = again = { x: p.x / k(), y: p.y / k(), w: p.w / k(), h: p.h / k() };
+  const [x, y, w, h] = p.map((v) => v / k()), r = again = { x, y, w, h };
   Object.assign(box.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
   document.body.classList.add('again');
   document.getElementById('tiphint').innerHTML = `<kbd>Enter</kbd> следить там же, где в прошлый раз, или обведи другое место`;

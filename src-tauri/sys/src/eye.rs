@@ -1,5 +1,5 @@
 //! Живой перевод, часть Windows: снять кусок экрана, прочитать с него строки, узнать, чьё это окно.
-use crate::live::{upright, Line};
+use crate::live::{upright, Line, Mark};
 use crate::look::{bright, looked, resized, Look};
 use crate::pick::{Judge, Seen};
 use crate::Shot;
@@ -211,6 +211,15 @@ impl Reader {
 
     pub fn ways(&self) -> &[usize] {
         self.judge.ways()
+    }
+
+    /// Где на большом снимке (целое окно) эта реплика. Смотрим тем же языком и теми же способами, что на прежнем месте.
+    pub fn find(&self, shot: &Shot, said: &str) -> Option<Mark> {
+        let engine = self.engines.get(self.judge.lang())?;
+        self.judge.ways().iter().take(2).find_map(|way| {
+            let bitmap = bitmap_of(&looked(shot, WAYS[*way].0))?;
+            crate::live::find(&lines_of(engine, &bitmap, 1.0), said)
+        })
     }
 }
 

@@ -409,6 +409,107 @@ pub fn moved(a: &[u8], b: &[u8]) -> bool {
     a.len() != b.len() || a.iter().zip(b).any(|(x, y)| x.abs_diff(*y) > 3)
 }
 
+/// Реплика на картинке: рамка её строк и размер шрифта.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub size: f32,
+}
+
+impl Mark {
+    pub fn of<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Option<Mark> {
+        lines.into_iter().fold(None, |all: Option<Mark>, l| {
+            let one = Mark { x: l.x, y: l.y, w: l.w, h: l.h, size: l.size() };
+            Some(all.map_or(one, |m| {
+                let (x, y) = (m.x.min(one.x), m.y.min(one.y));
+                Mark { x, y, w: (m.x + m.w).max(one.x + one.w) - x, h: (m.y + m.h).max(one.y + one.h) - y, size: m.size.max(one.size) }
+            }))
+        })
+    }
+
+    pub fn shifted(self, dx: f32, dy: f32) -> Mark {
+        Mark { x: self.x + dx, y: self.y + dy, ..self }
+    }
+}
+
+/// Где на картинке эта реплика. Окно стало другого размера, а она ещё на экране — значит, видно, куда переехали субтитры.
+pub fn find(lines: &[Line], said: &str) -> Option<Mark> {
+    let whole = plain(said);
+    if whole.len() < 8 {
+        return None; // «Yes.» нашлось бы где угодно
+    }
+    // Строки, что целиком есть в реплике; стоят одна под другой — вместе.
+    let mut groups: Vec<(Vec<&Line>, usize)> = Vec::new();
+    for line in lines {
+        let part = plain(&line.text);
+        if part.len() < 3 || inside(&part, &whole) > part.len() / 6 {
+            continue;
+        }
+        let near = |group: &(Vec<&Line>, usize)| {
+            let last = group.0[group.0.len() - 1];
+            line.y > last.y && line.y - (last.y + last.h) < 1.2 * last.size().max(line.size())
+        };
+        match groups.iter_mut().rev().find(|g| near(g)) {
+            Some(group) => {
+                group.0.push(line);
+                group.1 += part.len();
+            }
+            None => groups.push((vec![line], part.len())),
+        }
+    }
+    // Нашлась в двух местах (расшифровка сбоку) — та, что крупнее: субтитры.
+    groups.into_iter().filter(|(_, n)| n * 10 >= whole.len() * 7).filter_map(|(lines, _)| Mark::of(lines)).max_by(|a, b| a.size.total_cmp(&b.size))
+}
+
+/// Где следили в прошлый раз: программа, размер её окна и место от угла этого окна (x, y, ширина, высота).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Place {
+    pub app: String,
+    pub win: [i32; 2],
+    pub at: [i32; 4],
+}
+
+impl Place {
+    /// Окно того же размера: пара точек рамки — не в счёт.
+    pub fn fits(&self, win: [i32; 2]) -> bool {
+        self.win[0].abs_diff(win[0]) < 9 && self.win[1].abs_diff(win[1]) < 9
+    }
+
+    /// Место в тех же долях окна другого размера.
+    pub fn scaled(&self, win: [i32; 2]) -> Place {
+        let by = |i: usize| (self.at[i] as i64 * win[i % 2] as i64 / self.win[i % 2].max(1) as i64) as i32;
+        Place { app: self.app.clone(), win, at: [by(0), by(1), by(2), by(3)] }
+    }
+
+    /// Перенести место вслед за репликой: была `was`, стала `now` (рамки — от угла окна). Тот же отступ от неё, но в размере
+    /// нового шрифта, и запас снизу: пока видна панель плеера, субтитры стоят выше обычного.
+    pub fn carried(&self, was: &Mark, now: &Mark, win: [i32; 2]) -> Place {
+        let k = (now.size / was.size.max(1.0)).clamp(0.4, 4.0);
+        let at = self.at.map(|v| v as f32);
+        let left = now.x + now.w / 2.0 + (at[0] - was.x - was.w / 2.0) * k;
+        let top = now.y + now.h / 2.0 + (at[1] - was.y - was.h / 2.0) * k;
+        let edge = |v: f32, i: usize| (v.round() as i32).clamp(0, win[i]);
+        let (x0, y0, x1, y1) = (edge(left, 0), edge(top, 1), edge(left + at[2] * k, 0), edge(top + at[3] * k + 2.2 * now.size, 1));
+        Place { app: self.app.clone(), win, at: [x0, y0, x1 - x0, y1 - y0] }
+    }
+}
+
+/// Запомнить место, свежие — в конце. У каждого размера окна оно своё: видео в окне и на весь экран.
+pub fn remember(places: &mut Vec<Place>, place: Place) {
+    places.retain(|p| p.app != place.app || !p.fits(place.win));
+    places.push(place);
+    places.drain(..places.len().saturating_sub(30));
+}
+
+/// Место в этой программе: в окне такого размера — то же самое (true), в другом — последнее, в тех же долях.
+pub fn recall(places: &[Place], app: &str, win: [i32; 2]) -> Option<(Place, bool)> {
+    let mine = || places.iter().rev().filter(|p| p.app == app);
+    mine().find(|p| p.fits(win)).map(|p| (p.clone(), true)).or_else(|| mine().next().map(|p| (p.scaled(win), false)))
+}
+
 /// Сколько точек общие у двух прямоугольников [x, y, ширина, высота].
 pub fn overlap(a: [f64; 4], b: [f64; 4]) -> f64 {
     let side = |i: usize| ((a[i] + a[i + 2]).min(b[i] + b[i + 2]) - a[i].max(b[i])).max(0.0);
@@ -461,6 +562,48 @@ mod tests {
             let [x, y, w, h] = spot(screen, place, 1.0).1;
             assert!(x >= 0.0 && y >= 0.0 && x + w <= screen.0 && y + h <= screen.1, "{place:?} → {x} {y} {w} {h}");
         }
+    }
+
+    #[test]
+    fn each_window_size_has_its_place() {
+        let place = |app: &str, win, at| Place { app: app.into(), win, at };
+        let mut all = Vec::new();
+        remember(&mut all, place("Chrome", [1936, 1056], [500, 700, 900, 110]));
+        remember(&mut all, place("Chrome", [1920, 1080], [300, 880, 1320, 160]));
+        remember(&mut all, place("Terraria", [1600, 1200], [400, 1000, 800, 160]));
+        assert_eq!(recall(&all, "Chrome", [1938, 1054]).unwrap(), (all[0].clone(), true));
+        assert_eq!(recall(&all, "Chrome", [1920, 1080]).unwrap(), (all[1].clone(), true));
+        // Другое разрешение — те же доли; другая программа — ничего.
+        assert_eq!(recall(&all, "Terraria", [800, 600]).unwrap(), (place("Terraria", [800, 600], [200, 500, 400, 80]), false));
+        assert_eq!(recall(&all, "Dota 2", [800, 600]), None);
+        // Выбрали заново — прежнее забыто; больше тридцати не копим.
+        remember(&mut all, place("Chrome", [1936, 1056], [1, 2, 3, 4]));
+        assert_eq!((all.len(), recall(&all, "Chrome", [1936, 1056]).unwrap().0.at), (3, [1, 2, 3, 4]));
+        (0..40).for_each(|i| remember(&mut all, place(&format!("игра {i}"), [800, 600], [0; 4])));
+        assert_eq!((all.len(), all[0].app.as_str()), (30, "игра 10"));
+    }
+
+    #[test]
+    fn place_follows_the_phrase() {
+        let at = |text: &str, x: f32, y: f32, w: f32, h: f32| Line { text: text.into(), x, y, w, h };
+        let said = "The bridge is gone. We have to find another way before the sun goes down.";
+        // Видео развернули: реплика внизу, крупнее; сверху название, сбоку та же фраза мелко — в расшифровке.
+        let screen = [
+            at("Season 2, episode 4", 40.0, 30.0, 300.0, 22.0),
+            at("The bridge is gone. We have to find another way before the sun goes down.", 1500.0, 300.0, 380.0, 12.0),
+            at("The bridge is gone. We hawe to find", 560.0, 880.0, 800.0, 37.0),
+            at("another way before the sun goes down.", 540.0, 930.0, 840.0, 37.0),
+        ];
+        let now = find(&screen, said).unwrap();
+        assert_eq!((now.x, now.y, now.w, now.h), (540.0, 880.0, 840.0, 87.0));
+        assert_eq!(find(&screen, "Who told you that?"), None);
+        assert_eq!(find(&[at("Yes", 0.0, 0.0, 30.0, 20.0)], "Yes."), None);
+        // Место было в две строки с полями; стало вдвое крупнее, вокруг реплики, с запасом снизу.
+        let was = Mark { x: 300.0, y: 500.0, w: 420.0, h: 43.5, size: now.size / 2.0 };
+        let place = Place { app: "Chrome".into(), win: [1000, 700], at: [260, 480, 500, 80] };
+        assert_eq!(place.carried(&was, &now, [1920, 1200]), Place { app: "Chrome".into(), win: [1920, 1200], at: [460, 840, 1000, 248] });
+        // У нижнего края окна запас обрезается.
+        assert_eq!(place.carried(&was, &now, [1920, 1080]).at, [460, 840, 1000, 240]);
     }
 
     #[test]

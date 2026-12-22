@@ -2390,7 +2390,6 @@ listen('download-done', (e) => {
 listen('phone', (e) => telEvent(e.payload || {}));
 listen('words-ask', (e) => wordsAnswer(e.payload));
 listen('words', (e) => wordsEvent(e.payload));
-listen('live-key', liveKey);
 invoke('words_state').then((w) => { S.words = w || {}; }).catch(() => {});
 ['on', 'off', 'paused', 'wait', 'black', 'said'].forEach((name) => listen('live-' + name, (e) => liveEvent(name, e.payload == null ? {} : e.payload)));
 listen('download-gone', (e) => { S.dls = S.dls.filter((d) => d.id !== e.payload); if (S.current === 'dl' + e.payload) S.current = null; render(); });

@@ -10,11 +10,6 @@ function liveEvent(name, p) {
     // Перенёс на другое место — реплики остаются: это то же кино.
     S.live = { state: 'on', app: p.app || '', at: Date.now(), zoom: store.get('liveZoom', 1), said: was ? was.said : [] };
     used('live');
-    // Где следили в этой программе — то же место в следующий раз: по клавише сразу, в выделении (snip.html) — по Enter.
-    if (p.app && p.place) {
-      const [x, y, w, h, W, H] = p.place, others = livePlaces().filter((o) => o.app !== p.app || o.win[0] !== W || o.win[1] !== H);
-      store.set('livePlaces', [...others, { app: p.app, win: [W, H], at: [x, y, w, h] }].slice(-30));
-    }
     // Впереди остаётся то, что там было (музыка, таймер), перевод встаёт кружком рядом; капсула свободна — показывает его.
     if (cur && cur.kind !== 'live' && !(cur.kind === 'media' && !S.media.playing) && !(cur.kind === 'notice' && cur.n.quiet)) S.current = cur.id;
     else if (S.mode !== 'open') S.current = 'live';
@@ -27,7 +22,7 @@ function liveEvent(name, p) {
   } else if (!S.live) return;
   else if (name === 'paused') S.live.state = p ? 'paused' : 'on';
   else if (name === 'wait') { if (S.live.state !== 'paused') S.live.state = p || 'on'; }     // 'over' или 'gone'; пусто — снова видно
-  else if (name === 'black') S.live.state = 'black';
+  else if (name === 'black') { S.live.state = 'black'; S.live.game = p === true; }
   else if (name === 'said') {
     if (p.own) return;                                   // уже по-русски
     if (S.live.state === 'black') S.live.state = 'on';
@@ -35,16 +30,7 @@ function liveEvent(name, p) {
   }
   render();
 }
-// Ctrl+Alt+Shift+T, не уходя из игры: идёт — выключить, не идёт — следить там же, где в прошлый раз. Места в этом окне ещё нет
-// или переводчик не скачан — открывается выделение, там это и решается.
-async function liveKey() {
-  const L = S.live, k = window.devicePixelRatio || 1;
-  if (L) { if (L.state === 'paused') invoke('live_pause', { on: false }); else invoke('live_stop'); return; }
-  const at = livePlaceOf(await invoke('live_front'), screen.width * k, screen.height * k);
-  if (at && at.same && await wordsReady()) invoke('live_here', { x: at.x, y: at.y, w: at.w, h: at.h });
-  else invoke('snip_start', { mode: 'live' });
-}
-const liveSig = () => (S.live ? [S.live.state, S.live.app, S.live.zoom, S.live.said.length, S.live.said[0] && S.live.said[0].n + S.live.said[0].src.length, S.liveCopied] : 0) + JSON.stringify(S.words || 0);
+const liveSig = () => (S.live ? [S.live.state, S.live.game, S.live.app, S.live.zoom, S.live.said.length, S.live.said[0] && S.live.said[0].n + S.live.said[0].src.length, S.liveCopied] : 0) + JSON.stringify(S.words || 0);
 const liveSay = () => ({ on: 'Слежу за текстом', paused: 'Перевод на паузе', over: 'Жду: окно перекрыто', gone: 'Окно закрылось, жду его', black: 'Это место не снимается' })[S.live.state];
 
 function liveCapsule() {
@@ -54,7 +40,7 @@ function liveCapsule() {
 function pageLive() {
   const L = S.live, paused = L.state === 'paused', last = L.said[0];
   const row = (s) => `<button class="lv" data-a="live-copy" data-v="${s.n}" title="Скопировать"><b>${esc(s.out || (s.why ? 'Не перевелось: ' + s.why : '…'))}</b><small>${esc(s.src.replace(/\n/g, ' '))}</small>${S.liveCopied === s.n ? icon('check', 15) : ''}</button>`;
-  const sub = L.state === 'black' ? 'Фильмы с защитой и банки не дают себя снимать, перевести их не выйдет'
+  const sub = L.state === 'black' ? (L.game ? 'Включи в настройках игры «окно без рамки»: в полном экране она не даёт себя снимать' : 'Фильмы с защитой и банки не дают себя снимать, перевести их не выйдет')
     : `${L.app ? esc(L.app) + '<span class="dot"></span>' : ''}${L.said.length ? liveWord(L.said.length) : 'как появится текст, покажу перевод рядом с ним'}`;
   return `
     <div class="row">
