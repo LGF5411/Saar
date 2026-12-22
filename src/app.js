@@ -1314,10 +1314,12 @@ function ownShotOffer() {
   imageOffer(img, own);
 }
 // Запись экрана: строка с кнопкой, звук системы — переключателем; после записи — что получилось и куда.
+// Записали без звука — почему; 0x80070490 — Windows не нашла ни колонок, ни наушников.
+const recNote = (why) => (/0x80070490/.test(why) ? 'без звука: колонок и наушников нет' : `без звука: ${why}`);
 function recHTML() {
   const L = S.recLast;
   const last = L && L.ok ? `<div class="res"><div class="res-head">${icon('check', 16)}<b>Запись сохранена</b><span>${fmt(L.secs * 1000)} · ${bytes(L.size)}${L.audio ? ' · со звуком' : ''}</span></div>
-      <div class="res-sub">${icon('folder', 13)}${esc(L.path.split(/[\\/]/).slice(-2).join(' → '))}${L.note ? ` · ${esc(L.note)}` : ''}</div>
+      <div class="res-sub">${icon('folder', 13)}${esc(L.path.split(/[\\/]/).slice(-2).join(' → '))}${L.note ? ` · ${esc(recNote(L.note))}` : ''}</div>
       <div class="buttons"><button class="cap small" data-a="rec-open">${icon('open', 14)}Открыть</button><button class="cap small" data-a="rec-folder">${icon('folder', 14)}Папка</button><button class="cap small" data-a="rec-shelf">${icon('tray', 14)}На полку</button></div></div>`
     : L && !L.ok ? `<div class="res"><div class="res-head bad">${icon('info', 16)}<b>Запись не получилась</b><span>${esc(L.error || '')}</span></div></div>` : '';
   const on = !!S.rec;
@@ -3666,7 +3668,7 @@ function update(list = stack(), cur = topOf(list)) {
   if (cur && cur.kind === 'timer') {
     const t = cur.t;
     set('left', fmt(leftOf(t)));
-    set('until', t.end ? `до ${clock(new Date(t.end))}` : 'на паузе');
+    set('until', (t.end ? `до ${clock(new Date(t.end))}` : 'на паузе') + (/^Таймер на /.test(t.name) ? '' : ` · ${t.name}`));
     width('tbar', progressOf(cur));
   } else if (cur && cur.kind === 'media' && S.media && S.media.duration_ms) {
     const m = S.media;
