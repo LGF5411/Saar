@@ -1,0 +1,149 @@
+// «Проверка ПК», «Разбор игры», «Отчёт для Claude», вкладка «Игра».
+const { PC } = require('./fake.js');
+const PLAY = { exe: 'cyberpunk2077.exe', name: 'Cyberpunk 2077', mins: 74, hz: 165, fps: 87, low: 52, limit: 'gpu', cpu: 46, gpu: 98, temp: 74, vram: 97, ram: 71, ping: 24, spikes: 0.4, lost: 0, composed: false, hdd: false };
+module.exports = ({ open, check }) => ({
+  async procs() {
+    const procs = [{ name: 'chrome.exe', cpu: 12.4, ram_mb: 1890, count: 24, keep: false }, { name: 'steam.exe', cpu: 0.4, ram_mb: 640, count: 7, keep: true }, { name: 'Discord.exe', cpu: 0, ram_mb: 412, count: 6, keep: false }];
+    const p = await open({ procs }, { saved: { lastGame: 'cs2.exe' } });
+    await p.show('game'); await p.waitForTimeout(400);
+    const xs = await p.w(() => [...document.querySelectorAll('.proc')].map((r) => [...r.querySelectorAll('.p-val')].map((v) => Math.round(v.getBoundingClientRect().left))));
+    check('столбцы стоят ровно', xs.length === 3 && xs.every((x) => x.join() === xs[0].join()), xs);
+    const t = await p.text('#card .scroll');
+    check('доли процента видны', /12%/.test(t) && /0,4%/.test(t) && / 0%/.test(t), t);
+    check('последняя игра на месте', /Counter-Strike 2|cs2/i.test(await p.text('#card .body')));
+    await p.w(() => document.querySelector('.proc').scrollIntoView({ block: 'center' })); await p.waitForTimeout(200);
+    await p.shot('games-procs');
+  },
+  async last() {
+    let p = await open({}, { saved: { lastGame: 'saar.exe' } });
+    check('Saar из последней игры убран', (await p.w(() => [S.gameExe, store.get('lastGame', '-')])).join('|') === '|', await p.w(() => [S.gameExe, store.get('lastGame', '-')]));
+    await p.w(() => W.emit('game', { on: true, exe: 'cs2.exe', pid: 7 })); await p.waitForTimeout(200);
+    check('в игре её имя известно сразу', (await p.w(() => S.gameExe)) === 'cs2.exe');
+    check('но ещё не запомнено', (await p.w(() => store.get('lastGame', '-'))) === '');
+    await p.w(() => W.emit('game', { on: false })); await p.waitForTimeout(200);
+    check('мелькнула — забыта', (await p.w(() => S.gameExe)) === '');
+    await p.w(() => { W.emit('game', { on: true, exe: 'cs2.exe', pid: 7 }); W.emit('game-sure', 'cs2.exe'); }); await p.waitForTimeout(200);
+    await p.w(() => W.emit('game', { on: false })); await p.waitForTimeout(200);
+    check('минута — запомнена', (await p.w(() => [S.gameExe, store.get('lastGame', '-')])).join('|') === 'cs2.exe|cs2.exe');
+    p = await open({}, { saved: { lastGame: 'cs2.exe' } });
+    check('настоящая игра остаётся', (await p.w(() => S.gameExe)) === 'cs2.exe');
+  },
+  async checkup() {
+    const p = await open();
+    await p.show('checkup');
+    let t = await p.text('#card .body');
+    check('четыре важных совета', /4 совета для игр/.test(t), t);
+    check('монитор первым', /^4 совета.*?Главный монитор, 2560×1440, работает на 60 Гц, а умеет 165/.test(t), t.slice(0, 400));
+    check('память, запись, окно', /2133 МГц, а рассчитана на 3200/.test(t) && /пишет экран в фоне/.test(t) && /Оптимизация игр в окне/.test(t));
+    check('мышь — по желанию', /По желанию Ускорение мыши/.test(t), t);
+    check('в порядке', /игровой режим/.test(t) && /драйвер свежий/.test(t) && /Resizable BAR/.test(t));
+    await p.shot('games-checkup');
+    await p.click('[data-a="ck-fix"][data-v="recording"]'); await p.waitForTimeout(500);
+    t = await p.text('#card .body');
+    check('запись выключена', JSON.stringify(await p.w(() => W.calls.filter((c) => c[0] === 'checkup_set'))) === '[["checkup_set",{"what":"recording","on":false}]]', await p.w(() => W.calls));
+    check('осталось три, можно вернуть', /3 совета/.test(t) && /Уже поменяно отсюда Запись в фоне выключена Вернуть/.test(t), t);
+    await p.click('[data-a="ck-undo"]'); await p.waitForTimeout(400);
+    check('вернул', (await p.w(() => W.pc.recording)) === true && /4 совета/.test(await p.text('#card .body')), await p.w(() => W.calls));
+    await p.click('[data-a="ck-fix"][data-v^="rate"]'); await p.waitForTimeout(400);
+    check('частота на пробу', /Сейчас 165 Гц\. Картинка на месте\? если не ответить, через 1[45] с вернётся 60 Гц/.test(await p.text('#card .body')), await p.text('#card .body'));
+    await p.shot('games-rate');
+    await p.waitForTimeout(1100);
+    check('отсчёт идёт', /через 1[34] с/.test(await p.text('#card .body')), (await p.text('#card .body')).slice(0, 200));
+    await p.click('[data-a="ck-rate"][data-v="1"]'); await p.waitForTimeout(500);
+    check('оставил 165', (await p.w(() => W.pc.rates[0].hz)) === 165 && /Монитор работает на 165 Гц/.test(await p.text('#card .body')), await p.text('#card .body'));
+    await p.w(() => W.emit('rate-back')); await p.waitForTimeout(200);
+    await p.click('[data-a="ck-ask"]'); await p.waitForTimeout(400);
+    const mini = await p.w(() => W.calls.find((c) => c[0] === 'mini_open')), url = mini && decodeURIComponent(mini[1].url || '');
+    check('вопрос Claude с платой', /B550M DS3H/.test(url) && /2133 МГц, рассчитана на 3200/.test(url), mini);
+  },
+  async good() {
+    const pc = JSON.parse(JSON.stringify(PC)); Object.assign(pc, { recording: false, windowed: true, pointer: false }); pc.rates[0].hz = 165; pc.ram.forEach((s) => { s.now = 3200; });
+    const p = await open({ pc }); await p.show('checkup');
+    check('всё настроено', /Для игр всё настроено/.test(await p.text('#card .body')), await p.text('#card .body'));
+    await p.shot('games-good');
+    await p.show('game'); check('на «Игре» — всё хорошо', /Проверка ПК всё хорошо/.test(await p.text('.duo')), await p.text('.duo'));
+    // Отказ Windows и ноутбук от батареи.
+    const l = JSON.parse(JSON.stringify(PC)); l.laptop = true;
+    const q = await open({ pc: l, ok: false }); await q.w(() => W.emit('power', { value: { has_battery: true, plugged: false, percent: 60 }, initial: true })); await q.show('checkup');
+    const t = await q.text('#card .body');
+    check('ноутбук от батареи: ни частоты, ни памяти', !/Гц, а умеет/.test(t) && !/МГц, а/.test(t), t);
+    await q.click('[data-a="ck-fix"][data-v="recording"]'); await q.waitForTimeout(300);
+    check('Windows не дала', /Windows не дала это поменять/.test(await q.text('#card .body')), await q.text('#card .body'));
+    // Виртуальная машина: почти ничего не известно — без выдумок.
+    const v = await open({ pc: { win11: false, windows: 'Windows Server 2022 Datacenter 21H2 (20348.1)', cpu: 'AMD EPYC', laptop: false, name: '', ram: [], rates: [{ device: 'D', main: true, w: 1024, h: 768, hz: 64, best: 64 }], cards: [], game_mode: true, recording: false, windowed: null, plan: '381b4222-f694-41f0-9685-ff5bb260df2e', pointer: false, disk_free: 90, disk_total: 150, days: 0 } });
+    await v.show('checkup'); check('на виртуальной машине спокойно', /Для игр всё настроено/.test(await v.text('#card .body')), await v.text('#card .body'));
+  },
+  async play() {
+    const p = await open(); await p.show('play');
+    check('пусто — объяснение', /Поиграй хотя бы пять минут/.test(await p.text('#card .body')), await p.text('#card .body'));
+    await p.w(() => setMode('compact')); await p.show('checkup'); await p.w(() => { go('home'); setMode('compact'); }); await p.waitForTimeout(300);
+    await p.w((x) => W.emit('played', x), PLAY); await p.waitForTimeout(700);
+    check('капсула: разбор', /Разбор · Cyberpunk 2077 87 FPS/.test(await p.text('#compact')), await p.text('#compact'));
+    await p.shot('games-capsule', [160, 0, 440, 70]);
+    await p.w(() => { S.page = null; setMode('open'); }); await p.waitForTimeout(800);
+    let t = await p.text('#card .body');
+    check('упиралась в видеокарту', /^Упиралась в видеокарту Cyberpunk 2077 · 1 ч 14 мин/.test(t), t.slice(0, 200));
+    check('совет про монитор, текстуры и тени', /умеет 165/.test(t) && /качество текстур/.test(t) && /объёмный туман/.test(t), t);
+    await p.shot('games-play');
+    await p.w((x) => W.emit('played', { ...x, fps: 96, low: 60 }), PLAY); await p.waitForTimeout(400);
+    check('второй раз то же — молчит', (await p.w(() => W.notes.filter((n) => /^play got/.test(n)).pop())).endsWith('fresh=0'), await p.w(() => W.notes.filter((n) => /^play/.test(n))));
+    check('сравнение с прошлым', /в прошлый раз 87/.test(await p.text('#card .body')), await p.text('#card .body'));
+    await p.w((x) => W.emit('played', { ...x, exe: 'cs2.exe', name: 'Counter-Strike 2', fps: 243, low: 118, limit: 'cpu', gpu: 58, vram: 44, lost: 1.6, spikes: 4.2, mins: 52 }), PLAY); await p.waitForTimeout(500);
+    t = await p.text('#card .body');
+    check('процессор и сеть', /^Упиралась в процессор/.test(t) && /Подводил интернет/.test(t) && /занята лишь на 58 %/.test(t), t);
+    check('прошлые игры кнопками', /Раньше Cyberpunk 2077 · 96/.test(t), t);
+    await p.shot('games-play-cpu');
+    await p.click('[data-a="play-ask"]'); await p.waitForTimeout(300);
+    const mini = await p.w(() => W.calls.find((c) => c[0] === 'mini_open'));
+    check('вопрос Claude про игру', /Counter-Strike 2/.test(decodeURIComponent(mini[1].url)) && /RTX 3060/.test(decodeURIComponent(mini[1].url)), mini);
+    // Без FPS: есть только загрузка.
+    const q = await open({ access: 'none' }); await q.show('checkup');
+    await q.w((x) => W.emit('played', { ...x, fps: null, low: null, vram: null, temp: null, ping: null, limit: '' }), PLAY); await q.show('play');
+    check('без разрешения — кнопка «Разрешить»', /FPS и рывки Saar увидит с разрешения/.test(await q.text('#card .body')), await q.text('#card .body'));
+  },
+  async report() {
+    const p = await open({}, { saved: { faults: [{ at: Date.now(), text: 'x is not a function', place: 'app.js:12', n: 3 }] } }); await p.show('report');
+    const v = await p.w(() => document.querySelector('#report').value);
+    check('отчёт собран', /^Что случилось: \n\nSaar 0\.37\.0 · Windows 11 24H2/.test(v) && /RTX 3060 12 ГБ/.test(v) && /2133 из 3200/.test(v) && /60 Гц из 165/.test(v), v);
+    check('сбои и события', /rest\.rs:88/.test(v) && /app\.js:12 x is not a function ×3/.test(v) && /thrift on=true/.test(v), v);
+    await p.shot('games-report');
+    await p.w(() => { const e = document.querySelector('#report'); e.focus(); }); await p.keyboard.type('перевод пропал');
+    check('курсор в первой строке', /^Что случилось: перевод пропал\n/.test(await p.w(() => document.querySelector('#report').value)), (await p.w(() => document.querySelector('#report').value)).slice(0, 60));
+    await p.click('[data-a="report-copy"]'); await p.waitForTimeout(300);
+    check('скопирован с его словами', /^Что случилось: перевод пропал\n/.test((await p.w(() => W.calls.find((c) => c[0] === 'copy_text')))[1].text), await p.w(() => W.calls));
+    check('кнопка: скопировано', /Скопировано/.test(await p.text('[data-a="report-copy"]')));
+  },
+  async rest() {
+    const p = await open(); await p.show('game');
+    check('две кнопки вверху', /Проверка ПК 4 совета Разбор игры после игры/.test(await p.text('.duo')), await p.text('.duo'));
+    await p.shot('games-game');
+    await p.show('settings'); await p.w(() => { document.querySelector('#card .body').scrollTop = 9999; }); await p.waitForTimeout(300);
+    check('настройки: советы и отчёт', /Советы для игр: сказать, что нашлось/.test(await p.text('#card .body')) && /Отчёт для Claude/.test(await p.text('#card .body')));
+    await p.shot('games-settings');
+    for (const [word, kind] of [['проверка пк', 'checkup'], ['оптимизация', 'checkup'], ['fps', 'checkup'], ['ghjdthrf', 'checkup'], ['разбор', 'play'], ['отчёт', 'report'], ['отчет', 'report'], ['отчёт за год', ''], ['fps drops cs2', '']]) {
+      const q = await p.w((t) => { const r = quickTry(t); return r ? r.kind : ''; }, word); check(`строка: ${word}`, q === kind, q);
+    }
+    // Сам говорит: один раз, потом молчит; пропало и вернулось — снова.
+    await p.w(() => { go('home'); setMode('compact'); ckNextAt = 0; ckTick(); }); await p.waitForTimeout(500);
+    check('сказал тихо', /Для игр: 4 совета/.test(await p.text('#compact')), [await p.text('#compact'), await p.w(() => W.notes.slice(-5))]);
+    await p.shot('games-said', [100, 0, 560, 70]);
+    await p.w(() => { ckDrop('checkup'); S.drop = null; ckNextAt = 0; ckTick(); }); await p.waitForTimeout(300);
+    check('второй раз молчит', !(await p.w(() => S.notices.some((n) => n.key === 'checkup'))));
+    await p.w(() => { W.pc.rates[0].hz = 165; ckNextAt = 0; ckTick(); }); await p.waitForTimeout(300);
+    await p.w(() => { W.pc.rates[0].hz = 60; ckNextAt = 0; ckTick(); }); await p.waitForTimeout(400);
+    check('частота снова упала — сказал снова', (await p.w(() => (S.notices.find((n) => n.key === 'checkup') || {}).title || '')).includes('60 Гц'), await p.w(() => W.notes.slice(-4)));
+  },
+  async windows10() {
+    // ПК с Windows 10, памятью на 2400 из 3200 и своей схемой питания: только то, что правда можно исправить.
+    const pc = { win11: false, windows: 'Windows 10 22H2 (19045.7725)', cpu: 'Intel Core i7', laptop: false, name: 'PC',
+      ram: [1, 2, 3, 4].map(() => ({ gb: 8, kind: 'DDR4', part: 'KF3200C16D4/8GX', now: 2400, rated: 3200 })),
+      rates: [{ device: '\\\\.\\DISPLAY1', main: true, w: 1920, h: 1080, hz: 180, best: 180 }],
+      cards: [{ name: 'NVIDIA GeForce RTX 4070', maker: 'nvidia', vram_mb: 12282, outputs: 1, date: '2026-12-02', driver: '32.0.16.1088', rebar: true }],
+      game_mode: true, recording: false, windowed: null, plan: '57696e68-616e-6365-506f-776572000000', pointer: false, disk_free: 23, disk_total: 232, days: 7 };
+    const p = await open({ pc }); await p.show('checkup');
+    const t = await p.text('#card .body');
+    check('память — да', /2400 МГц, а рассчитана на 3200/.test(t), t);
+    check('монитор, игры в окне и мышь — нет', !/Гц, а умеет/.test(t) && !/Оптимизация игр в окне/.test(t) && !/Ускорение мыши/.test(t), t);
+    await p.shot('games-windows10');
+  },
+});

@@ -46,6 +46,19 @@ jobs:
     with:
       id: ${{ needs.plan.outputs.id }}
 
+  # Страницы без Windows (tests/): меньше минуты и рядом со сборкой, поэтому сломанная страница видна раньше, чем соберётся программа.
+  pages:
+    needs: plan
+    if: needs.plan.outputs.publish == 'no'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright-core@1.63.0
+          node tests/run.js
+
   # Выпуск (только main): проверенный установщик, «что нового» — сообщение коммита без служебных строк (его показывает «Обновить»).
   publish:
     needs: [plan, make]
@@ -116,7 +129,7 @@ jobs:
   # с хвостом -2022.
   # check.txt — на что смотреть первым: кнопки, которых не нашлось, события, которых не дождались, упавшие запуски.
   shots:
-    needs: [plan, parts]
+    needs: [plan, pages, parts]
     if: ${{ always() && needs.parts.result != 'skipped' }}
     runs-on: ubuntu-latest
     permissions:
@@ -150,7 +163,7 @@ jobs:
           done
       # Пометка «эта сборка проверена»: без неё main её не выпустит (.github/plan.sh).
       - uses: actions/upload-artifact@v4
-        if: needs.parts.result == 'success' && github.ref != 'refs/heads/main'
+        if: needs.pages.result == 'success' && needs.parts.result == 'success' && github.ref != 'refs/heads/main'
         with:
           name: checked-${{ needs.plan.outputs.id }}
           path: checked.txt

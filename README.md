@@ -22,6 +22,6 @@
 
 ## Из чего сделано
 
-Tauri 2 и Rust, интерфейс в `src/`, системная часть в `src-tauri/sys/`. После каждой сборки GitHub сам запускает программу на Windows и кладёт снимки экрана в ветку `smoke`.
+Tauri 2 и Rust, интерфейс в `src/`, системная часть в `src-tauri/sys/`. После каждой сборки GitHub сам запускает программу на Windows и кладёт снимки экрана в ветку `smoke`. Страницы можно проверить и без Windows, меньше чем за минуту: `node tests/run.js`.
 
 Чужие открытые части: [bergamot-translator](https://github.com/browsermt/bergamot-translator) и модель перевода Firefox (Mozilla, MPL-2.0), список слов [SCOWL](http://wordlist.aspell.net), [Intel PresentMon](https://github.com/GameTechDev/PresentMon) (MIT). Лицензии — в `src-tauri/third-party/`.
