@@ -28,7 +28,7 @@ Start-Sleep 3
 if (-not (Test-Path shots\selftest.log)) { New-Item shots\selftest.log -ItemType File | Out-Null }
 LogMark; $mxMark = $script:mark
 $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
-Start-Sleep 14
+WaitLog '^ui: map ' 60 | Out-Null; Start-Sleep 3      # самый первый запуск на чистой машине: WebView2 готовится до полуминуты
 $script:shotH = 740
 
 # --- «Управление»: ползунок и «без звука» ---
