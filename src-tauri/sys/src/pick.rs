@@ -222,7 +222,7 @@ impl Judge {
 
     /// Один снимок, а не слежение: следующим способом — пока два прочтения не сойдутся и не станет чисто.
     pub fn once(&self, mut see: impl FnMut(usize, usize) -> Vec<Line>) -> Seen {
-        let ways = self.eyes.ways;
+        let (ways, started) = (self.eyes.ways, std::time::Instant::now());
         let (mut lang, mut from) = (0, 0);
         let mut all: Vec<Vec<Line>> = Vec::new();
         // Язык — тот, на котором больше похожего на слова; пусто на всех — смотрим следующим способом.
@@ -241,7 +241,9 @@ impl Judge {
         for way in from..ways {
             // Одному прочтению верить нельзя: пропавшую строку сам распознаватель не замечает.
             let agree = all.iter().filter(|r| letters(r) * 10 >= letters(&lines) * 9).count() > 1;
-            if !lines.is_empty() && agree && clear(&lines, &worth) > 0.93 && !lost(&lines, &all, &worth) {
+            let done = agree && clear(&lines, &worth) > 0.93 && !lost(&lines, &all, &worth);
+            // Страница во весь экран читается долго, а человек ждёт: перечитывать её всеми способами незачем.
+            if !lines.is_empty() && (done || started.elapsed().as_millis() > 900) {
                 break;
             }
             let mut next = see(lang, way);

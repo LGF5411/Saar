@@ -129,10 +129,14 @@ impl Lexicon {
         text.split('\n')
             .map(|line| {
                 let mut words: Vec<String> = Vec::new();
-                for token in line.split(' ') {
+                let mut tokens = line.split(' ').peekable();
+                while let Some(token) = tokens.next() {
                     let first = words.last().map_or(true, |w| w.ends_with(['.', '!', '?', '…', ':', '-', '—', '"', '“']));
-                    match words.last_mut() {
-                        Some(before) if self.tail(before, token) => before.extend(["'", token]),
+                    // «thought] would» — это «thought I would»: одинокая палочка прилипла к слову. А «[door opens]» — скобка.
+                    let stick = token.strip_suffix([']', '|']).filter(|w| self.known(w) && !line.contains('[') && tokens.peek().is_some_and(|t| t.starts_with(char::is_lowercase)));
+                    match (words.last_mut(), stick) {
+                        (Some(before), _) if self.tail(before, token) => before.extend(["'", token]),
+                        (_, Some(word)) => words.push(format!("{word} I")),
                         _ => words.push(self.mend_word(token, first)),
                     }
                 }
@@ -161,10 +165,6 @@ impl Lexicon {
 
     /// `first` — слово начинает фразу. Заглавное посреди фразы — это имя («the Overwatch»), его не трогаем.
     fn mend_word(&self, token: &str, first: bool) -> String {
-        // «thought]» — это «thought I»: одинокая палочка прилипла к слову.
-        if let Some(word) = token.strip_suffix([']', '|']).filter(|w| !w.contains('[') && self.known(w)) {
-            return format!("{word} I");
-        }
         let (head, core, tail) = parts(token);
         let core = core.replace('’', "'");
         let name = !first && core.starts_with(char::is_uppercase) && !core.starts_with('I');
@@ -196,13 +196,8 @@ impl Lexicon {
     /// Слипшиеся слова: «Ifsomethinghappens» → «If something happens». Без служебного слова не разнимаем («Stormwind»),
     /// а два обычных подряд признаём только длинные: «something happens», но не «fire wood».
     fn split(&self, word: &str) -> Option<String> {
-        if !word.is_ascii() {
+        if !word.is_ascii() || word.len() < 4 {
             return None;
-        }
-        // Короткое — чаще своё слово или обломок («isten» — это «Listen», а не «is ten»). Кроме «Iwas», «Ijust».
-        if word.len() < 6 {
-            let rest = word.strip_prefix('I').filter(|r| r.len() > 2 && !r.contains(char::is_uppercase) && self.kind(r) == Some(Kind::Often))?;
-            return Some(format!("I {rest}"));
         }
         // Лучшее разбиение начала длины i: чем меньше слов и чем они чаще, тем лучше.
         let mut best: Vec<Option<Cut>> = vec![None; word.len() + 1];
@@ -224,16 +219,18 @@ impl Lexicon {
                 }
             }
         }
-        let (mut cuts, mut often) = (Vec::new(), false);
+        let (mut cuts, mut often) = (Vec::new(), 0);
         let mut end = word.len();
         while end > 0 {
             let cut = best[end]?;
-            often |= cut.kind == Kind::Often;
+            often += usize::from(cut.kind == Kind::Often);
             cuts.push(&word[cut.from..end]);
             end = cut.from;
         }
         cuts.reverse();
-        (cuts.len() > 1 && cuts.len() < 7 && often).then(|| cuts.join(" "))
+        // Короткое — чаще обломок: «isten» — это «Listen», а не «is ten». Разнимаем его, только когда оба слова служебные.
+        let sure = if word.len() < 6 { cuts.len() == 2 && often == 2 && cuts != ["be", "for"] } else { cuts.len() < 7 && often > 0 };
+        (cuts.len() > 1 && sure).then(|| cuts.join(" "))
     }
 }
 
@@ -250,8 +247,9 @@ struct Cut {
 fn fits(word: &str, earlier: Option<Cut>, before: Option<Cut>, start: usize, end: usize, kind: Kind) -> bool {
     let (piece, last, often) = (&word[start..end], end == word.len(), kind == Kind::Often);
     let capital = word.starts_with(char::is_uppercase);
-    // Из одной буквы — только «I» и «a»; последними в слипшемся «a» и «or» не бывают.
-    if (piece.len() == 1 && !matches!(piece, "I" | "a")) || piece.chars().skip(1).any(char::is_uppercase) || (last && matches!(piece, "a" | "or")) {
+    // Из одной буквы — только «I» и «a»; последними в слипшемся «a» и «or» не бывают; заглавная в середине — только «I», иначе это код: isMatch.
+    let odd = piece.chars().skip(1).any(char::is_uppercase) || (start > 0 && piece.starts_with(char::is_uppercase) && piece != "I" && !piece.starts_with("I'"));
+    if odd || (piece.len() == 1 && !matches!(piece, "I" | "a")) || (last && matches!(piece, "a" | "or")) {
         return false;
     }
     let Some(before) = before else {
@@ -266,8 +264,9 @@ fn fits(word: &str, earlier: Option<Cut>, before: Option<Cut>, start: usize, end
             return false;
         }
     }
-    // Имя в начале фразы: «Thebridge», «Wehaveto» и «Istill», но не «Ingrid», «Justin» и «Allison».
-    !(capital && last) || prev == "I" || if often { piece.len() > 2 || (earlier.is_some() && near && prev.len() > 2) } else { piece.len() > 4 }
+    // Имя в начале фразы: «Thebridge», «Wehaveto», «Itis» и «Istill», но не «Ingrid», «Justin» и «Allison».
+    let start = ["I", "It", "He", "She", "We", "You", "They", "That", "This", "What", "Who", "Where", "There", "Here", "Let", "Is", "Do", "If", "As", "Go", "Get", "Come"];
+    !(capital && last) || if often { piece.len() > 2 || start.contains(&prev) || (earlier.is_some() && near && prev.len() > 2) } else { piece.len() > 4 || prev == "I" }
 }
 
 /// Номера всех троек букв слова вместе с его краями.
@@ -333,13 +332,15 @@ mod tests {
             ("ten t, section d and I d", "ten t, section d and I'd"),
             ("lt was dark, and lwill go", "It was dark, and I will go"),
             ("but Ijust left", "but I just left"),
+            ("Itis late. Comeon, letme doit. Iwas inthe car.", "It is late. Come on, let me do it. I was in the car."),
+            ("this isnot whatIwanted", "this is not what I wanted"),
             ("first line\nisgone", "first line\nis gone"),
         ] {
             assert_eq!(lex.mend(read), right);
         }
         // Имена, названия, редкие и незнакомые слова не трогаем.
         for keep in ["Stormwind", "Geralt of Rivia", "manticore", "half-elf", "tome", "v0.35", "Level 12", "saar@home.com", "I'm late.", "—",
-            "armor helmet traitor villain mayor bandit clay clown closet kneel primal", "Armor", "Villain", "in the Overwatch", "Overwatch is back", "to Inverness", "Andrew", "Iran", "Ivan", "Ingrid and Justin", "Theon"] {
+            "armor helmet traitor villain mayor bandit clay clown closet kneel primal", "Armor", "Villain", "in the Overwatch", "Overwatch is back", "to Inverness", "befor", "isten to", "Andrew", "[door opens]", "doc]", "see options] Next", "isMatch", "originalPositionFor", "Iran", "Ivan", "Ingrid and Justin", "Theon"] {
             assert_eq!(lex.mend(keep), keep);
         }
     }
