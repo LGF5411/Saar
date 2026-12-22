@@ -3902,7 +3902,8 @@ const actions = {
     const g = S.telGot[+v];
     if (!g) return;
     if (g.kind === 'text') { copyOwn(g.text); setMode('compact'); return; }
-    invoke('launch_app', { path: g.path }); setMode('compact');
+    if (telRisky(g)) actions['dl-folder'](g.path); else invoke('launch_app', { path: g.path });
+    setMode('compact');
   },
   'tel-one': (v) => { const n = S.notices.find((x) => x.id === v); if (!n) return; invoke('launch_app', { path: n.tel[0].path }); actions.dismiss(v); },
   'tel-copy': (v) => { const n = S.notices.find((x) => x.id === v); if (!n) return; actions.dismiss(v); telCopy(n.tel); },

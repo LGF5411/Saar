@@ -153,6 +153,7 @@ impl Phone {
             }
         }
         let listener = listener.ok_or(last)?;
+        sweep(&setup.dir);
         let inner = Arc::new(Inner {
             addr: listener.local_addr()?,
             dir: setup.dir,
@@ -434,8 +435,8 @@ fn refuse(stream: &mut TcpStream, status: &str, why: &str) -> io::Result<()> {
     json(stream, status, serde_json::json!({ "ok": false, "why": why }))?;
     let _ = stream.shutdown(Shutdown::Write);
     let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
-    let (mut left, mut buf) = (4 * 1024 * 1024usize, [0u8; 16 * 1024]);
-    while left > 0 {
+    let (mut left, mut buf, at) = (4 * 1024 * 1024usize, [0u8; 16 * 1024], Instant::now());
+    while left > 0 && at.elapsed() < Duration::from_secs(2) {
         match stream.read(&mut buf) {
             Ok(n) if n > 0 => left = left.saturating_sub(n),
             _ => break,
@@ -554,7 +555,7 @@ fn take_file(inner: &Arc<Inner>, mut stream: TcpStream, req: Request) -> io::Res
         }
     };
     go_on(&mut stream, &req)?;
-    let got = receive(&mut stream, &mut file, &req.rest, size, |got| {
+    let got = receive(&mut stream, &mut file, &req.rest, size, &inner.stop, |got| {
         inner.touch();
         (inner.on)(Event::Progress { id, name: name.clone(), got, size, n, of });
     });
@@ -588,8 +589,8 @@ fn take_file(inner: &Arc<Inner>, mut stream: TcpStream, req: Request) -> io::Res
     json(&mut stream, "200 OK", serde_json::json!({ "ok": true, "name": saved }))
 }
 
-/// Тело запроса в файл. О ходе — не чаще пяти раз в секунду.
-fn receive(stream: &mut TcpStream, file: &mut File, start: &[u8], size: u64, mut told: impl FnMut(u64)) -> io::Result<()> {
+/// Тело запроса в файл. О ходе — не чаще пяти раз в секунду. Сервер закрыли — передача обрывается сразу.
+fn receive(stream: &mut TcpStream, file: &mut File, start: &[u8], size: u64, stop: &AtomicBool, mut told: impl FnMut(u64)) -> io::Result<()> {
     let first = &start[..start.len().min(size as usize)];
     file.write_all(first)?;
     let mut got = first.len() as u64;
@@ -597,6 +598,9 @@ fn receive(stream: &mut TcpStream, file: &mut File, start: &[u8], size: u64, mut
     let mut at = Instant::now();
     let mut buf = vec![0u8; 256 * 1024];
     while got < size {
+        if stop.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
         let want = buf.len().min((size - got) as usize);
         let n = match stream.read(&mut buf[..want]) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
@@ -612,6 +616,17 @@ fn receive(stream: &mut TcpStream, file: &mut File, start: &[u8], size: u64, mut
         }
     }
     file.flush()
+}
+
+/// Убрать недокачанное с прошлого раза — Saar закрыли посреди передачи. Только свои временные файлы: «~<20 знаков>.saar».
+fn sweep(dir: &Path) {
+    for file in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = file.file_name().to_string_lossy().into_owned();
+        let own = name.strip_prefix('~').and_then(|n| n.strip_suffix(".saar"));
+        if own.is_some_and(|n| n.len() == 20 && n.bytes().all(|b| b.is_ascii_alphanumeric())) {
+            let _ = fs::remove_file(file.path());
+        }
+    }
 }
 
 /// Дать готовому файлу своё имя, ничего не затерев: занято — «имя (2).jpg».
@@ -666,7 +681,7 @@ fn give_file(inner: &Arc<Inner>, mut stream: TcpStream, req: &Request, id: &str)
     }
     file.seek(SeekFrom::Start(from))?;
     let (mut left, mut buf) = (len, vec![0u8; 256 * 1024]);
-    while left > 0 {
+    while left > 0 && !inner.stop.load(Ordering::SeqCst) {
         let want = buf.len().min(left as usize);
         let n = file.read(&mut buf[..want])?;
         if n == 0 {
@@ -677,7 +692,7 @@ fn give_file(inner: &Arc<Inner>, mut stream: TcpStream, req: &Request, id: &str)
         inner.touch();
     }
     stream.flush()?;
-    if save && from + len == size {
+    if save && left == 0 && from + len == size {
         (inner.on)(Event::Taken { name: offer.name });
     }
     Ok(())
@@ -793,12 +808,15 @@ pub fn safe_name(raw: &str) -> String {
     }
 }
 
-/// Файл, который Windows запустит: получит «метку интернета», и Windows спросит перед запуском.
+/// Программы, документы с макросами и архивы (в них бывают программы) получают «метку интернета», как скачанное
+/// браузером: перед запуском Windows спросит, а Word откроет без макросов.
 fn is_program(path: &Path) -> bool {
     let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     matches!(
         ext.as_str(),
         "exe" | "msi" | "msix" | "appx" | "bat" | "cmd" | "com" | "scr" | "pif" | "ps1" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "hta" | "lnk" | "url" | "reg" | "jar" | "cpl" | "msc" | "iso" | "img" | "vhd" | "vhdx"
+            | "docm" | "dotm" | "xlsm" | "xltm" | "xlam" | "xll" | "pptm" | "one" | "chm" | "application" | "appref-ms" | "library-ms" | "search-ms"
+            | "zip" | "rar" | "7z" | "cab" | "tar" | "gz"
     )
 }
 
@@ -1129,6 +1147,50 @@ mod tests {
         }
         assert!(b.events().iter().any(|e| matches!(e, Event::Failed { why, .. } if why == "связь прервалась")), "{:?}", b.events());
         assert_eq!(fs::read_dir(b.dir.join("in")).unwrap().count(), 0, "недокачанный файл убран");
+    }
+
+    #[test]
+    fn closing_cuts_the_transfer() {
+        let b = bench("cut");
+        let code = b.code();
+        b.get("127.0.0.1", &format!("/{code}"));
+        let mut s = connect("127.0.0.1", b.phone.addr());
+        s.write_all(format!("POST /{code}/file?name=a.bin HTTP/1.1\r\nHost: {}\r\nContent-Length: 100000000\r\n\r\n", b.phone.addr()).as_bytes()).unwrap();
+        s.write_all(&[7u8; 1000]).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        b.phone.0.close();
+        let at = Instant::now();
+        while s.write_all(&[7u8; 1000]).is_ok() && at.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(at.elapsed() < Duration::from_secs(5), "«Отключить» обрывает и то, что идёт");
+        assert!(b.events().iter().any(|e| matches!(e, Event::Failed { .. })));
+        assert_eq!(fs::read_dir(b.dir.join("in")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn leftovers_are_swept() {
+        let dir = std::env::temp_dir().join(format!("saar-phone-sweep-{}", secret()));
+        fs::create_dir_all(&dir).unwrap();
+        let old = format!("~{}.saar", secret());
+        for name in [old.as_str(), "~мои заметки.saar", "фото.jpg", "~short.saar"] {
+            fs::write(dir.join(name), b"x").unwrap();
+        }
+        sweep(&dir);
+        assert!(!dir.join(&old).exists());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3, "чужое не трогаем");
+        fs::remove_dir_all(&dir).unwrap();
+        sweep(&dir);      // папки ещё нет — и ладно
+    }
+
+    #[test]
+    fn programs_get_a_mark() {
+        for name in ["игра.exe", "A.MSI", "отчёт.xlsm", "архив.zip"] {
+            assert!(is_program(Path::new(name)), "{name}");
+        }
+        for name in ["фото.jpg", "видео.MOV", "отчёт.pdf", "без расширения", "таблица.xlsx"] {
+            assert!(!is_program(Path::new(name)), "{name}");
+        }
     }
 
     #[test]

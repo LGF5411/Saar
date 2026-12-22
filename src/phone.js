@@ -117,6 +117,8 @@ function telFailed(p) {
   invoke('note', { text: `phone failed ${p.n}/${p.of} ${p.name}: ${p.why}` });
   if (p.n >= p.of) telDone();
 }
+// Программу с телефона одним нажатием не запускаем: сначала папка (Windows при запуске ещё и переспросит).
+const telRisky = (f) => /\.(exe|msi|msix|appx|bat|cmd|com|scr|pif|ps1|vbs|vbe|js|jse|wsf|hta|lnk|url|reg|jar|cpl|msc)$/i.test(f.name);
 const telKinds = (list) => {
   const kinds = new Set(list.map((f) => kindOfFile(f)[0])), n = list.length;
   if (kinds.size === 1 && kinds.has('image')) return `${n} фото`;
@@ -136,7 +138,7 @@ function telDone() {
   if (!n || S.current !== n.id) return;
   const folder = { id: 'folder', ic: 'folder', label: 'Показать в папке', run: () => actions['dl-folder'](got[0].path) };
   const copy = { id: 'copy', ic: 'copy', label: one ? 'Скопировать файл: вставить Ctrl+V' : 'Скопировать все: вставить Ctrl+V', run: () => telCopy(got) };
-  offer('tel' + n.id, one
+  offer('tel' + n.id, one && telRisky(one) ? [folder, copy] : one
     ? [{ id: 'open', ic: 'open', label: 'Открыть', run: () => { invoke('launch_app', { path: one.path }); actions.dismiss(n.id); } }, copy, folder]
     : [folder, copy, { id: 'all', ic: 'grid', label: 'Посмотреть все', run: () => { go('phone'); setMode('open'); } }], null, 9000);
 }
@@ -248,8 +250,6 @@ function telNearPage() {
       </section>
     </div>`;
 }
-// Кнопка на «Полке»: телефон подключён — его имя и точка связи.
-const telButton = () => `<button class="cap small" data-a="page" data-v="phone" title="Фото и файлы с телефона и на телефон — по QR-коду">${icon('phone', 14)}${S.telNear.length ? `${esc(telNow())}<i class="teldot ${telOn() ? 'on' : ''}"></i>` : 'Телефон'}</button>`;
 // Карточка «Прислал с телефона»: миниатюры и что с ними сделать.
 function telCard(cur) {
   const got = cur.n.tel, one = got.length === 1 ? got[0] : null;
@@ -261,9 +261,9 @@ function telCard(cur) {
     </div>
     ${one ? '' : `<div class="telstrip">${strip}${got.length > 7 ? `<span class="telbig n">+${got.length - 7}</span>` : ''}</div>`}
     <div class="buttons">
-      ${one ? `<button class="cap fill grow" data-a="tel-one" data-v="${cur.id}">${icon('open', 16)}Открыть</button>` : `<button class="cap fill grow" data-a="dl-folder" data-v="${esc(got[0].path)}">${icon('folder', 16)}Показать в папке</button>`}
+      ${one && !telRisky(one) ? `<button class="cap fill grow" data-a="tel-one" data-v="${cur.id}">${icon('open', 16)}Открыть</button>` : `<button class="cap fill grow" data-a="dl-folder" data-v="${esc(got[0].path)}">${icon('folder', 16)}Показать в папке</button>`}
       <button class="cap" data-a="tel-copy" data-v="${cur.id}">${icon('copy', 16)}Скопировать</button>
-      ${one ? `<button class="cap" data-a="dl-folder" data-v="${esc(one.path)}">${icon('folder', 16)}Папка</button>` : ''}
+      ${one && !telRisky(one) ? `<button class="cap" data-a="dl-folder" data-v="${esc(one.path)}">${icon('folder', 16)}Папка</button>` : ''}
       <button class="tab" data-a="dismiss" data-v="${cur.id}" title="Убрать сообщение" aria-label="Убрать сообщение">${icon('x', 18)}</button>
     </div>`;
 }
