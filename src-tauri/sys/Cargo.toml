@@ -11,6 +11,8 @@ sysinfo = { version = "0.33", default-features = false, features = ["system", "n
 # Обновление: ответ GitHub о выпуске и проверка SHA-256 скачанного установщика.
 serde_json = "1"
 sha2 = "0.11"
+# Телефон: случайный код в ссылке. Уже есть в дереве зависимостей Tauri, новой библиотеки не добавляет.
+getrandom = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 nvml-wrapper = "0.10"

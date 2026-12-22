@@ -656,6 +656,9 @@ pub mod day;
 /// Раздачи: что сейчас отдают бесплатно Epic и Steam (разбор ответов — чистая логика, тесты и на Linux).
 pub mod free;
 
+/// Телефон и ПК: страница Saar для телефона в домашнем Wi-Fi (сервер без Windows API, тесты и на Linux).
+pub mod phone;
+
 #[cfg(windows)]
 mod rec;
 #[cfg(windows)]
