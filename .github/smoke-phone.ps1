@@ -14,6 +14,18 @@ function Link { ((Get-Content shots\selftest.log -Encoding utf8 | Where-Object {
 function Sha($path) { if ($path -and (Test-Path -LiteralPath $path)) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash } else { 'no file' } }
 function Same($a, $b) { $x = Sha $a; ($x -eq (Sha $b)) -and ($x -ne 'no file') }
 function Enc($text) { [uri]::EscapeDataString($text) }
+$ps5 = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"      # файлы в буфер кладёт только прежний PowerShell
+function LastMap { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1 }
+# Страница «Телефон», как бы ни стоял островок: без курсора карточка сворачивается сама через несколько секунд.
+function TelPage($want = '"(tel-close|tel-link|tel-grant)"') {
+  for ($i = 0; $i -lt 4; $i++) {
+    if ((LastMap) -notmatch '"page:clip"') { Tap "open" 2 }
+    if ((LastMap) -notmatch '"page:phone"') { Tap "page:clip" 2 }
+    Tap "page:phone" 2
+    if ((LastMap) -match $want) { return }
+    Start-Sleep 3      # страница сама перечитывает разрешение раз в 5 с
+  }
+}
 function Photo($path, $color) {
   $bmp = New-Object System.Drawing.Bitmap 1600, 1200
   $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::FromName($color))
@@ -35,7 +47,7 @@ $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 Start-Sleep 13
 
 # --- Разрешение ---
-Tap "open" 3; Tap "page:clip" 2; Tap "page:phone" 1
+TelPage
 WaitLog 'phone state=' 15 | Out-Null; Start-Sleep 2; Shot "180-phone-wall"
 Say "ports before the permission: $(@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -ge 8722 -and $_.LocalPort -le 8726 }).Count)"
 Tap "tel-grant" 1
@@ -60,7 +72,7 @@ WaitLog 'phone joined' 8 | Out-Null; Start-Sleep 2; Shot "182-phone-near"
 
 # --- С компьютера на телефон ---
 Photo "$box\С полки на телефон.jpg" 'SteelBlue'
-Set-Clipboard -Path "$box\С полки на телефон.jpg"
+& $ps5 -NoProfile -STA -Command "Set-Clipboard -Path '$box\С полки на телефон.jpg'"
 Tap "page:shelf" 3; Tap "shelf-paste" 4
 $list = Tel "$link/list" | ConvertFrom-Json
 Say "list: $(($list.items | ForEach-Object { "$($_.kind) $($_.name) $($_.size)" }) -join ' | ')"
@@ -122,7 +134,7 @@ New-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRun
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 Start-Process $edge -ArgumentList "--app=$link", '--window-size=430,740', '--window-position=20,20', '--no-first-run', "--user-data-dir=$env:TEMP\saar-edge-tel"
 Start-Sleep 9
-Tap "open" 3; Tap "page:clip" 2; Tap "page:phone" 3; Full "190-phone-both"
+TelPage; Full "190-phone-both"
 Stop-Process -Name msedge -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 
 # --- Брандмауэр по-настоящему: соседняя машина — контейнер Windows ---
@@ -143,10 +155,10 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 
 # --- Отключить: порт закрыт, код больше не действует; строка Alt+Пробел открывает новый ---
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
-if (-not ((Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1) -match '"tel-close"')) { Tap "open" 3; Tap "page:clip" 2; Tap "page:phone" 3 }
+TelPage '"tel-close"'
 Tap "tel-close" 3; Shot "191-phone-off"
 Say "after disconnect: $(Tel -o NUL -w '%{http_code}' --max-time 4 $link)"
-Tap "collapse" 2
+if ((LastMap) -match '"collapse"') { Tap "collapse" 2 }
 [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1; Click; Start-Sleep 1
 LogMark; AltSpace; Start-Sleep 3; Keys "phone"; Shot "192-phone-quick"
 Keys "{ENTER}" 1; WaitLog 'phone link=' 15 | Out-Null; Start-Sleep 2; Shot "193-phone-new-code"

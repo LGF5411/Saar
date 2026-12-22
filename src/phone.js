@@ -94,7 +94,8 @@ function telProgress(p) {
   S.telIn = p;
   if (!first || S.game) return;
   const cur = topOf();
-  if (!cur || cur.kind === 'media' || cur.kind === 'dl') S.current = 'tel';      // музыку можно подвинуть, таймер и запись — нет
+  // Музыку и тихое сообщение (прежние «3 фото») можно подвинуть, таймер, запись и созвон — нет.
+  if (!cur || cur.kind === 'media' || cur.kind === 'dl' || (cur.kind === 'notice' && cur.n.quiet)) S.current = 'tel';
   invoke('note', { text: `phone in ${p.n}/${p.of} ${p.name}` });
 }
 function telFile(p) {
