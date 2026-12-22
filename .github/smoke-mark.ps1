@@ -8,6 +8,12 @@ using System; using System.Diagnostics; using System.Runtime.InteropServices;
 public class Front {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr h);
+  [DllImport("user32.dll")] static extern bool CloseClipboard();
+  // Держать буфер обмена, как это делают другие программы: открыли — и никто больше ни прочитать, ни положить не может.
+  public static void Hold(int ms) {
+    new System.Threading.Thread(() => { for (int i = 0; i < 50 && !OpenClipboard(IntPtr.Zero); i++) System.Threading.Thread.Sleep(10); System.Threading.Thread.Sleep(ms); CloseClipboard(); }).Start();
+  }
   public static string Name() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); try { return Process.GetProcessById((int)pid).ProcessName; } catch { return "?"; } }
 }
 "@
@@ -90,7 +96,9 @@ Say "pin: $(LastLog 'pin-1 shown') -> $(LastLog 'pin-1 zoom')"
 # --- Строка «mark»: выделил — сразу рисуешь; P закрепляет на том же месте ---
 [M]::SetCursorPos(60, 700) | Out-Null; Start-Sleep 1; Click; Start-Sleep 1
 AltSpace; Start-Sleep 3; Keys "mark" 1; Shot "207-mark-quick"; LogMark; Keys "{ENTER}" 4
-Pull 40 60 340 220; WaitLog 'ui: mark open' 15 | Out-Null; Start-Sleep 1
+[Front]::Hold(2200); Pull 40 60 340 220      # буфер занят и тогда, когда Saar кладёт в него снимок (через ~1,6 с): должен дождаться
+WaitLog 'ui: mark open' 15 | Out-Null; Start-Sleep 1
+Say "busy while copying: $(LastLog '^clip own ') | $(LastLog 'snip done')"
 Keys "1" 1; Pull 80 180 200 110; Keys "p" 1
 WaitLog 'pin-2 shown' 12 | Out-Null; Start-Sleep 2; [M]::SetCursorPos(60, 700) | Out-Null; Start-Sleep 1; Full "208-pin-in-place"
 Say "second pin: $(LastLog 'pin-2 new') | $(LastLog 'pin-2 shown')"
@@ -104,6 +112,10 @@ WaitLog 'ui: mark open' 15 | Out-Null; Start-Sleep 1
 Keys "2" 1; Pull 200 300 500 500; Keys "{ESC}" 1; Full "210-mark-full"
 LogMark; Keys "{ESC}" 1; Say "second Esc closes: $(WaitLog 'mark cancel' 5)"
 Start-Sleep 1; Say "in front at the end: $([Front]::Name())"
+
+# --- Чужое копирование, когда буфер тут же занял кто-то ещё: заметить на следующем круге, а не пропустить ---
+LogMark; Set-Clipboard 'Busy clipboard, still here'; [Front]::Hold(900)
+Say "busy while reading: $(WaitLog 'clip len=26 own=false' 6) | $(LastLog '^clip busy')"
 
 $log = @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $mkMark)
 Say "log: $(($log | Where-Object { $_ -match '^(mark |pin-|pins |snip done)|ui: (mark (open|add|done|pin|cancel|failed)|drop img|clip-image)' } | Select-Object -Last 70) -join ' | ')"

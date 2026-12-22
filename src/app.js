@@ -1259,9 +1259,12 @@ function pageNote() {
 /* ---------- экран: снимки, текст с экрана, QR-код, пипетка ---------- */
 const SNIPS = [['area', 'crop', 'Область'], ['full', 'monitor', 'Весь экран'], ['text', 'text', 'Текст с экрана'], ['tr', 'translate', 'Перевод'], ['qr', 'qr', 'QR-код'], ['color', 'pipette', 'Пипетка']];
 const isLink = (t) => /^https?:\/\/\S+$/i.test(String(t).trim());
+// Буфер обмена целую секунду держала другая программа: снимок сохранён, но в буфер не лёг — так и говорим.
+const notCopied = (r) => r.copied === false;
 function pageScreen() {
   const r = S.snip;
   const btn = (a, ic, label) => `<button class="cap small" data-a="${a}">${icon(ic, 14)}${label}</button>`;
+  const again = r && notCopied(r) ? btn('snip-again', 'copy', 'Скопировать') : '';
   let res = `<div class="hint pad">${icon('info', 13)}Снимок сразу попадает в буфер обмена и в папку «Изображения → Saar», рядом с островком — «Пометить». Текст, QR-код и цвет — в буфер. Перевод появляется прямо у выделенного текста${S.trKey && S.trHot ? ' · Ctrl+Alt+T' : ''}.</div>`;
   if (r && !r.ok) {
     const why = r.black ? 'Снимок этого места вышел чёрным: программа не даёт себя снимать. В игре поможет «Окно без рамки».'
@@ -1270,7 +1273,7 @@ function pageScreen() {
     res = `<div class="res"><div class="res-head bad">${icon('info', 16)}<b>${why}</b></div></div>`;
   } else if (r && isShot(r)) {
     const img = shotImg(r), act = (a, ic, label) => `<button class="cap small" data-a="${a}" data-v="${img.id}">${icon(ic, 14)}${label}</button>`;
-    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>${r.kind === 'mark' ? 'Снимок с пометками сохранён' : 'Снимок сохранён'} и лежит в буфере</b><span>${r.w} × ${r.h}</span></div>
+    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>${r.kind === 'mark' ? 'Снимок с пометками сохранён' : 'Снимок сохранён'}${notCopied(r) ? ', но буфер занят другой программой' : ' и лежит в буфере'}</b><span>${r.w} × ${r.h}</span></div>
       <div class="res-sub">${icon('folder', 13)}${esc(r.path.split(/[\\/]/).slice(-2).join(' → '))}</div>
       <div class="buttons wrap">${img ? act('cimg-mark', 'marker', r.kind === 'mark' ? 'Ещё пометки' : 'Пометить') + act('cimg-pin', 'pinned', 'Закрепить') : ''}${btn('snip-open', 'open', 'Открыть')}${btn('snip-folder', 'folder', 'Папка')}</div></div>`;
   } else if (r && r.kind === 'tr') {
@@ -1282,11 +1285,11 @@ function pageScreen() {
   } else if (r && r.kind === 'color') {
     const n = parseInt(r.text.slice(1), 16);
     res = `<div class="res"><div class="res-head"><i class="swatch" style="background:${esc(r.text)}"></i><b>${esc(r.text)}</b><span>rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})</span></div>
-      <div class="res-sub">${icon('check', 13)}код цвета уже в буфере</div></div>`;
+      ${again ? `<div class="buttons">${again}</div>` : `<div class="res-sub">${icon('check', 13)}код цвета уже в буфере</div>`}</div>`;
   } else if (r) {
-    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>${r.kind === 'qr' ? 'QR-код прочитан' : 'Текст с экрана'}</b><span>уже в буфере</span></div>
+    res = `<div class="res"><div class="res-head">${icon('check', 16)}<b>${r.kind === 'qr' ? 'QR-код прочитан' : 'Текст с экрана'}</b><span>${again ? 'буфер был занят' : 'уже в буфере'}</span></div>
       <div class="res-text">${esc(r.text)}</div>
-      <div class="buttons">${r.kind === 'qr' && isLink(r.text) ? btn('snip-link', 'globe', 'Открыть ссылку') : ''}${btn('snip-translate', 'translate', 'Перевести')}${btn('snip-to-text', 'text', 'Править в «Тексте»')}</div></div>`;
+      <div class="buttons">${again}${r.kind === 'qr' && isLink(r.text) ? btn('snip-link', 'globe', 'Открыть ссылку') : ''}${btn('snip-translate', 'translate', 'Перевести')}${btn('snip-to-text', 'text', 'Править в «Тексте»')}</div></div>`;
   }
   // Спросить Claude про то, что на экране: снимок куска — в буфер, окно Claude открывается само, вставить — Ctrl+V.
   const askRow = `<div class="recrow askrow"><span class="rr-ic">${bugIcon(26, 'curious')}</span>
@@ -1376,8 +1379,10 @@ listen('snip', (e) => {
   const r = S.snip, image = isShot(r);
   if (image && r.ok) {
     if (S.mode !== 'compact') setMode('compact');
-    toast('check', r.kind === 'mark' ? 'Снимок с пометками' : 'Снимок', 'в буфере');
+    const what = r.kind === 'mark' ? 'Снимок с пометками' : 'Снимок';
     if (r.kind !== 'mark') markDone('shot');
+    if (notCopied(r)) { toast('info', what + ' сохранён', 'буфер занят'); return; }
+    toast('check', what, 'в буфере');
     ownShot = { at: Date.now(), w: r.w, h: r.h, kind: r.kind, path: r.path };
     ownShotOffer();
   }
@@ -4065,6 +4070,11 @@ const actions = {
     t.busy = false; render(); invoke('note', { text: 'tip translated ' + !t.failed });
   },
   'tip-gt': () => { const t = S.tip; if (t && t.src) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(t.src), title: 'Google Переводчик' }); },
+  'snip-again': () => {
+    const r = S.snip; if (!r || !r.text) return;
+    ownCopy = r.text;
+    invoke('copy_text', { text: r.text }).then((ok) => { r.copied = ok; toast(ok ? 'check' : 'info', ok ? 'Скопировано' : 'Буфер занят', ok ? 'в буфере' : 'попробуй ещё раз'); lastSig = ''; render(); });
+  },
   'snip-tr-copy': () => { if (S.snip && S.snip.out) { ownCopy = S.snip.out; invoke('copy_text', { text: S.snip.out }); toast('check', 'Скопировано', 'перевод в буфере'); } },
   'snip-gt': () => { if (S.snip && S.snip.text) invoke('mini_open', { id: 'gtranslate', url: gtranslateUrl(S.snip.text), title: 'Google Переводчик' }); },
   'tr-key': () => { S.trKey = !S.trKey; store.set('trKey', S.trKey); trKeys(); render(); },

@@ -101,6 +101,29 @@ module.exports = ({ open, check }) => ({
       check(`${h}:05 — ${w1}`, t.includes('Спланировать ' + w1) && t.includes('Хорошего ' + w2) && (await p.w(() => morningStory())).includes('спланировать ' + w1), t);
     }
   },
+  async busy() {
+    // Буфер обмена держит другая программа: снимок сохранён, но «в буфере» говорить нельзя; текст и цвет можно скопировать ещё раз.
+    const p = await open();
+    const snip = (r) => p.w((r) => W.emit('snip', { ok: true, text: '', path: 'C:\\Users\\me\\Pictures\\Saar\\Saar 2026-12-22 19-37-41.png', w: 636, h: 316, lang: '', black: false, copied: true, ...r }), r);
+    const pill = async () => { await p.waitForTimeout(500); return p.text('#compact'); };
+    await snip({ kind: 'area' }); let t = await pill();
+    check('снимок в буфере', t.includes('Снимок') && t.includes('в буфере'), t);
+    await snip({ kind: 'area', copied: false }); t = await pill();
+    check('снимок только сохранён', t.includes('Снимок сохранён') && t.includes('буфер занят') && !t.includes('в буфере'), t);
+    await p.show('screen'); t = await p.text('#card');
+    check('и в карточке так же', t.includes('Снимок сохранён, но буфер занят другой программой') && t.includes('Открыть'), t);
+    await p.shot('island-busy-shot');
+    for (const r of [{ kind: 'text', text: 'Press the blue button' }, { kind: 'color', text: '#4169E1' }]) {
+      await snip({ ...r, copied: false }); await p.waitForTimeout(500);
+      check(r.kind + ': кнопка «Скопировать»', (await p.w(() => document.querySelectorAll('[data-a="snip-again"]').length)) === 1);
+      await p.shot('island-busy-' + r.kind);
+      await p.w(() => { W.ok = false; document.querySelector('[data-a="snip-again"]').click(); }); await p.waitForTimeout(300);
+      check(r.kind + ': всё ещё занят — кнопка осталась', (await p.w(() => document.querySelectorAll('[data-a="snip-again"]').length)) === 1);
+      await p.w(() => { W.ok = true; document.querySelector('[data-a="snip-again"]').click(); }); await p.waitForTimeout(300);
+      t = await p.text('#card');
+      check(r.kind + ': скопировано', t.includes('уже в буфере') && (await p.w((text) => W.calls.filter((c) => c[0] === 'copy_text' && c[1].text === text).length, r.text)) === 2, t);
+    }
+  },
   async thumb() {
     const p = await open({}, { saved: { shelf: [{ path: 'C:\\a.png', name: 'a.png', added: 1 }] } });
     const asked = [];

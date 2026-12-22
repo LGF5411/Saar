@@ -219,13 +219,13 @@ function AllowToasts {
     Set-ItemProperty $k -Name Value -Value 'Allow' -ErrorAction SilentlyContinue
   }
 }
-# Запустить Saar для части. На свежей машине это первый запуск за день: Saar здоровается — привет закрыть, чтобы не мешал.
+# Запустить Saar для части. На свежей машине это первый запуск за день: Saar здоровается (раз в день) — привет закрыть, чтобы не мешал.
 function StartSaar {
   [M]::SetCursorPos(200, 600) | Out-Null
   LogMark
   $script:p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
   WaitLog 'ui: map' 60 | Out-Null
-  if (WaitLog 'hello shown' 12) { Start-Sleep 2; Tap "open" 3; TapFirst "dismiss:" 2 }
+  if (-not $script:greeted -and (WaitLog 'hello shown' 12)) { $script:greeted = $true; Start-Sleep 2; Tap "open" 3; TapFirst "dismiss:" 2 }
   [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
 }
 

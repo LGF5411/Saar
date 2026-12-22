@@ -12,6 +12,7 @@ AllowToasts
 $env:SAAR_BREAK_TEST = "1"
 $script:shotH = 720
 StartSaar
+LogMark; $sgMark = $script:mark
 Shot "110-indicators-start"
 # Блокнот впереди: в нём и раскладка, и Caps Lock.
 [M]::SetCursorPos(400, 600) | Out-Null; Click; Start-Sleep 1
@@ -68,6 +69,7 @@ $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
 $bmp.Save("$PWD\shots\116a-toast-screen.png", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
 Tap "open" 3; Shot "116b-toast-card"
+TapFirst "msg-read:" 2      # прочитано: дальше впереди должно быть приглашение размяться, когда бы оно ни пришло
 # Яркость в «Управлении» (на машине сборки монитор без DDC/CI), новые строки «Настроек».
 Tap "page:control" 4; Shot "117-control"
 Tap "page:settings" 3
@@ -81,8 +83,9 @@ LogMark
 Keys "{ENTER}" 2
 WaitLog 'quick vol 30' 5 | Out-Null
 Start-Sleep -Milliseconds 400; Shot "119b-volume-toast"
-# Перерыв: жучок зовёт размяться (в проверке — через 2,5 минуты за компьютером).
+# Перерыв: жучок зовёт размяться (в проверке — через 2,5 минуты за компьютером). Могло случиться и раньше: искать с начала части.
 [M]::SetCursorPos(200, 600) | Out-Null
+$script:mark = $sgMark
 for ($i = 0; $i -lt 30 -and -not (WaitLog 'rest shown' 4); $i++) { [M]::SetCursorPos(200 + ($i % 2) * 40, 600) | Out-Null }
 Start-Sleep 1; Shot "120-rest"
 Tap "open" 3; Shot "120b-rest-card"

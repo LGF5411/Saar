@@ -19,6 +19,7 @@ function pretend([world, saved, base]) {
   const answers = {
     boot: () => ({ version: '0.37.0' }),
     note: (a) => { W.notes.push(a.text); },
+    copy_text: () => W.ok,
     day_get: () => ({ today: '', off: false, days: [] }),
     app_sounds: () => ({ list: [], player: null }),
     perf_access: () => ({ access: W.access || 'ok', tool: true }),
