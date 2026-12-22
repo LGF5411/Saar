@@ -112,23 +112,22 @@ pub fn clipboard_files() -> Vec<String> {
 
 /// Картинка из буфера обмена (скриншот, скопированное фото) — для истории буфера островка.
 pub fn clipboard_image() -> Option<crate::Shot> {
-    unsafe {
+    let dib = unsafe {
         if IsClipboardFormatAvailable(CF_DIB).is_err() {
             return None;
         }
         let _clip = Clip::read()?;
-        GetClipboardData(CF_DIB).ok().and_then(|handle| {
-            let global = HGLOBAL(handle.0);
-            let size = GlobalSize(global);
-            let ptr = GlobalLock(global) as *const u8;
-            if ptr.is_null() {
-                return None;
-            }
-            let shot = if size >= 40 { crate::Shot::from_dib(std::slice::from_raw_parts(ptr, size)) } else { None };
-            let _ = GlobalUnlock(global);
-            shot
-        })
-    }
+        let global = HGLOBAL(GetClipboardData(CF_DIB).ok()?.0);
+        let ptr = GlobalLock(global) as *const u8;
+        if ptr.is_null() {
+            return None;
+        }
+        // Под замком — только копия: буфер нужен и другим программам, а разбирать большую картинку — десятки миллисекунд.
+        let dib = std::slice::from_raw_parts(ptr, GlobalSize(global)).to_vec();
+        let _ = GlobalUnlock(global);
+        dib
+    };
+    (dib.len() >= 40).then(|| crate::Shot::from_dib(&dib)).flatten()
 }
 
 /// Положить файлы в буфер так же, как это делает Проводник: Ctrl+V вставит их в папку, Telegram или письмо.

@@ -110,7 +110,7 @@ const Windows = (() => {
   const sounds = { list: [sound('C:\\Music\\music.exe', say('Музыка', 'Music'), 70, true), sound('C:\\Chats\\chats.exe', say('Чаты', 'Chats'), 85, false), sound('C:\\Browser\\browser.exe', say('Браузер', 'Browser'), 100, false)], player: 'C:\\Music\\music.exe' };
   const audio = { device: say('Наушники (USB)', 'Headphones (USB)'), volume: 62, muted: false };
   const answers = {
-    boot: () => ({ version: '0.41.0', region: { country: '', inches: false, hours12: false }, firstRun: false }),
+    boot: () => ({ version: '0.41.1', region: { country: '', inches: false, hours12: false }, firstRun: false }),
     note: () => {}, copy_text: () => true,
     day_get: week, app_sounds: () => JSON.parse(JSON.stringify(sounds)),
     set_app_sound: (a) => { const s = sounds.list.find((x) => x.key === a.key); if (s) Object.assign(s, a.percent != null ? { volume: a.percent } : {}, a.muted != null ? { muted: a.muted } : {}); return true; },
