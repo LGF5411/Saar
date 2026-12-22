@@ -49,6 +49,33 @@ fn main() {
         }
         println!("{name:22} {:14} {:4.0}% → {:3.0}% (лучшее {ideal:3.0}%)  {}", best.0, fail(&best.1), fail(&mended), mended.replace('\n', " / "));
     }
+    // Какого набора видов хватит: лучший по словарю из набора, средняя ошибка.
+    let ways: Vec<String> = seen.values().next().unwrap().iter().map(|(how, _)| how.clone()).collect();
+    let table: Vec<Vec<(i64, f32)>> = seen
+        .iter()
+        .map(|(name, all)| {
+            let truth = one(&std::fs::read_to_string(format!("{}/{name}.txt", args[2])).unwrap());
+            all.iter()
+                .map(|(_, t)| {
+                    let m = lex.mend(t);
+                    (lex.worth(&m), (100.0 * distance(&one(&m), &truth) as f32 / truth.chars().count() as f32).min(100.0))
+                })
+                .collect()
+        })
+        .collect();
+    let mut sets: Vec<(u32, f32, Vec<&str>)> = (1u32..1 << ways.len())
+        .filter(|mask| mask.count_ones() <= 6)
+        .map(|mask| {
+            let on = |i: &usize| mask >> i & 1 == 1;
+            let bad: f32 = table.iter().map(|row| (0..ways.len()).filter(on).map(|i| row[i]).max_by_key(|(w, _)| *w).unwrap().1).sum();
+            (mask.count_ones(), bad / table.len() as f32, (0..ways.len()).filter(on).map(|i| ways[i].as_str()).collect())
+        })
+        .collect();
+    sets.sort_by(|a, b| a.1.total_cmp(&b.1));
+    println!();
+    for n in 1..=6 {
+        sets.iter().filter(|s| s.0 == n).take(4).for_each(|(_, bad, names)| println!("{n}: {bad:4.1}%  {}", names.join(" + ")));
+    }
     println!();
     for (how, (raw, mended, n)) in sums {
         println!("{how:24} {:5.1}%  с починкой {:5.1}%  ({n})", raw / n as f32, mended / n as f32);

@@ -1,0 +1,84 @@
+/* Живой перевод (0.36): выделил место с субтитрами или репликами — Saar смотрит на него и сам переводит каждую новую.
+   Смотрит и читает Rust (live_run в lib.rs, решения — sys/src/live.rs), перевод показывает своё сквозное окно (live.html),
+   переводит сам ПК (words.js). Здесь — островок: кружок рядом с музыкой, карточка с последними репликами, пауза и «Убрать». */
+const LIVE_KEEP = 60;             // столько реплик помнит карточка: только в памяти, с диска их не достать
+const liveWord = (n) => `${n} ${plural(n, ['реплика', 'реплики', 'реплик'])}`;
+
+function liveEvent(name, p) {
+  if (name === 'on') {
+    const was = S.live, cur = topOf();
+    // Перенёс на другое место — реплики остаются: это то же кино.
+    S.live = { state: 'on', app: p.app || '', at: Date.now(), zoom: store.get('liveZoom', 1), said: was ? was.said : [] };
+    used('live');
+    // Впереди остаётся то, что там было (музыка, таймер), перевод встаёт кружком рядом; капсула свободна — показывает его.
+    if (cur && cur.kind !== 'live' && !(cur.kind === 'media' && !S.media.playing) && !(cur.kind === 'notice' && cur.n.quiet)) S.current = cur.id;
+    else if (S.mode !== 'open') S.current = 'live';
+    invoke('note', { text: `live island on app=${S.live.app}` });
+    flow(1200);
+  } else if (name === 'off') {
+    S.live = null;
+    if (S.current === 'live') S.current = null;
+    flow(1200);
+  } else if (!S.live) return;
+  else if (name === 'paused') S.live.state = p ? 'paused' : 'on';
+  else if (name === 'wait') { if (S.live.state !== 'paused') S.live.state = p ? 'wait' : 'on'; }
+  else if (name === 'black') S.live.state = 'black';
+  else if (name === 'said') {
+    if (p.own) return;                                   // уже по-русски
+    if (S.live.state === 'black') S.live.state = 'on';
+    S.live.said = [{ n: p.n, src: p.src, out: p.out || '', why: p.failed || '', at: Date.now() }, ...S.live.said.filter((s) => s.src !== p.src)].slice(0, LIVE_KEEP);
+  }
+  render();
+}
+const liveSig = () => (S.live ? [S.live.state, S.live.app, S.live.zoom, S.live.said.length, S.live.said[0] && S.live.said[0].n + S.live.said[0].src.length, S.liveCopied] : 0);
+const liveSay = () => ({ on: 'Слежу за текстом', paused: 'Перевод на паузе', wait: 'Жду: окно закрыто другим', black: 'Это место не снимается' })[S.live.state];
+
+function liveCapsule() {
+  const L = S.live;
+  return [icon(L.state === 'paused' ? 'pause' : 'translate'), `${L.state === 'on' ? 'Перевожу' : liveSay()}${L.app && L.state !== 'wait' ? ` <span>· ${esc(L.app)}</span>` : ''}`, L.state === 'on' ? '<i class="lv-eye"></i>' : ''];
+}
+function pageLive() {
+  const L = S.live, paused = L.state === 'paused', last = L.said[0];
+  const row = (s) => `<button class="lv" data-a="live-copy" data-v="${s.n}" title="Скопировать"><b>${esc(s.out || (s.why ? 'Не перевелось: ' + s.why : '…'))}</b><small>${esc(s.src.replace(/\n/g, ' '))}</small>${S.liveCopied === s.n ? icon('check', 15) : ''}</button>`;
+  const sub = L.state === 'black' ? 'Фильмы с защитой и банки не дают себя снимать, перевести их не выйдет'
+    : `${L.app ? esc(L.app) + '<span class="dot"></span>' : ''}${L.said.length ? liveWord(L.said.length) : 'как появится текст, покажу перевод рядом с ним'}`;
+  return `
+    <div class="row">
+      <div class="art">${icon(paused ? 'pause' : 'translate', 26)}</div>
+      <div class="grow"><div class="title">${liveSay()}</div><div class="sub">${sub}</div></div>
+      <button class="cap" data-a="live-pause">${icon(paused ? 'play' : 'pause', 16)}${paused ? 'Дальше' : 'Пауза'}</button>
+    </div>
+    ${last ? `<div class="scroll lv-list">${L.said.map(row).join('')}</div>` : ''}
+    <div class="buttons">
+      <button class="cap fill grow" data-a="live-stop">${icon('x', 16)}Убрать перевод</button>
+      <button class="cap" data-a="live-move">${icon('crop', 16)}Другое место</button>
+      <button class="cap" data-a="live-zoom" data-v="-1" aria-label="Мельче" title="Перевод на экране мельче">A−</button>
+      <button class="cap" data-a="live-zoom" data-v="1" aria-label="Крупнее" title="Перевод на экране крупнее">A+</button>
+    </div>`;
+}
+const LIVE_ACTS = {
+  'live-pause': () => invoke('live_pause', { on: S.live && S.live.state !== 'paused' }),
+  'live-stop': () => { invoke('live_stop'); setMode('compact'); },
+  'live-move': () => { setMode('compact'); setTimeout(() => invoke('snip_start', { mode: 'live' }), 150); },
+  'live-zoom': (v) => {
+    if (!S.live) return;
+    S.live.zoom = Math.round(Math.min(1.8, Math.max(0.7, S.live.zoom + Number(v) * 0.15)) * 100) / 100;
+    store.set('liveZoom', S.live.zoom);
+    if (T) T.event.emit('live-size', S.live.zoom);
+    render();
+  },
+  'live-copy': (v) => {
+    const s = S.live && S.live.said.find((x) => String(x.n) === String(v));
+    if (!s) return;
+    copyOwn(s.out || s.src);
+    S.liveCopied = s.n; render();
+    setTimeout(() => { S.liveCopied = 0; render(); }, 1400);
+  },
+};
+// «живой перевод», «субтитры» в строке: начать, а если уже идёт — убрать.
+const LIVE_ASK = /^(?:живой\s+перевод|субтитры|перевод\s+субтитров|следи(?:ть)?\s+за\s+(?:текстом|субтитрами|экраном)|живий\s+переклад|субтитри|live(?:\s+translat\w*)?|subtitles?)$/i;
+function liveQuick(t) {
+  if (!LIVE_ASK.test(t)) return null;
+  return S.live ? { kind: 'live', ic: 'translate', text: 'Убрать живой перевод', hint: 'Enter — убрать' }
+    : { kind: 'live', ic: 'translate', text: 'Живой перевод: выдели место с субтитрами или репликами', hint: 'Enter — выделить' };
+}

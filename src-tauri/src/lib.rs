@@ -1458,6 +1458,64 @@ fn live_stop(app: AppHandle) {
     let _ = app.emit("live-off", ());
 }
 
+/* ---------- переводчик на самом ПК ---------- */
+
+/// Модель Mozilla (та же, что у Firefox): скачивается один раз и только по его нажатию, дальше перевод идёт без интернета.
+/// Сам движок работает в странице островка (src/tr/worker.js) — файлы модели он получает отсюда.
+static WORDS_BUSY: AtomicBool = AtomicBool::new(false);
+use saar_sys::model::EN_RU;
+
+fn words_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path().app_local_data_dir().map(|d| d.join("words")).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn words_state(app: AppHandle) -> serde_json::Value {
+    let ready = words_dir(&app).is_ok_and(|dir| EN_RU.ready(&dir));
+    serde_json::json!({ "ready": ready, "busy": WORDS_BUSY.load(Ordering::Relaxed), "size": EN_RU.size() })
+}
+
+/// Скачать модель. Как идёт — событие «words»: { state: "get" | "ready" | "error", pct, error }.
+#[tauri::command]
+fn words_get(app: AppHandle) {
+    if WORDS_BUSY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let mut shown = u64::MAX;
+        let got = words_dir(&app).and_then(|dir| {
+            EN_RU.download(&dir, |n| {
+                let pct = (n * 100 / EN_RU.size()).min(100);
+                if pct != shown {
+                    shown = pct;
+                    let _ = app.emit("words", serde_json::json!({ "state": "get", "pct": pct }));
+                }
+            })
+        });
+        WORDS_BUSY.store(false, Ordering::Relaxed);
+        selftest(format!("words get {}", got.as_ref().map_or_else(|e| e.as_str(), |_| "ready")));
+        let _ = app.emit("words", match got {
+            Ok(()) => serde_json::json!({ "state": "ready" }),
+            Err(error) => serde_json::json!({ "state": "error", "error": error }),
+        });
+    });
+}
+
+/// Файл модели целиком, как есть (без перевода в текст: это десятки мегабайт).
+#[tauri::command(async)]
+fn words_piece(app: AppHandle, index: usize) -> Result<tauri::ipc::Response, String> {
+    EN_RU.piece(&words_dir(&app)?, index).map(tauri::ipc::Response::new)
+}
+
+/// Удалить скачанное (кнопка в «Настройках»).
+#[tauri::command(async)]
+fn words_remove(app: AppHandle) {
+    if let Ok(dir) = words_dir(&app) {
+        EN_RU.remove(&dir);
+    }
+    let _ = app.emit("words", serde_json::json!({ "state": "none" }));
+}
+
 /* ---------- запись экрана ---------- */
 
 fn main_hwnd(app: &AppHandle) -> isize {
@@ -3430,7 +3488,7 @@ pub fn run() {
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
-            live_here, live_info, live_show, live_pause, live_stop
+            live_here, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

@@ -4,3 +4,7 @@ src-tauri/gen/
 package-lock.json
 # Счётчик кадров PresentMon скачивает сборка (build.yml) с официального GitHub Intel
 src-tauri/bin/
+
+# Движок перевода (Firefox, MPL-2.0) кладётся в выпуск только после решения — пока не в репозитории.
+src/tr/bergamot.js
+src/tr/bergamot.wasm
