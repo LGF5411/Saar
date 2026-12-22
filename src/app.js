@@ -442,7 +442,7 @@ async function shelfRefresh(only) {
   list.forEach(shelfThumb);
 }
 // Миниатюры по три за раз; готовая сразу встаёт на место, без перерисовки всей карточки.
-const thumbQueue = [];
+const thumbQueue = [], thumbMiss = {};
 let thumbBusy = 0;
 function shelfThumb(path) {
   if (!T || isDemo || path in S.thumbs) return;
@@ -455,7 +455,7 @@ function pumpThumbs() {
     const path = thumbQueue.shift();
     thumbBusy++;
     invoke('shelf_thumb', { path }).then((url) => {
-      if (!url) return;
+      if (!url) { if ((thumbMiss[path] = (thumbMiss[path] || 0) + 1) < 4) delete S.thumbs[path]; return; }      // не вышло — спросить ещё, когда файл снова понадобится
       S.thumbs[path] = url;
       document.querySelectorAll('[data-thumb]').forEach((el) => { if (el.dataset.thumb === path) el.innerHTML = `<img src="${url}" alt="">`; });
     }).catch(() => {}).finally(() => { thumbBusy--; pumpThumbs(); });
@@ -2625,9 +2625,8 @@ function tickTimers() {
     }
   }
   if (changed) saveTimers();
-  const before = S.notices.length;
+  // Открытую страницу ушедшее сообщение не трогает: с 0.4 карточка в этот миг прыгала на «Главную» прямо под курсором.
   S.notices = S.notices.filter((n) => n.until > Date.now());
-  if (before !== S.notices.length && !S.notices.length && S.mode === 'open' && !stack().length) S.page = null;
 }
 let audioCtx;
 function beep() {
@@ -3528,7 +3527,7 @@ function pageSettings() {
     <div class="set">${icon('chart', 18)}<span class="grow">Вечер: «День в цифрах»<small>${S.dayOff ? 'подсчёт выключен — включается на странице «Сегодня»' : 'время за ПК, в играх и с музыкой · считается только на этом ПК'}</small></span><button class="cap small" data-a="eve-at" aria-label="Во сколько показывать итоги">${icon('clock', 14)}${S.eveAt}:00</button><button class="switch ${S.eveOn ? 'on' : ''}" data-a="eve-on" role="switch" aria-checked="${S.eveOn}" aria-label="Вечерние итоги"><i></i></button></div>
     <div class="set">${icon('clock', 18)}<span class="grow">Перерывы: жучок напомнит размяться<small>${S.breakOn ? `после ${hm(S.breakEvery * 60)} за компьютером без перерыва · молчит в играх, звонках и кино` : 'выключено'}</small></span><button class="cap small" data-a="break-every" aria-label="Через сколько напоминать">${icon('timer', 14)}${hmShort(S.breakEvery * 60)}</button><button class="switch ${S.breakOn ? 'on' : ''}" data-a="break-on" role="switch" aria-checked="${S.breakOn}" aria-label="Напоминать о перерывах"><i></i></button></div>
     <div class="set">${icon('gift', 18)}<span class="grow">Раздачи игр: сказать, что стало бесплатно<small>${S.freeOn ? 'Epic и Steam · тихо, один раз про каждую · во время игры молчу' : 'выключено — магазины не спрашиваю'}</small></span><button class="cap small" data-a="page" data-v="free">${icon('chev', 14)}Открыть</button><button class="switch ${S.freeOn ? 'on' : ''}" data-a="free-on" role="switch" aria-checked="${S.freeOn}" aria-label="Раздачи игр"><i></i></button></div>
-    ${nySet()}
+    ${nySet('ниже, в строке «Движение»')}
     <div class="set">${icon('bell', 18)}<span class="grow">Сообщения из мессенджеров в островке<small>${esc(msgSub())}${S.msgMute.length ? ` · скрыто программ: ${S.msgMute.length}` : ''}</small></span>${S.msgMute.length ? '<button class="cap small" data-a="msg-unmute">Показывать все</button>' : ''}${S.msgOn && S.msgAccess === 'denied' ? `<button class="cap small" data-a="msg-settings">${icon('gear', 14)}Параметры</button>` : ''}<button class="switch ${S.msgOn ? 'on' : ''}" data-a="msg-on" role="switch" aria-checked="${S.msgOn}" aria-label="Сообщения из мессенджеров"><i></i></button></div>
     ${coachSet()}
     <div class="set">${icon('wand', 18)}<span class="grow">Сценарии: игра, вечер, фокус, созвон<small>что Saar делает сам — включить и выключить по одному</small></span><button class="cap small" data-a="page" data-v="scenes">${icon('chev', 14)}Открыть</button></div>
@@ -3783,6 +3782,7 @@ function layout(list = stack()) {
 function setMode(mode) {
   if (mode === S.mode) return;
   if ((mode === 'open') !== (S.mode === 'open')) invoke('stats_watch', { on: mode === 'open' });
+  island.dataset.from = S.mode;
   S.mode = mode;
   if (mode !== 'compact') { S.toast = null; S.drop = null; S.dropHover = null; }
   if (mode !== 'open') { S.page = null; typing(false); tipDone(); }

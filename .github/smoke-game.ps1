@@ -154,6 +154,7 @@ for ($i = 0; $i -lt 18; $i++) {
   if ($i -eq 4) { Shot "113-download-going" }
   if ($i -eq 6) { Tap "open" 2; Shot "113b-download-card"; Tap "collapse" 1 }
 }
+WaitLog 'dl going name=saar-test.zip size=[1-9]\d{5,} speed=[1-9]' 2 | Out-Null      # размер и скорость идущей загрузки — настоящие, а не «0 Б»
 $fs.Close()
 Rename-Item $tmp "saar-test.zip"
 WaitLog 'dl done name=saar-test.zip' 8 | Out-Null

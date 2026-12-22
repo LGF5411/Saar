@@ -25,7 +25,7 @@ use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     DragQueryFileW, ILCreateFromPathW, ILFree, IShellItemImageFactory, SHCreateItemFromParsingName,
     SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHEmptyRecycleBinW, SHOpenFolderAndSelectItems, SHQueryRecycleBinW,
-    BHID_DataObject, HDROP, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHQUERYRBINFO, SIIGBF_RESIZETOFIT,
+    BHID_DataObject, HDROP, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHQUERYRBINFO, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
 };
 use windows::Win32::UI::Shell::{
     IEnumShellItems, IShellItem, SHGetKnownFolderItem, BHID_EnumItems, FOLDERID_AppsFolder, KF_FLAG_DEFAULT, SIGDN,
@@ -289,7 +289,11 @@ fn thumb_now(path: &str, size: i32) -> Option<Vec<u8>> {
     unsafe {
         let wide = HSTRING::from(path);
         let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
-        let bitmap = factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT).ok()?;
+        // На только что включённом ПК Windows первый раз отвечает ошибкой, а через миг рисует; не вышло совсем — хотя бы значок.
+        let bitmap = [(0, SIIGBF_RESIZETOFIT), (300, SIIGBF_RESIZETOFIT), (0, SIIGBF_ICONONLY)].into_iter().find_map(|(wait, how)| {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            factory.GetImage(SIZE { cx: size, cy: size }, how).ok()
+        })?;
         let mut info = BITMAP::default();
         GetObjectW(bitmap, std::mem::size_of::<BITMAP>() as i32, Some(&mut info as *mut BITMAP as *mut _));
         let (w, h) = (info.bmWidth, info.bmHeight.abs());

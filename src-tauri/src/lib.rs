@@ -2347,7 +2347,11 @@ fn shelf_reveal(path: String) -> bool {
 /// Миниатюра: у фото и видео — превью, у остальных — значок типа файла.
 #[tauri::command(async)]
 fn shelf_thumb(path: String) -> Option<String> {
-    saar_sys::file_thumb(&path, 128).map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+    let png = saar_sys::file_thumb(&path, 128);
+    if png.is_none() {
+        selftest(format!("thumb none {path}"));
+    }
+    png.map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
 /// Свой приёмник файлов на окне островка: тянешь файлы из Проводника — интерфейс узнаёт о них событием «file-drag».
@@ -3256,7 +3260,10 @@ fn dl_loop(app: AppHandle) {
             for entry in read.flatten() {
                 let file = entry.file_name().to_string_lossy().to_string();
                 if let Some((name, unconfirmed)) = saar_sys::download_target(&file) {
-                    temps.push((file, name, unconfirmed, entry.metadata().map(|m| m.len()).unwrap_or(0)));
+                    // Размер — у самого файла: в списке папки Windows держит прежний, пока браузер не закроет файл,
+                    // и вместо «120 МБ · 9 МБ/с» всю загрузку стояло «0 Б · 0 КБ/с».
+                    let size = std::fs::metadata(entry.path()).map(|m| m.len()).unwrap_or(0);
+                    temps.push((file, name, unconfirmed, size));
                     continue;
                 }
                 let Ok(meta) = entry.metadata() else { continue };
@@ -3363,6 +3370,7 @@ fn dl_loop(app: AppHandle) {
             .filter(|(_, d)| now.duration_since(d.since) >= Duration::from_millis(900))
             .map(|(file, d)| {
                 let name = if d.unconfirmed { "" } else { d.name.as_str() };
+                selftest(format!("dl going name={name} size={} speed={}", d.size, d.speed.round()));
                 serde_json::json!({ "id": d.id, "name": name, "path": dir.join(file).to_string_lossy(), "size": d.size, "speed": d.speed.round() as u64 })
             })
             .collect();

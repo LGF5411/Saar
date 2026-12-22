@@ -166,7 +166,7 @@ function pageNy() {
     <div class="buttons"><button class="cap fill grow nygo" data-a="ny-salute">${icon('spark', 16)}${met ? 'Ещё салют' : 'Показать салют сейчас'}</button></div>
     ${nySet()}`;
 }
-const nySet = () => (NY.season() ? `<div class="set">${nyTree(18)}<span class="grow">Новогодний островок<small>${NY.on() && !Motion.on() ? 'снег лежит, но не идёт: движение выключено, оно — в «Настройках»' : 'шапка у жучка, снег, отсчёт и салют в полночь · 7 января уберётся сам'}</small></span><button class="switch ${NY.on() ? 'on' : ''}" data-a="ny-on" role="switch" aria-checked="${NY.on()}" aria-label="Новогодний островок"><i></i></button></div>` : '');
+const nySet = (where = 'в «Настройках»') => (NY.season() ? `<div class="set">${nyTree(18)}<span class="grow">Новогодний островок<small>${NY.on() && !Motion.on() ? `снег лежит, но не идёт: движение выключено, включить — ${where}` : 'шапка у жучка, снег, отсчёт и салют в полночь · 7 января уберётся сам'}</small></span><button class="switch ${NY.on() ? 'on' : ''}" data-a="ny-on" role="switch" aria-checked="${NY.on()}" aria-label="Новогодний островок"><i></i></button></div>` : '');
 
 const nyGreet = () => (!NY.on() ? '' : nyIs(11, 31) ? 'С наступающим!' : nyIs(0, 1) ? 'С Новым годом!' : '');
 const nyDate = () => { const { d } = nyParts(); return NY.on() && NY.left() > 0 && d > 0 ? ` · до Нового года ${nyDays(d)}` : ''; };
