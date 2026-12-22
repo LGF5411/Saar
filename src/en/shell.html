@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Saar</title>
+<style>
+/* Оболочка мини-окна: чёрная скруглённая рамка в стиле островка. Сам сайт — отдельное окно внутри неё. */
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { font: 13px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #f5f5f7; user-select: none; -webkit-user-select: none; cursor: default; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; }
+#frame { position: absolute; left: 0; right: 0; top: 30px; bottom: 0; background: #000; border-radius: 24px; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12); animation: rise 0.5s cubic-bezier(0.2, 1.2, 0.3, 1) both; transform-origin: 50% 0; }
+@keyframes rise { from { opacity: 0; transform: translateY(-14px) scale(0.96); } to { opacity: 1; transform: none; } }
+#head { height: 46px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 18px; }
+#title { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#title span { color: #a1a1a8; font-weight: 400; }
+.b { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #a1a1a8; transition: background 0.15s ease, color 0.15s ease, scale 0.2s ease; }
+.b:hover { background: rgba(255, 255, 255, 0.16); color: #f5f5f7; }
+.b:active { scale: 0.9; }
+.b svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Жучок Claude сидит на верхней кромке окна и наблюдает */
+#bug { position: absolute; top: 3px; left: 40px; width: 33px; height: 27px; color: #f0a07c; opacity: 0; transition: opacity 0.2s ease; }
+#bug.on { opacity: 1; animation: climb 0.7s cubic-bezier(0.2, 1.4, 0.3, 1) both 0.25s; }
+@keyframes climb { from { transform: translateY(26px); } to { transform: none; } }
+/* Моргание, прыжки под музыку и лапку ведёт Beat (motion.js). */
+.bug .bc { opacity: 0; }
+.bug[data-shut="1"] .bc { opacity: 1; }
+.bug[data-hop="1"] { translate: 0 -1px; }
+.bug[data-hop="2"] { translate: 0 -2px; }
+.bug[data-hop="down"] { translate: 0 1px; }
+.bug .w2, .bug[data-paw="2"] .w1 { opacity: 0; }
+.bug[data-paw="2"] .w2 { opacity: 1; }
+/* «Экран» у Claude: показать кусок экрана — снимок ляжет в буфер, вставить Ctrl+V */
+#ask { height: 32px; margin-right: 6px; padding: 0 12px 0 9px; border-radius: 16px; display: none; align-items: center; gap: 6px; background: rgba(240, 160, 124, 0.16); color: #f0a07c; font-size: 12.5px; font-weight: 600; transition: background 0.15s ease, scale 0.2s ease; }
+#ask.on { display: flex; }
+#ask:hover { background: rgba(240, 160, 124, 0.26); }
+#ask:active { scale: 0.94; }
+#ask svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+/* Подсказка жучка над рамкой: снимок в буфере — вставить в поле Claude */
+#hint { position: absolute; top: 1px; left: 82px; height: 26px; padding: 0 12px 0 10px; border-radius: 13px; background: #000; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 6px 18px rgba(0, 0, 0, 0.35); display: flex; align-items: center; gap: 7px; font-size: 12.5px; white-space: nowrap; opacity: 0; translate: 0 8px; pointer-events: none; transition: opacity 0.25s ease, translate 0.45s cubic-bezier(0.2, 1.4, 0.3, 1); }
+#hint.on { opacity: 1; translate: 0 0; pointer-events: auto; cursor: pointer; }
+#hint kbd { font: inherit; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 7px; background: #f0a07c; color: #2a1408; }
+#hint span { color: #a1a1a8; }
+/* Без движения — как в Windows или по выбору в «Настройках» Saar (motion.js) */
+html.reduce-motion #frame, html.reduce-motion #bug.on { animation: none; } html.reduce-motion #hint { transition: none; }
+</style>
+<script src="../motion.js"></script>
+<script src="../season.js"></script>
+</head>
+<body>
+<div id="bug" aria-hidden="true"></div>
+<div id="hint" role="status" title="Click to hide"></div>
+<div id="frame">
+  <div id="head">
+    <div id="title"></div>
+    <button id="ask" data-a="ask" aria-label="Show Claude a piece of the screen" title="Show Claude a piece of the screen: select it with the mouse, the picture goes to the clipboard"><svg viewBox="0 0 24 24"><path d="M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13"/></svg>Screen</button>
+    <button class="b" data-a="back" aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+    <button class="b" data-a="reload" aria-label="Reload page" title="Update"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4.500V8h-3.5"/></svg></button>
+    <button class="b" data-a="full" id="full" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24"><path d="M14 5h5v5M10 19H5v-5M19 5l-6 6M5 19l6-6"/></svg></button>
+    <button class="b" data-a="close" aria-label="Close window" title="Close"><svg viewBox="0 0 24 24"><path d="M6.5 6.500l11 11M17.5 6.500l-11 11"/></svg></button>
+  </div>
+</div>
+<script src="../bug.js"></script>
+<script>
+const T = window.__TAURI__;
+const invoke = T ? T.core.invoke : async () => null;
+const title = document.getElementById('title'), bug = document.getElementById('bug'), full = document.getElementById('full');
+const askBtn = document.getElementById('ask'), hintEl = document.getElementById('hint');
+function show(state) {
+  if (!state || !state.id) { bug.classList.remove('on'); hideHint(); return; }
+  askBtn.classList.toggle('on', state.id === 'claude');
+  title.innerHTML = '';
+  title.append(state.title || '');
+  const mode = document.createElement('span'); mode.textContent = state.full ? ' · full screen' : ' · mini window'; title.append(mode);
+  bug.classList.toggle('on', state.id === 'claude');
+  full.title = state.full ? 'Bring back the mini window' : 'Full screen'; full.setAttribute('aria-label', full.title);
+  full.firstElementChild.innerHTML = state.full ? '<path d="M19 10h-5V5M5 14h5v5M14 10l6-6M10 14l-6 6"/>' : '<path d="M14 5h5v5M10 19H5v-5M19 5l-6 6M5 19l6-6"/>';
+}
+if (T) T.event.listen('mini', (e) => { Motion.refresh(); show(e.payload); });   // выбор движения могли сменить, пока окно было спрятано
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-a]'); if (!el) return;
+  const a = el.dataset.a;
+  if (a === 'close') invoke('mini_close');
+  else if (a === 'full') invoke('mini_full');
+  else if (a === 'ask') { hideHint(); invoke('snip_start', { mode: 'ask' }); }
+  else invoke('mini_nav', { action: a });
+});
+// Жучок на кромке окна: обычно наблюдает за курсором, а под музыку или при важном событии меняет настроение.
+let mood = 'curious', look = [1, 1], hintTimer = 0;
+function drawBug() { bug.innerHTML = bugIcon(33, hintTimer ? 'hello' : mood, look); }
+NY.onChange(drawBug);
+document.addEventListener('mousemove', (e) => {
+  const next = [e.clientX > 56 ? 1 : 0, e.clientY > 22 ? 1 : 0];
+  if (next[0] === look[0] && next[1] === look[1]) return;
+  look = next; if (mood === 'curious' || hintTimer) drawBug();
+});
+if (T) T.event.listen('mood', (e) => { const m = e.payload; mood = ['happy', 'surprised', 'love', 'wink', 'sleepy', 'hello', 'proud', 'yawn'].includes(m) ? m : 'curious'; drawBug(); });
+// Снимок (или длинный текст) для Claude лежит в буфере: жучок машет и подсказывает Ctrl+V. Вставляет и отправляет он сам — Saar в сайт ничего не вводит.
+function hint(kind) {
+  hintEl.innerHTML = `<kbd>Ctrl+V</kbd>${kind === 'paste-text' ? 'paste text' : 'paste the picture'} <span>· and ask</span>`;
+  hintEl.classList.add('on');
+  clearTimeout(hintTimer); hintTimer = setTimeout(hideHint, 14000);
+  drawBug();
+}
+function hideHint() {
+  if (!hintEl.classList.contains('on')) return;
+  hintEl.classList.remove('on'); clearTimeout(hintTimer); hintTimer = 0; drawBug();
+}
+hintEl.addEventListener('click', hideHint);
+if (T) T.event.listen('shell-hint', (e) => hint(e.payload));
+drawBug();
+invoke('mini_state');
+invoke('shell_hint').then((kind) => { if (kind) hint(kind); });
+if (!T) show({ id: 'claude', title: 'Claude', full: false });
+</script>
+</body>
+</html>

@@ -1,15 +1,31 @@
 //! Индикаторы в капсуле: язык ввода и Caps Lock, яркость мониторов (DDC/CI).
-use super::Screen;
+use super::{Region, Screen};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Devices::Display::{
     DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
     SetMonitorBrightness, PHYSICAL_MONITOR,
 };
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
-use windows::Win32::Globalization::{GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SISO639LANGNAME2, LOCALE_SNATIVELANGUAGENAME};
+use windows::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultUILanguage, LCIDToLocaleName, LOCALE_IMEASURE, LOCALE_ITIME, LOCALE_SISO639LANGNAME2, LOCALE_SNATIVELANGUAGENAME};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VK_CAPITAL};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId};
+
+/// На каком языке сама Windows (LANGID).
+pub fn windows_lang() -> u16 {
+    unsafe { GetUserDefaultUILanguage() }
+}
+
+/// Страна и привычные единицы из «Региона» Windows.
+pub fn region() -> Region {
+    // Пустое имя — настройки этого пользователя, вместе с тем, что он поменял сам.
+    let is = |kind: u32, want: char| {
+        let mut buf = [0u16; 8];
+        let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), kind, Some(&mut buf)) };
+        n > 1 && buf[0] == want as u16
+    };
+    Region { country: crate::country(), hours12: is(LOCALE_ITIME, '0'), inches: is(LOCALE_IMEASURE, '1') }
+}
 
 /// Язык ввода у переднего окна (LANGID) и включён ли Caps Lock.
 pub fn keyboard() -> (u16, bool) {

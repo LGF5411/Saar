@@ -47,6 +47,7 @@ jobs:
       id: ${{ needs.plan.outputs.id }}
 
   # Страницы без Windows (tests/): меньше минуты и рядом со сборкой, поэтому сломанная страница видна раньше, чем соберётся программа.
+  # Сначала — не отстал ли английский: в словаре есть всё, а src/en собран из нынешних страниц (lang/build.js).
   pages:
     needs: plan
     if: needs.plan.outputs.publish == 'no'
@@ -56,7 +57,8 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund playwright-core@1.63.0
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright-core@1.63.0 acorn@8.15.0
+          node lang/build.js --check
           node tests/run.js
 
   # Выпуск (только main): проверенный установщик, «что нового» — сообщение коммита без служебных строк (его показывает «Обновить»).

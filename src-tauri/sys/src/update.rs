@@ -4,6 +4,7 @@
 //! не может подсунуть другой адрес. Сеть — через curl из Windows (есть в Windows 10 1803+
 //! и Windows 11), без новых библиотек; сертификаты — системные.
 
+use crate::say;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -63,23 +64,23 @@ fn clean_notes(body: &str) -> String {
 
 /// Разобрать ответ GitHub о последнем выпуске.
 pub fn parse_release(json: &str) -> Result<Release, String> {
-    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("ответ GitHub не разобрался: {e}"))?;
-    let tag = v["tag_name"].as_str().ok_or("в ответе GitHub нет версии")?;
-    let (a, b, c) = triple(tag).ok_or_else(|| format!("странная версия: {tag}"))?;
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| say!("ответ GitHub не разобрался: {e}", "could not read the answer from GitHub: {e}"))?;
+    let tag = v["tag_name"].as_str().ok_or_else(|| say!("в ответе GitHub нет версии", "GitHub sent no version"))?;
+    let (a, b, c) = triple(tag).ok_or_else(|| say!("странная версия: {tag}", "odd version: {tag}"))?;
     let version = format!("{a}.{b}.{c}");
     // Имя файла собираем сами из чисел версии — оно же станет именем файла на диске.
     let name = format!("Saar_{version}_x64-setup.exe");
     let asset = v["assets"]
         .as_array()
         .and_then(|list| list.iter().find(|x| x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&name))))
-        .ok_or_else(|| format!("в выпуске {version} нет файла {name}"))?;
+        .ok_or_else(|| say!("в выпуске {version} нет файла {name}", "release {version} has no file {name}"))?;
     let url = asset["browser_download_url"].as_str().unwrap_or_default().to_string();
     if !url.to_ascii_lowercase().starts_with(DOWNLOAD_PREFIX) {
-        return Err(format!("чужой адрес установщика: {url}"));
+        return Err(say!("чужой адрес установщика: {url}", "the installer address is not ours: {url}"));
     }
     let size = asset["size"].as_u64().unwrap_or(0);
     if !(100_000..=300_000_000).contains(&size) {
-        return Err(format!("странный размер установщика: {size}"));
+        return Err(say!("странный размер установщика: {size}", "odd installer size: {size}"));
     }
     let sha256 = asset["digest"]
         .as_str()
@@ -98,12 +99,12 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 /// Совпадает ли скачанный файл с тем, что обещал GitHub: размер и, если GitHub его дал, SHA-256.
 pub fn verify(release: &Release, bytes: &[u8]) -> Result<(), String> {
     if bytes.len() as u64 != release.size {
-        return Err(format!("скачалось {} байт вместо {}", bytes.len(), release.size));
+        return Err(say!("скачалось {} байт вместо {}", "downloaded {} bytes instead of {}", bytes.len(), release.size));
     }
     if let Some(want) = &release.sha256 {
         let got = sha256_hex(bytes);
         if &got != want {
-            return Err("контрольная сумма не совпала — файл повреждён".into());
+            return Err(say!("контрольная сумма не совпала — файл повреждён", "the checksum does not match, the file is damaged"));
         }
     }
     Ok(())
@@ -132,10 +133,10 @@ fn curl_error(who: &str, code: Option<i32>, stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line = text.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("");
     match code {
-        Some(6) | Some(7) | Some(28) => format!("нет связи с {who} — проверь интернет"),
-        Some(22) => format!("{who} ответил ошибкой ({line})"),
+        Some(6) | Some(7) | Some(28) => say!("нет связи с {who} — проверь интернет", "no connection to {who}, check your internet"),
+        Some(22) => say!("{who} ответил ошибкой ({line})", "{who} answered with an error ({line})"),
         Some(code) => format!("curl {code}: {line}"),
-        None => "curl остановлен".into(),
+        None => say!("curl остановлен", "curl was stopped"),
     }
 }
 
@@ -154,7 +155,7 @@ fn fetch_with(url: &str, who: &str, extra: &[&str]) -> Result<String, String> {
             .arg(url)
             .stdin(Stdio::null())
             .output()
-            .map_err(|e| format!("не запустился curl: {e}"))?;
+            .map_err(|e| say!("не запустился curl: {e}", "curl did not start: {e}"))?;
         if out.status.success() {
             return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
         }
@@ -176,7 +177,7 @@ pub fn latest() -> Result<Release, String> {
 
 /// Скачать установщик в `dir`, сверить размер и SHA-256. `progress` получает число скачанных байт.
 pub fn download(release: &Release, dir: &Path, mut progress: impl FnMut(u64)) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("не создать папку загрузки: {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| say!("не создать папку загрузки: {e}", "could not create the download folder: {e}"))?;
     // Старые установщики от прошлых обновлений больше не нужны.
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
@@ -186,12 +187,12 @@ pub fn download(release: &Release, dir: &Path, mut progress: impl FnMut(u64)) ->
     let path = dir.join(&release.name);
     let part = dir.join(format!("{}.part", release.name));
     save(&release.url, &part, "GitHub", &mut progress)?;
-    let checked = std::fs::read(&part).map_err(|e| format!("не прочитать скачанное: {e}")).and_then(|bytes| verify(release, &bytes));
+    let checked = std::fs::read(&part).map_err(|e| say!("не прочитать скачанное: {e}", "could not read the download: {e}")).and_then(|bytes| verify(release, &bytes));
     if let Err(error) = checked {
         let _ = std::fs::remove_file(&part);
         return Err(error);
     }
-    std::fs::rename(&part, &path).map_err(|e| format!("не переименовать установщик: {e}"))?;
+    std::fs::rename(&part, &path).map_err(|e| say!("не переименовать установщик: {e}", "could not rename the installer: {e}"))?;
     Ok(path)
 }
 
@@ -207,7 +208,7 @@ pub(crate) fn save(url: &str, part: &Path, who: &str, progress: &mut dyn FnMut(u
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("не запустился curl: {e}"))?;
+            .map_err(|e| say!("не запустился curl: {e}", "curl did not start: {e}"))?;
         loop {
             match child.try_wait() {
                 Ok(Some(_)) => break,
@@ -242,7 +243,7 @@ pub fn run_installer(path: &Path) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("не запустился установщик: {e}"))
+        .map_err(|e| say!("не запустился установщик: {e}", "the installer did not start: {e}"))
 }
 
 #[cfg(test)]

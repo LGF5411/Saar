@@ -18,9 +18,9 @@ function placesQuick(t) {
   const exact = plFind(t);
   if (exact) return plPlank(exact);
   let m;
-  if (/^(?:рабочие\s+места|места|робочі\s+місця|місця|workspaces?|places)$/i.test(t)) return { kind: 'places', ic: 'windows', text: S.places.length ? `Рабочие места: ${cut(S.places.map((p) => p.name).join(', '), 60)}` : 'Рабочие места: окна сами встанут, как ты их расставил', hint: 'Enter — открыть' };
-  if (/^(?:верни|вернуть|поверни)\s+(?:окна|вікна|как\s+было|як\s+було)(?:\s+(?:как\s+было|на\s+место|як\s+було))?$/i.test(t)) return { kind: 'placeback', ic: 'restart', text: 'Вернуть окна, как стояли', hint: S.pl.back ? 'Enter — вернуть' : 'ещё ничего не переставлял' };
-  if ((m = t.match(/^(?:запомни(?:ть)?|запам['’]ятай|save|новое|нове)\s+(?:(?:рабочее\s+|робоче\s+)?(?:место|місце|place|workspace)|(?:окна|вікна|windows)(?:\s+(?:как|як|as))?)(?:\s+(.*))?$/i))) {
+  if (/^(?:рабочие\s+места|места|робочі\s+місця|місця|workspaces?|(?:my\s+)?places|layouts?)$/i.test(t)) return { kind: 'places', ic: 'windows', text: S.places.length ? `Рабочие места: ${cut(S.places.map((p) => p.name).join(', '), 60)}` : 'Рабочие места: окна сами встанут, как ты их расставил', hint: 'Enter — открыть' };
+  if (/^(?:(?:верни|вернуть|поверни)\s+(?:окна|вікна|как\s+было|як\s+було)(?:\s+(?:как\s+было|на\s+место|як\s+було))?|(?:restore|undo)\s+(?:my\s+)?windows|(?:put|bring)\s+(?:my\s+|the\s+)?windows\s+back)$/i.test(t)) return { kind: 'placeback', ic: 'restart', text: 'Вернуть окна, как стояли', hint: S.pl.back ? 'Enter — вернуть' : 'ещё ничего не переставлял' };
+  if ((m = t.match(/^(?:запомни(?:ть)?|запам['’]ятай|save|remember|new|новое|нове)\s+(?:(?:рабочее\s+|робоче\s+|this\s+)?(?:место|місце|place|workspace)|(?:my\s+|the\s+)?(?:окна|вікна|windows)(?:\s+(?:как|як|as))?)(?:\s+(.*))?$/i))) {
     const name = (m[1] || '').replace(/^[«"]|[»"]$/g, '').trim(), was = name && plFind(name);
     return { kind: 'placenew', ic: 'windows', text: name ? `${was ? 'Запомнить заново' : 'Запомнить окна как'} «${cut(name, 30)}»` : 'Как назвать? «запомни место учёба»', hint: name ? 'Enter — запомнить' : '', name };
   }

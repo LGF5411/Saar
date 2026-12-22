@@ -2,6 +2,7 @@
 //! строка закрылась: в покое от поиска ничего не остаётся. Сами файлы Saar не открывает и ничего о них никуда не отправляет.
 use super::*;
 use saar_sys::files::{Hit, Index};
+use saar_sys::lang::either;
 use std::sync::{Arc, RwLock};
 
 /// Дольше не читаем: сначала идут «Рабочий стол», «Загрузки», «Документы», и на большом диске своё к этому времени уже найдено.
@@ -88,12 +89,12 @@ pub fn forget() {
 fn read(app: &AppHandle) -> Search {
     let dirs = app.path();
     let known: Vec<(std::path::PathBuf, &str)> = [
-        (dirs.desktop_dir(), "Рабочий стол"),
-        (dirs.download_dir(), "Загрузки"),
-        (dirs.document_dir(), "Документы"),
-        (dirs.picture_dir(), "Изображения"),
-        (dirs.video_dir(), "Видео"),
-        (dirs.audio_dir(), "Музыка"),
+        (dirs.desktop_dir(), either("Рабочий стол", "Desktop")),
+        (dirs.download_dir(), either("Загрузки", "Downloads")),
+        (dirs.document_dir(), either("Документы", "Documents")),
+        (dirs.picture_dir(), either("Изображения", "Pictures")),
+        (dirs.video_dir(), either("Видео", "Videos")),
+        (dirs.audio_dir(), either("Музыка", "Music")),
     ]
     .into_iter()
     .filter_map(|(dir, label)| Some((dir.ok()?, label)))

@@ -28,6 +28,14 @@ pub struct Screen {
     pub levels: u32,
 }
 
+/// «Регион» Windows: страна («EE»), часы на 12 («6:05 PM») и американские меры — от них в английском Saar градусы и ветер.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Region {
+    pub country: String,
+    pub hours12: bool,
+    pub inches: bool,
+}
+
 /// Уведомление другой программы (мессенджер, почта, браузер). Хранится только в памяти.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Toast {
@@ -807,6 +815,9 @@ pub struct RecInfo {
     pub note: String,
 }
 
+/// Язык Saar и надписи, которые пишет сама программа.
+pub mod lang;
+
 /// Обновление из Releases на GitHub (чистая логика проверяется и на Linux).
 pub mod update;
 
@@ -907,7 +918,7 @@ pub use logi::peripherals;
 #[cfg(windows)]
 mod indic;
 #[cfg(windows)]
-pub use indic::{keyboard, lang_name, screens, set_screen};
+pub use indic::{keyboard, lang_name, region, screens, set_screen, windows_lang};
 #[cfg(windows)]
 mod toasts;
 #[cfg(windows)]
@@ -1113,6 +1124,8 @@ mod stub {
     pub fn quiet_profile(_want: Option<&str>) -> Result<String, String> { Err("только Windows".into()) }
     pub fn quiet_on() -> Result<bool, String> { Err("только Windows".into()) }
     pub fn quiet_off() -> Result<(), String> { Err("только Windows".into()) }
+    pub fn windows_lang() -> u16 { 0 }
+    pub fn region() -> Region { Region::default() }
     pub fn keyboard() -> (u16, bool) { (0, false) }
     pub fn lang_name(lang: u16) -> (String, String) { (format!("{lang:04X}"), String::new()) }
     pub fn screens() -> Vec<Screen> { Vec::new() }

@@ -111,13 +111,13 @@ function mixPlayerHTML() {
 const MIX_WORDS = {
   хром: 'chrome', гугл: 'chrome', эдж: 'msedge', едж: 'msedge', edge: 'msedge', фаерфокс: 'firefox', файрфокс: 'firefox', лиса: 'firefox', опера: 'opera', брейв: 'brave', браузер: 'chrome|msedge|firefox|opera|brave|vivaldi',
   дискорд: 'discord', діскорд: 'discord', дс: 'discord', телеграм: 'telegram', телега: 'telegram', вайбер: 'viber', вотсап: 'whatsapp', ватсап: 'whatsapp', зум: 'zoom', тимс: 'teams', скайп: 'skype',
-  спотифай: 'spotify', спотіфай: 'spotify', стим: 'steam', стім: 'steam', кс: 'cs2|csgo', кс2: 'cs2', дота: 'dota', террария: 'terraria', терария: 'terraria', терарія: 'terraria', майнкрафт: 'minecraft|javaw', обс: 'obs',
+  browser: 'chrome|msedge|firefox|opera|brave|vivaldi', google: 'chrome', cs: 'cs2|csgo', спотифай: 'spotify', спотіфай: 'spotify', стим: 'steam', стім: 'steam', кс: 'cs2|csgo', кс2: 'cs2', дота: 'dota', террария: 'terraria', терария: 'terraria', терарія: 'terraria', майнкрафт: 'minecraft|javaw', обс: 'obs',
 };
 function mixFind(raw) {
   const q = raw.trim().toLowerCase(), list = S.mix ? S.mix.list : [];
   if (/^(?:музык[аиу]|музик[аиу]|плеера?|песн[яи]|music|player)$/.test(q)) return mixPlayer();
   if (/^(?:игр[аыу]|гр[аиу]|game)$/.test(q)) return S.gameExe ? list.find((a) => mixExe(a) === S.gameExe.toLowerCase()) : null;
-  if (/^(?:систем[аыу]|windows|виндовс|винда|уведомлени[яй])$/.test(q)) return list.find((a) => !a.key);
+  if (/^(?:систем[аыу]|windows|system|notifications?|виндовс|винда|уведомлени[яй])$/.test(q)) return list.find((a) => !a.key);
   const words = MIX_WORDS[q] ? MIX_WORDS[q].split('|') : [q, swapLayout(q)].filter((w) => w.length > 1);
   const score = (a) => Math.min(...words.map((w) => {
     const exe = mixExe(a).replace(/\.exe$/, ''), n = a.name.toLowerCase();
@@ -131,7 +131,7 @@ function mixQuick(t) {
   if ((m = t.match(/^(?:громкость|гучність|звук|volume)\s+([^\d%][^%]*?)\s+(\d{1,3})\s*%?$/i))) { who = m[1]; v = +m[2]; }
   else if ((m = t.match(/^(?:громкость|гучність|звук|volume)\s+(\d{1,3})\s*%?\s+([^\d%].*)$/i))) { who = m[2]; v = +m[1]; }
   else if ((m = t.match(/^(музыка|музика|music)\s+(\d{1,3})\s*%?$/i))) { who = m[1]; v = +m[2]; }
-  else if ((m = t.match(/^(?:без звука|без звуку|выключи звук|вимкни звук|mute)\s+(.{2,})$/i))) who = m[1];
+  else if ((m = t.match(/^(?:без звука|без звуку|выключи звук|вимкни звук|(?:un)?mute)\s+(.{2,})$/i))) who = m[1];
   else return null;
   if (!S.mix || Date.now() - mixAt > 3000) loadMix(askShow);
   if (!S.mix) return { kind: 'mix', ic: 'volume', text: 'Слушаю программы…', hint: '' };

@@ -1,6 +1,7 @@
 //! Запись экрана в MP4: картинка главного монитора с курсором (H.264) и, по желанию, звук системы (AAC).
 //! Кодирует Media Foundation — на видеокарте, если она умеет, иначе процессором.
-use crate::RecInfo;
+use crate::lang::either;
+use crate::{say, RecInfo};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -36,7 +37,7 @@ pub struct Recorder {
 impl Recorder {
     pub fn stop(self) -> Result<RecInfo, String> {
         self.stop.store(true, Ordering::Relaxed);
-        self.done.recv_timeout(Duration::from_secs(30)).map_err(|_| "запись не завершилась".to_string())?
+        self.done.recv_timeout(Duration::from_secs(30)).map_err(|_| say!("запись не завершилась", "the recording did not finish"))?
     }
 }
 
@@ -53,7 +54,7 @@ pub fn rec_start(path: &str, fps: u32, audio: bool) -> Result<Recorder, String> 
         }
         let _ = done_tx.send(result);
     });
-    ready.recv_timeout(Duration::from_secs(10)).map_err(|_| "запись не запустилась".to_string())??;
+    ready.recv_timeout(Duration::from_secs(10)).map_err(|_| say!("запись не запустилась", "the recording did not start"))??;
     Ok(Recorder { stop, done })
 }
 
@@ -117,22 +118,22 @@ struct Loopback {
 }
 
 unsafe fn loopback() -> Result<Loopback, String> {
-    let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(err("звук"))?;
-    let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).map_err(err("устройство звука"))?;
-    let client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(err("звук: клиент"))?;
-    let format = client.GetMixFormat().map_err(err("звук: формат"))?;
+    let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(err(either("звук", "sound")))?;
+    let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).map_err(err(either("устройство звука", "sound device")))?;
+    let client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(err(either("звук: клиент", "sound: client")))?;
+    let format = client.GetMixFormat().map_err(err(either("звук: формат", "sound: format")))?;
     let (rate, channels, bits, tag) = ((*format).nSamplesPerSec, (*format).nChannels as usize, (*format).wBitsPerSample, (*format).wFormatTag);
     let started = client
         .Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 10_000_000, 0, format, None)
-        .map_err(err("звук: запуск"));
+        .map_err(err(either("звук: запуск", "sound: starting")));
     CoTaskMemFree(Some(format as *const _));
     started?;
     // AAC умеет только 44,1 и 48 кГц; 32 бита в общем режиме — это числа с плавающей точкой.
     if !matches!(rate, 44_100 | 48_000) || channels == 0 || !matches!(bits, 16 | 32) {
-        return Err(format!("звук: формат {rate} Гц, {channels} кан., {bits} бит, тег {tag:#x} не подходит"));
+        return Err(say!("звук: формат {rate} Гц, {channels} кан., {bits} бит, тег {tag:#x} не подходит", "sound: {rate} Hz, {channels} ch, {bits} bit, tag {tag:#x} is not supported"));
     }
-    let capture: IAudioCaptureClient = client.GetService().map_err(err("звук: захват"))?;
-    client.Start().map_err(err("звук: старт"))?;
+    let capture: IAudioCaptureClient = client.GetService().map_err(err(either("звук: захват", "sound: capture")))?;
+    client.Start().map_err(err(either("звук: старт", "sound: start")))?;
     Ok(Loopback { _client: client, capture, rate, channels, float: bits == 32 })
 }
 
@@ -184,15 +185,15 @@ unsafe fn record_inner(path: &str, fps: u32, with_audio: bool, stop: &AtomicBool
     let (wu, hu) = (w as u32, h as u32);
 
     let mut attrs: Option<IMFAttributes> = None;
-    MFCreateAttributes(&mut attrs, 2).map_err(err("настройки"))?;
-    let attrs = attrs.ok_or("настройки: пусто")?;
+    MFCreateAttributes(&mut attrs, 2).map_err(err(either("настройки", "settings")))?;
+    let attrs = attrs.ok_or(either("настройки: пусто", "settings: empty"))?;
     let _ = attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1);
-    let writer = MFCreateSinkWriterFromURL(&HSTRING::from(path), None, &attrs).map_err(err("файл"))?;
+    let writer = MFCreateSinkWriterFromURL(&HSTRING::from(path), None, &attrs).map_err(err(either("файл", "file")))?;
 
     // ~0,1 бита на точку: 1080p при 30 к/с — около 6 Мбит/с, чётко и не огромно.
     let bitrate = ((wu as u64 * hu as u64 * fps as u64) / 10).clamp(2_000_000, 24_000_000) as u32;
-    let video = writer.AddStream(&video_type(&MFVideoFormat_H264, wu, hu, fps, Some(bitrate)).map_err(err("видео"))?).map_err(err("видео: поток"))?;
-    writer.SetInputMediaType(video, &video_type(&MFVideoFormat_RGB32, wu, hu, fps, None).map_err(err("видео: вход"))?, None).map_err(err("видео: формат"))?;
+    let video = writer.AddStream(&video_type(&MFVideoFormat_H264, wu, hu, fps, Some(bitrate)).map_err(err(either("видео", "video")))?).map_err(err(either("видео: поток", "video: stream")))?;
+    writer.SetInputMediaType(video, &video_type(&MFVideoFormat_RGB32, wu, hu, fps, None).map_err(err(either("видео: вход", "video: input")))?, None).map_err(err(either("видео: формат", "video: format")))?;
 
     // Звук — по желанию; если не вышло, пишем без него и говорим почему.
     let mut audio_note = String::new();
@@ -205,7 +206,7 @@ unsafe fn record_inner(path: &str, fps: u32, with_audio: bool, stop: &AtomicBool
                 match stream {
                     Ok(s) => Some((lb, s)),
                     Err(e) => {
-                        audio_note = format!("звук: кодер {e}");
+                        audio_note = say!("звук: кодер {e}", "sound: encoder {e}");
                         None
                     }
                 }
@@ -219,7 +220,7 @@ unsafe fn record_inner(path: &str, fps: u32, with_audio: bool, stop: &AtomicBool
         None
     };
 
-    writer.BeginWriting().map_err(err("начало записи"))?;
+    writer.BeginWriting().map_err(err(either("начало записи", "starting to write")))?;
 
     // Кадр — в DIB-секцию «снизу вверх»: именно так Media Foundation ждёт RGB32 по умолчанию.
     let screen = GetDC(None);
@@ -243,7 +244,7 @@ unsafe fn record_inner(path: &str, fps: u32, with_audio: bool, stop: &AtomicBool
             let _ = DeleteDC(mem);
             ReleaseDC(None, screen);
             let _ = writer.Finalize();
-            return Err("кадр: память".into());
+            return Err(say!("кадр: память", "frame: memory"));
         }
     };
     let old = SelectObject(mem, section);
@@ -274,7 +275,7 @@ unsafe fn record_inner(path: &str, fps: u32, with_audio: bool, stop: &AtomicBool
         let _ = GdiFlush();
         let pixels = std::slice::from_raw_parts(bits as *const u8, frame_len);
         if let Err(e) = write(&writer, video, pixels, t, frame_time) {
-            failure = Some(format!("кадр {frames}: {e}"));
+            failure = Some(say!("кадр {frames}: {e}", "frame {frames}: {e}"));
             break;
         }
         frames += 1;
@@ -311,7 +312,7 @@ unsafe fn record_inner(path: &str, fps: u32, with_audio: bool, stop: &AtomicBool
     let _ = DeleteObject(section);
     let _ = DeleteDC(mem);
     ReleaseDC(None, screen);
-    let finished = writer.Finalize().map_err(err("сохранение"));
+    let finished = writer.Finalize().map_err(err(either("сохранение", "saving")));
     if let Some(f) = failure {
         return Err(f);
     }

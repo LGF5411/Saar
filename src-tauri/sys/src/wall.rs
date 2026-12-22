@@ -1,4 +1,5 @@
 //! Телефон по домашнему Wi-Fi: адрес этого ПК в домашней сети и разрешение брандмауэра Windows.
+use crate::lang::either;
 use crate::phone::{Adapter, PORTS};
 use std::net::Ipv4Addr;
 use windows::core::{Result, BSTR};
@@ -13,7 +14,8 @@ use windows::Win32::NetworkManagement::WindowsFirewall::{
 use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN, SOCKET_ADDRESS};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 
-/// Правило в брандмауэре — под этим именем его видно в «Мониторе брандмауэра Защитника Windows».
+/// Правило в брандмауэре — под этим именем его видно в «Мониторе брандмауэра Защитника Windows». По имени правило и ищется, поэтому
+/// оно одно на оба языка: сменил язык — разрешать заново не нужно.
 const RULE: &str = "Saar: телефон по Wi-Fi";
 const TCP: i32 = 6;
 
@@ -131,7 +133,10 @@ pub fn phone_wall_open(exe: &str) -> std::result::Result<(), u32> {
             }
             let rule: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER)?;
             rule.SetName(&BSTR::from(RULE))?;
-            rule.SetDescription(&BSTR::from("Файлы и текст с телефона: страница Saar видна только в домашней сети и только по коду с экрана."))?;
+            rule.SetDescription(&BSTR::from(either(
+                "Файлы и текст с телефона: страница Saar видна только в домашней сети и только по коду с экрана.",
+                "Files and text from a phone: the Saar page is visible only on your home network and only with the code on the screen.",
+            )))?;
             rule.SetApplicationName(&BSTR::from(exe))?;
             rule.SetProtocol(TCP)?;
             rule.SetLocalPorts(&BSTR::from(ports()))?;

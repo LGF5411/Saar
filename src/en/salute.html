@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Saar</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  #night { position: fixed; inset: 0; background: linear-gradient(rgba(5, 7, 20, 0.66), rgba(5, 7, 20, 0.86)); opacity: 0; transition: opacity 1.1s ease; }
+  #night.on { opacity: 1; }
+  #sky, #glow { position: fixed; left: 0; top: 0; }
+  #sky { image-rendering: pixelated; }
+</style>
+<script src="../season.js"></script>
+</head>
+<body>
+<div id="night"></div>
+<canvas id="glow"></canvas>
+<canvas id="sky"></canvas>
+<script src="../bug.js"></script>
+<script>
+'use strict';
+const T = window.__TAURI__ || null;
+const invoke = (cmd, args) => (T ? T.core.invoke(cmd, args) : Promise.resolve(null));
+const qs = new URLSearchParams(location.search);
+const night = document.getElementById('night'), sky = document.getElementById('sky'), g = sky.getContext('2d');
+// Сияние вокруг искр: та же картинка, сжатая ещё в 6 раз и растянутая уже со сглаживанием.
+const glow = document.getElementById('glow'), gg = glow.getContext('2d');
+
+/* ---------- небо из клеток ---------- */
+let CELL, W, H, img, px;
+function fit() {
+  CELL = Math.max(3, Math.round(Math.min(innerWidth, innerHeight) / 270));
+  W = Math.ceil(innerWidth / CELL); H = Math.ceil(innerHeight / CELL);
+  sky.width = W; sky.height = H;
+  sky.style.width = W * CELL + 'px'; sky.style.height = H * CELL + 'px';
+  glow.width = Math.ceil(W / 6); glow.height = Math.ceil(H / 6);
+  glow.style.width = glow.width * 6 * CELL + 'px'; glow.style.height = glow.height * 6 * CELL + 'px';
+  img = g.createImageData(W, H); px = img.data;
+}
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const COLORS = ['#ffb340', '#7ee0b5', '#9ec0ff', '#ff8f7e', '#ff7e9b', '#c9a6ff'].map(rgb);
+const GOLD = rgb('#ffc861'), WHITE = [255, 255, 255], CORAL = rgb('#f0a07c');
+function dot(x, y, c, a) {
+  x = x | 0; y = y | 0;
+  if (x < 0 || y < 0 || x >= W || y >= H) return;
+  const i = (y * W + x) * 4, al = a * 255;
+  if (al <= px[i + 3]) return;
+  px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = al;
+}
+
+/* ---------- искры и ракеты ---------- */
+// Искра летит и тормозит о воздух (k), потом её тянет вниз (gr); hold — сколько фигура держится, не падая.
+let sparks = [], rockets = [];
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (list) => list[(Math.random() * list.length) | 0];
+const spark = (x, y, vx, vy, c, life, o) => sparks.push({ x, y, vx, vy, c, life, t: 0, k: 2.2, gr: 26, hold: 0, tw: 0, pop: 0, ...o });
+
+const BURST = {
+  // Шар: скорость по проекции сферы, поэтому середина плотная, а край ровный.
+  ball(x, y, c, s = 1) {
+    const second = Math.random() < 0.5 ? WHITE : pick(COLORS);
+    for (let i = 0; i < 170 * s; i++) {
+      const a = rnd(0, 6.283), z = Math.sqrt(1 - Math.random() ** 2), v = rnd(0.92, 1.05) * 128 * s * z;
+      spark(x, y, Math.cos(a) * v, Math.sin(a) * v, i % 4 ? c : second, rnd(1.2, 2.1), { tw: i % 5 === 0 ? 1 : 0, pop: i % 9 === 0 ? 1 : 0 });
+    }
+  },
+  ring(x, y, c, s = 1) {
+    const tilt = rnd(0.35, 0.8), turn = rnd(-0.5, 0.5);
+    for (let i = 0; i < 84; i++) {
+      const a = (i / 84) * 6.283, u = Math.cos(a) * 138 * s, w = Math.sin(a) * 138 * s * tilt;
+      spark(x, y, u * Math.cos(turn) - w * Math.sin(turn), u * Math.sin(turn) + w * Math.cos(turn), c, rnd(1.4, 1.8), {});
+    }
+    BURST.ball(x, y, WHITE, 0.45);
+  },
+  // Ива: золото долго стекает вниз.
+  willow(x, y, c, s = 1) {
+    for (let i = 0; i < 150 * s; i++) {
+      const a = rnd(0, 6.283), v = 104 * s * Math.sqrt(Math.random());
+      spark(x, y, Math.cos(a) * v, Math.sin(a) * v - 12, GOLD, rnd(2, 3.1), { k: 1.5, gr: 22, tw: 1 });
+    }
+  },
+  // Фигура из клеток: каждая искра долетает до своего места, фигура держится и осыпается.
+  shape(x, y, cells, size, hold) {
+    const k = 4.2, n = Math.max(2, Math.round(size * 0.62));
+    cells.forEach(([cx, cy, c]) => {
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const tx = (cx + (i + 0.5) / n) * size, ty = (cy + (j + 0.5) / n) * size;
+        spark(x, y, tx * k, ty * k, c, hold + rnd(0.7, 1.5), { k, gr: 30, hold: hold + rnd(0, 0.25), tw: 0 });
+      }
+    });
+    for (let i = 0; i < 40; i++) { const a = rnd(0, 6.283); spark(x, y, Math.cos(a) * 120, Math.sin(a) * 120, WHITE, rnd(0.4, 0.8), { tw: 1 }); }
+  },
+};
+// Рисунки фигур: клетки от центра.
+const centered = (rows, ink) => {
+  const w = Math.max(...rows.map((r) => r.length)), h = rows.length, out = [];
+  rows.forEach((r, y) => [...r].forEach((c, x) => { if (ink[c]) out.push([x - w / 2, y - h / 2, ink[c]]); }));
+  return out;
+};
+const DIGITS = {
+  0: ['.###.', '#...#', '#..##', '#.#.#', '##..#', '#...#', '.###.'], 1: ['..#..', '.##..', '..#..', '..#..', '..#..', '..#..', '.###.'],
+  2: ['.###.', '#...#', '....#', '..##.', '.#...', '#....', '#####'], 3: ['####.', '....#', '....#', '.###.', '....#', '....#', '####.'],
+  4: ['#...#', '#...#', '#...#', '#####', '....#', '....#', '....#'], 5: ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'],
+  6: ['.###.', '#....', '#....', '####.', '#...#', '#...#', '.###.'], 7: ['#####', '....#', '...#.', '..#..', '..#..', '.#...', '.#...'],
+  8: ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'], 9: ['.###.', '#...#', '#...#', '.####', '....#', '....#', '.###.'],
+};
+function yearCells(year) {
+  const rows = Array.from({ length: 7 }, (_, y) => String(year).split('').map((d) => DIGITS[d][y]).join('.'));
+  return centered(rows, { '#': GOLD });
+}
+// Жучок в шапке: тот же рисунок, что в островке; глаза остаются тёмными просветами.
+function bugCells() {
+  const rows = [...BUG_HAT.slice(0, 4), BUG_HAT[4], ...BUG_BODY.slice(3)].map((r) => [...r]);
+  [[3, 4], [3, 5], [7, 4], [7, 5]].forEach(([x, y]) => { rows[y + 2][x] = '.'; });
+  return centered(rows.map((r) => r.join('')), { X: CORAL, r: rgb('#ff5a5d'), s: rgb('#d2303a'), f: WHITE, h: rgb('#cfdaf0') });
+}
+const TREE = centered(['.....g.....', '....gGg....', '.....a.....', '....aaa....', '...aabaa...', '.....a.....', '...aaaaa...', '..abaaaca..', '....aaa....', '..aacaaaa..', '.aaaaabaaa.', 'abaaaaaaaca', '.....t.....', '.....t.....'],
+  { a: rgb('#4fcf8f'), g: GOLD, G: WHITE, b: rgb('#ff7e9b'), c: rgb('#9ec0ff'), t: rgb('#c08a5a') });
+
+function rocket(x, y, burst) {
+  const T0 = rnd(0.85, 1.05), x0 = x + rnd(-0.06, 0.06) * W;
+  rockets.push({ x0, x, y, t: 0, T0, burst });
+}
+function stepRocket(r, dt) {
+  r.t += dt;
+  const p = Math.min(1, r.t / r.T0), e = 1 - (1 - p) ** 2.4;      // быстро вверх, у вершины замирает
+  const x = r.x0 + (r.x - r.x0) * p, y = H + (r.y - H) * e;
+  dot(x, y, WHITE, 1); dot(x, y + 1, GOLD, 0.9);
+  if (Math.random() < dt * 60) spark(x, y + 2, rnd(-5, 5), rnd(4, 16), GOLD, rnd(0.25, 0.55), { k: 1, gr: 8, tw: 1 });
+  if (p < 1) return true;
+  for (let i = -2; i <= 2; i++) { dot(r.x + i, r.y, WHITE, 1); dot(r.x, r.y + i, WHITE, 1); }
+  r.burst(r.x, r.y);
+  return false;
+}
+function step(dt) {
+  // Следы: прежние клетки гаснут, а не стираются сразу.
+  const fade = Math.exp(-dt * 7.5);
+  for (let i = 3; i < px.length; i += 4) if (px[i]) px[i] = px[i] < 10 ? 0 : px[i] * fade;
+  rockets = rockets.filter((r) => stepRocket(r, dt));
+  const more = [];
+  sparks = sparks.filter((s) => {
+    s.t += dt;
+    if (s.t >= s.life) {
+      if (s.pop) for (let i = 0; i < 4; i++) more.push([s.x, s.y]);
+      return false;
+    }
+    const drag = Math.exp(-s.k * dt);
+    s.vx *= drag; s.vy *= drag;
+    if (s.t > s.hold) s.vy += s.gr * dt;
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    const left = 1 - Math.max(0, s.t - s.hold) / (s.life - s.hold);
+    let a = Math.min(1, left * 1.7);
+    if (s.tw && Math.random() < 0.35) a *= 0.35;
+    dot(s.x, s.y, s.t < 0.09 ? WHITE : s.c, a);
+    return true;
+  });
+  more.forEach(([x, y]) => spark(x, y, rnd(-22, 22), rnd(-22, 22), WHITE, rnd(0.15, 0.35), { tw: 1 }));
+  g.putImageData(img, 0, 0);
+  gg.clearRect(0, 0, glow.width, glow.height);
+  gg.globalAlpha = 0.75;
+  gg.drawImage(sky, 0, 0, W / 6, H / 6);
+}
+
+/* ---------- сценарий ---------- */
+let start = 0, last = 0, plan = [], done = false;
+function script(year, top) {
+  // Фигуры рисуются ниже островка, под его карточкой; обычные залпы — по всему небу.
+  const free = Math.min(0.6, top / innerHeight), mid = free + (1 - free) * 0.46;
+  const at = (t, x, y, kind, size) => plan.push([t, () => rocket(x * W, y * H, (rx, ry) => BURST[kind](rx, ry, pick(COLORS), size))]);
+  const figure = (t, x, y, cells, across, hold) => plan.push([t, () => rocket(x * W, y * H, (rx, ry) => {
+    const wide = Math.max(...cells.map((c) => Math.abs(c[0]))) * 2, high = Math.max(...cells.map((c) => Math.abs(c[1]))) * 2;
+    BURST.shape(rx, ry, cells, Math.max(2, Math.min((across * W) / wide, ((1 - free) * 0.78 * H) / high)), hold);
+  })]);
+  at(0.5, 0.2, 0.34, 'ball', 1); at(0.9, 0.8, 0.3, 'ball', 1); at(1.7, 0.36, 0.52, 'ring', 0.8); at(2.2, 0.66, 0.5, 'ball', 0.8);
+  at(3, 0.12, 0.3, 'willow', 1); at(3.3, 0.88, 0.34, 'willow', 1);
+  figure(4.2, 0.5, mid, bugCells(), 0.3, 1.9);
+  at(5.6, 0.16, 0.5, 'ring', 0.9); at(5.9, 0.84, 0.46, 'ring', 0.9); at(6.9, 0.26, 0.28, 'ball', 0.9); at(7.3, 0.76, 0.3, 'ball', 0.9);
+  figure(8, 0.24, mid, TREE, 0.19, 1.7); figure(8.3, 0.76, mid, TREE, 0.19, 1.7);
+  at(9.6, 0.5, 0.56, 'willow', 1.1);
+  figure(11.4, 0.5, mid, yearCells(year), 0.5, 3);
+  at(12.4, 0.1, 0.3, 'ball', 0.9); at(12.7, 0.9, 0.3, 'ball', 0.9); at(13.8, 0.14, 0.62, 'ring', 0.7); at(14.1, 0.86, 0.6, 'ring', 0.7);
+  for (let i = 0; i < 13; i++) at(15.6 + i * 0.2, 0.08 + 0.84 * ((i * 0.618) % 1), rnd(0.22, 0.6), i % 4 === 3 ? 'willow' : i % 3 ? 'ball' : 'ring', rnd(0.8, 1.1));
+  plan.sort((a, b) => a[0] - b[0]);
+}
+const LAST = 19.6;       // с этой секунды небо светлеет, через полторы — конец
+function frame(now) {
+  if (!start) { start = last = now; night.classList.add('on'); }
+  const t = (now - start) / 1000, dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  while (plan.length && plan[0][0] <= t) plan.shift()[1]();
+  step(dt);
+  if (t > LAST) night.classList.remove('on');
+  if (t > LAST + 1.6 && !done) { done = true; invoke('salute_end'); window.parent !== window && window.parent.postMessage('salute-end', '*'); return; }
+  requestAnimationFrame(frame);
+}
+(async () => {
+  const info = (await invoke('salute_info').catch(() => null)) || [];
+  fit();
+  script(info[0] || +qs.get('year') || NY.year(), info[1] || +qs.get('top') || 60);
+  const at = +qs.get('at');      // просмотр в браузере: ?at=5.2 — сразу кадр этой секунды
+  if (at) {
+    night.style.transition = 'none'; night.classList.add('on');
+    for (let t = 0; t < at; t += 1 / 60) { while (plan.length && plan[0][0] <= t) plan.shift()[1](); step(1 / 60); }
+    return;
+  }
+  await invoke('salute_show');
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

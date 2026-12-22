@@ -17,7 +17,7 @@ function pretend([world, saved, base]) {
   const W = window.W = Object.assign({ notes: [], calls: [], all: [], sent: [], handlers: {}, ok: true, words: true }, world);
   W.emit = (name, payload) => (W.handlers[name] || []).forEach((fn) => fn({ payload }));
   const answers = {
-    boot: () => ({ version: '0.37.0' }),
+    boot: () => ({ version: '0.37.0', region: W.region }),
     note: (a) => { W.notes.push(a.text); },
     copy_text: () => W.ok,
     // файлы в строке: W.files — что лежит на ПК, W.reading — имена ещё читаются, W.slow — сколько мс искать

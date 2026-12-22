@@ -326,14 +326,14 @@ const PACKED: &[&str] = &["zip", "rar", "7z", "tar", "gz"];
 impl Word {
     fn new(text: &str) -> Word {
         let kind = match text {
-            "фото" | "фотка" | "фотки" | "картинка" | "картинки" | "изображение" | "світлина" | "photo" | "image" | "picture" => Some(Kind::Any(PICTURES)),
-            "видео" | "ролик" | "фильм" | "відео" | "video" | "movie" => Some(Kind::Any(MOVIES)),
-            "музыка" | "песня" | "трек" | "аудио" | "музика" | "пісня" | "music" | "audio" => Some(Kind::Any(SOUNDS)),
-            "документ" | "документы" | "текст" | "word" | "ворд" | "document" => Some(Kind::Any(PAPERS)),
-            "таблица" | "таблиця" | "excel" | "эксель" | "table" => Some(Kind::Any(TABLES)),
-            "презентация" | "презентація" | "powerpoint" | "slides" => Some(Kind::Any(SLIDES)),
-            "архив" | "архів" | "archive" => Some(Kind::Any(PACKED)),
-            "папка" | "folder" => Some(Kind::Folder),
+            "фото" | "фотка" | "фотки" | "картинка" | "картинки" | "изображение" | "світлина" | "photo" | "photos" | "image" | "images" | "picture" | "pictures" | "pic" | "pics" => Some(Kind::Any(PICTURES)),
+            "видео" | "ролик" | "фильм" | "відео" | "video" | "videos" | "movie" | "movies" | "clip" | "film" => Some(Kind::Any(MOVIES)),
+            "музыка" | "песня" | "трек" | "аудио" | "музика" | "пісня" | "music" | "audio" | "song" | "songs" | "track" => Some(Kind::Any(SOUNDS)),
+            "документ" | "документы" | "текст" | "word" | "ворд" | "document" | "documents" | "docs" | "text" => Some(Kind::Any(PAPERS)),
+            "таблица" | "таблиця" | "excel" | "эксель" | "table" | "tables" | "spreadsheet" | "sheet" => Some(Kind::Any(TABLES)),
+            "презентация" | "презентація" | "powerpoint" | "slides" | "presentation" | "deck" => Some(Kind::Any(SLIDES)),
+            "архив" | "архів" | "archive" | "archives" => Some(Kind::Any(PACKED)),
+            "папка" | "folder" | "folders" => Some(Kind::Folder),
             _ => None,
         };
         Word { text: text.to_string(), kind }
@@ -414,9 +414,9 @@ pub fn roots(known: &[(PathBuf, &str)], home: Option<&Path>, drives: &[PathBuf])
     };
     known.iter().for_each(|(p, label)| add(p, 12, label.to_string()));
     if let Some(home) = home {
-        add(home, 6, "Папка пользователя".into());
+        add(home, 6, crate::say!("Папка пользователя", "Your folder"));
     }
-    drives.iter().for_each(|p| add(p, 0, format!("Диск {}", p.to_string_lossy().trim_end_matches([':', '\\', '/']))));
+    drives.iter().for_each(|p| add(p, 0, crate::say!("Диск {}", "Drive {}", p.to_string_lossy().trim_end_matches([':', '\\', '/']))));
     out
 }
 

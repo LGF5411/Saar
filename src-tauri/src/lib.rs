@@ -2,6 +2,8 @@
 //! Окно одно: прозрачное, поверх всех, прижато к верхнему краю экрана.
 //! Клики оно ловит только там, где нарисован островок (см. hit_loop).
 use base64::Engine;
+use saar_sys::lang::either;
+use saar_sys::say;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -191,6 +193,7 @@ fn boot() -> serde_json::Value {
         "demo": std::env::var("SAAR_DEMO").is_ok(),
         "selftest": std::env::var("SAAR_SELFTEST").is_ok(),
         "version": env!("CARGO_PKG_VERSION"),
+        "region": saar_sys::region(),
         // Проверка утра и вечера на GitHub: поздороваться сразу и показать итоги через полминуты.
         "dayTest": std::env::var("SAAR_DAY_TEST").is_ok(),
         // Проверка перерывов на GitHub: позвать размяться уже через 2,5 минуты за компьютером.
@@ -204,6 +207,59 @@ fn boot() -> serde_json::Value {
         // Проверка новогоднего отсчёта на GitHub: сделать вид, что до полуночи столько секунд (0 — как в жизни).
         "nyTest": std::env::var("SAAR_NY_TEST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
     })
+}
+
+/* ---------- язык ---------- */
+// Русский или английский. Выбор лежит в файле lang рядом с остальными настройками, страницы на английском — в src/en
+// (их из русских и словаря делает lang/build.js), а надписи самой программы — say! и either из lang.rs.
+
+fn lang_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    Some(app.path().app_config_dir().ok()?.join("lang"))
+}
+
+/// Язык при запуске: выбранный, а при самом первом — по языку Windows. У кого Saar стоял раньше 0.40, остаётся русский.
+/// SAAR_LANG — язык проверочного запуска, пока его не сменили в самом Saar.
+fn lang_start(app: &AppHandle, first_run: bool) {
+    let saved = lang_file(app).and_then(|file| std::fs::read_to_string(file).ok()).or_else(|| std::env::var("SAAR_LANG").ok());
+    let lang = match saved.as_deref().map(str::trim) {
+        Some("en") => "en",
+        Some("ru") => "ru",
+        _ if first_run => saar_sys::lang::fits(saar_sys::windows_lang()),
+        _ => "ru",
+    };
+    saar_sys::lang::speak_english(lang == "en");
+    if first_run {
+        let _ = lang_save(app, lang);
+    }
+    selftest(format!("lang {lang}"));
+}
+
+fn lang_save(app: &AppHandle, lang: &str) -> Result<(), String> {
+    let file = lang_file(app).ok_or("lang")?;
+    std::fs::create_dir_all(file.parent().unwrap_or(&file)).and_then(|()| std::fs::write(&file, lang)).map_err(|e| e.to_string())
+}
+
+/// Страница Saar на выбранном языке.
+fn page(file: &str) -> WebviewUrl {
+    WebviewUrl::App(if saar_sys::lang::english() { format!("en/{file}") } else { file.to_string() }.into())
+}
+
+/// Сменить язык: запомнить и открыть Saar заново. Идёт запись экрана — сначала её нужно закончить.
+#[tauri::command]
+fn set_lang(app: AppHandle, state: State<Shared>, lang: String) -> Result<(), String> {
+    if !["ru", "en"].contains(&lang.as_str()) {
+        return Err("lang".into());
+    }
+    if state.recorder.lock().unwrap().is_some() {
+        return Err(say!("сначала останови запись экрана", "stop the screen recording first"));
+    }
+    lang_save(&app, &lang)?;
+    selftest(format!("lang set {lang}"));
+    std::thread::spawn(move || {
+        wind_up(&app);
+        app.request_restart();
+    });
+    Ok(())
 }
 
 /// Сообщение из интерфейса в проверочный журнал.
@@ -281,7 +337,7 @@ fn mini_shell(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(shell) = app.get_webview_window("shell") {
         return Some(shell);
     }
-    WebviewWindowBuilder::new(app, "shell", WebviewUrl::App("shell.html".into()))
+    WebviewWindowBuilder::new(app, "shell", page("shell.html"))
         .title("Saar")
         .inner_size(MINI_SIZE.0, MINI_SIZE.1)
         .decorations(false)
@@ -504,7 +560,7 @@ fn snip_window(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(window) = app.get_webview_window("snip") {
         return Some(window);
     }
-    WebviewWindowBuilder::new(app, "snip", WebviewUrl::App("snip.html".into()))
+    WebviewWindowBuilder::new(app, "snip", page("snip.html"))
         .title("Saar")
         .decorations(false)
         .transparent(true)
@@ -621,7 +677,7 @@ fn salute(app: AppHandle, year: u32, top: f64) {
             return; // уже идёт
         }
         let mine = SALUTE_N.fetch_add(1, Ordering::Relaxed) + 1;
-        let built = WebviewWindowBuilder::new(&app, "salute", WebviewUrl::App("salute.html".into()))
+        let built = WebviewWindowBuilder::new(&app, "salute", page("salute.html"))
             .title("Saar")
             .decorations(false)
             .transparent(true)
@@ -1137,8 +1193,8 @@ static PIN_N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0
 
 /// Окно поверх всех: прозрачное, без рамки, на панели задач его нет. Само фокус не берёт: закреплённый снимок
 /// не должен перебивать того, кто печатает; окну с пометками фокус даёт mark_show.
-fn overlay(app: &AppHandle, label: &str, page: &str) -> Option<WebviewWindow> {
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+fn overlay(app: &AppHandle, label: &str, file: &str) -> Option<WebviewWindow> {
+    WebviewWindowBuilder::new(app, label, page(file))
         .title("Saar")
         .decorations(false)
         .transparent(true)
@@ -1235,7 +1291,7 @@ fn mark_done(app: AppHandle, request: tauri::ipc::Request) -> bool {
     if let Ok(dir) = app.path().picture_dir() {
         let dir = dir.join("Saar");
         let _ = std::fs::create_dir_all(&dir);
-        let file = dir.join(format!("Saar {} с пометками.png", stamp()));
+        let file = dir.join(say!("Saar {} с пометками.png", "Saar {} marked up.png", stamp()));
         if std::fs::write(&file, png).is_ok() {
             out.path = file.to_string_lossy().to_string();
         }
@@ -1815,10 +1871,10 @@ fn read_add(app: AppHandle) {
         selftest(format!("read add {result:?} en={en}"));
         let error = match result {
             _ if en => String::new(),
-            Err(1223) => "ты нажал «Нет», можно попробовать ещё раз".to_string(),
-            Ok(259) => "Windows всё ещё скачивает, загляни сюда позже".to_string(),
-            Ok(code) => format!("Windows не смогла его добавить (код {code:X})"),
-            Err(code) => format!("окно разрешения не открылось (код {code})"),
+            Err(1223) => say!("ты нажал «Нет», можно попробовать ещё раз", "you pressed No, you can try again"),
+            Ok(259) => say!("Windows всё ещё скачивает, загляни сюда позже", "Windows is still downloading, check back later"),
+            Ok(code) => say!("Windows не смогла его добавить (код {code:X})", "Windows could not add it (code {code:X})"),
+            Err(code) => say!("окно разрешения не открылось (код {code})", "the permission window did not open (code {code})"),
         };
         let _ = app.emit("read", serde_json::json!({ "en": en, "busy": false, "error": error }));
     });
@@ -1865,7 +1921,7 @@ fn island_unseen(app: &AppHandle, on: bool) -> bool {
 #[tauri::command(async)]
 fn rec_start(app: AppHandle, state: State<Shared>, audio: bool) -> Result<String, String> {
     if state.recorder.lock().unwrap().is_some() {
-        return Err("запись уже идёт".into());
+        return Err(say!("запись уже идёт", "a recording is already running"));
     }
     let dir = app.path().video_dir().map_err(|e| e.to_string())?.join("Saar");
     let _ = std::fs::create_dir_all(&dir);
@@ -1874,7 +1930,7 @@ fn rec_start(app: AppHandle, state: State<Shared>, audio: bool) -> Result<String
     let started = {
         let mut slot = state.recorder.lock().unwrap();
         if slot.is_some() {
-            return Err("запись уже идёт".into());
+            return Err(say!("запись уже идёт", "a recording is already running"));
         }
         saar_sys::rec_start(&path, 30, audio).map(|rec| *slot = Some(rec))
     };
@@ -1890,7 +1946,7 @@ fn rec_start(app: AppHandle, state: State<Shared>, audio: bool) -> Result<String
 /// Остановить запись и сохранить файл.
 #[tauri::command(async)]
 fn rec_stop(app: AppHandle, state: State<Shared>) -> serde_json::Value {
-    let Some(rec) = state.recorder.lock().unwrap().take() else { return serde_json::json!({ "ok": false, "error": "записи нет" }) };
+    let Some(rec) = state.recorder.lock().unwrap().take() else { return serde_json::json!({ "ok": false, "error": say!("записи нет", "nothing is being recorded") }) };
     let out = match rec.stop() {
         Ok(i) => {
             let size = std::fs::metadata(&i.path).map(|m| m.len()).unwrap_or(0);
@@ -1904,8 +1960,8 @@ fn rec_stop(app: AppHandle, state: State<Shared>) -> serde_json::Value {
     out
 }
 
-/// Выход из программы: идущую запись сначала сохранить, иначе файл останется битым; дни — тоже.
-fn finish_and_exit(app: &AppHandle) {
+/// Перед выходом: идущую запись экрана сохранить (иначе файл останется битым), «День в цифрах» — тоже, «Не беспокоить» вернуть, как было.
+fn wind_up(app: &AppHandle) {
     if let Some(rec) = app.state::<Shared>().recorder.lock().unwrap().take() {
         let _ = rec.stop();
     }
@@ -1918,6 +1974,10 @@ fn finish_and_exit(app: &AppHandle) {
         })
         .join();
     }
+}
+
+fn finish_and_exit(app: &AppHandle) {
+    wind_up(app);
     app.exit(0);
 }
 
@@ -2509,15 +2569,15 @@ fn perf_access() -> serde_json::Value {
 #[tauri::command(async)]
 fn perf_grant() -> serde_json::Value {
     let (Some(sid), Ok(exe)) = (saar_sys::user_sid(), std::env::current_exe()) else {
-        return serde_json::json!({ "ok": false, "error": "не удалось узнать учётную запись" });
+        return serde_json::json!({ "ok": false, "error": say!("не удалось узнать учётную запись", "could not read your Windows account") });
     };
     let result = saar_sys::run_elevated(&exe.to_string_lossy(), &format!("{PERF_ACCESS_ARG} {sid}"), 60_000);
     selftest(format!("perf grant {result:?}"));
     match result {
         Ok(0) => serde_json::json!({ "ok": true, "access": saar_sys::perf_access() }),
-        Ok(code) => serde_json::json!({ "ok": false, "error": format!("Windows не дала добавить в группу (код {code})") }),
+        Ok(code) => serde_json::json!({ "ok": false, "error": say!("Windows не дала добавить в группу (код {code})", "Windows did not let Saar join the group (code {code})") }),
         Err(1223) => serde_json::json!({ "ok": false, "cancelled": true }),
-        Err(code) => serde_json::json!({ "ok": false, "error": format!("окно разрешения не открылось (код {code})") }),
+        Err(code) => serde_json::json!({ "ok": false, "error": say!("окно разрешения не открылось (код {code})", "the permission window did not open (code {code})") }),
     }
 }
 
@@ -3788,7 +3848,7 @@ fn full_screen(app: &AppHandle, now: Option<saar_sys::Full>) {
         GameNow {
             pid: full.pid,
             exe: exe.clone(),
-            name: if path.is_empty() { "Игра".to_string() } else { saar_sys::app_name(&path) },
+            name: if path.is_empty() { say!("Игра", "Game") } else { saar_sys::app_name(&path) },
             monitor: full.monitor,
             since: same.map_or_else(Instant::now, |g| g.since),
             sure: same.is_some_and(|g| g.sure) || state.game_sure.load(Ordering::Relaxed) == full.pid,
@@ -3830,11 +3890,11 @@ fn full_screen(app: &AppHandle, now: Option<saar_sys::Full>) {
 }
 
 fn tray(app: &tauri::App) -> tauri::Result<()> {
-    let toggle = MenuItem::with_id(app, "toggle", "Спрятать / показать  (Ctrl+Shift+Пробел)", true, None::<&str>)?;
-    let claude = MenuItem::with_id(app, "claude", "Claude: открыть / закрыть  (Ctrl+Alt+Пробел)", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(app, "toggle", either("Спрятать / показать  (Ctrl+Shift+Пробел)", "Hide / show  (Ctrl+Shift+Space)"), true, None::<&str>)?;
+    let claude = MenuItem::with_id(app, "claude", either("Claude: открыть / закрыть  (Ctrl+Alt+Пробел)", "Claude: open / close  (Ctrl+Alt+Space)"), true, None::<&str>)?;
     let auto_on = app.autolaunch().is_enabled().unwrap_or(false);
-    let auto = CheckMenuItem::with_id(app, "auto", "Запускать вместе с Windows", true, auto_on, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Выйти из Saar", true, None::<&str>)?;
+    let auto = CheckMenuItem::with_id(app, "auto", either("Запускать вместе с Windows", "Start with Windows"), true, auto_on, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", either("Выйти из Saar", "Quit Saar"), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&toggle, &claude, &auto, &quit])?;
     let mut builder = TrayIconBuilder::new()
         .tooltip("Saar")
@@ -3912,7 +3972,7 @@ fn phone_open(app: AppHandle, hat: bool, items: Vec<PhoneItem>) -> serde_json::V
             Ok(dir) => dir.join("Saar"),
             Err(e) => return serde_json::json!({ "state": "error", "why": e.to_string() }),
         };
-        let page = include_str!("../../src/phone.html").replace("/*жучок*/", include_str!("../../src/bug.js")).replace("%HAT%", if hat { "1" } else { "" });
+        let page = if saar_sys::lang::english() { include_str!("../../src/en/phone.html") } else { include_str!("../../src/phone.html") }.replace("/*жучок*/", include_str!("../../src/bug.js")).replace("%HAT%", if hat { "1" } else { "" });
         let to = app.clone();
         let started = saar_sys::phone::Phone::start(saar_sys::phone::Setup {
             ip,
@@ -3966,14 +4026,14 @@ fn phone_close(state: State<Shared>) {
 #[tauri::command(async)]
 fn phone_grant() -> serde_json::Value {
     let exe = exe_path();
-    let result = saar_sys::run_elevated(&exe, PHONE_WALL_ARG, 60_000);
+    let result = saar_sys::run_elevated(&exe, &format!("{PHONE_WALL_ARG} {}", either("ru", "en")), 60_000);
     let wall = saar_sys::phone_wall(&exe);
     selftest(format!("phone grant {result:?} wall={wall}"));
     match result {
         Ok(0) if wall == "ok" => serde_json::json!({ "ok": true }),
-        Ok(code) => serde_json::json!({ "ok": false, "error": format!("Windows не дала разрешить (код {code:X})") }),
+        Ok(code) => serde_json::json!({ "ok": false, "error": say!("Windows не дала разрешить (код {code:X})", "Windows did not allow it (code {code:X})") }),
         Err(1223) => serde_json::json!({ "ok": false, "cancelled": true }),
-        Err(code) => serde_json::json!({ "ok": false, "error": format!("окно разрешения не открылось (код {code})") }),
+        Err(code) => serde_json::json!({ "ok": false, "error": say!("окно разрешения не открылось (код {code})", "the permission window did not open (code {code})") }),
     }
 }
 
@@ -3986,6 +4046,7 @@ pub fn run() {
         std::process::exit(saar_sys::add_english_reading() as i32);
     }
     if args.iter().any(|a| a == PHONE_WALL_ARG) {
+        saar_sys::lang::speak_english(args.iter().any(|a| a == "en"));
         std::process::exit(saar_sys::phone_wall_open(&exe_path()).err().map_or(0, |code| code.max(1) as i32));
     }
     if let Some(i) = args.iter().position(|a| a == PERF_ACCESS_ARG) {
@@ -4003,7 +4064,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            set_hit_rect, set_bar_rect, island_up, ready, boot, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
+            set_hit_rect, set_bar_rect, island_up, ready, boot, set_lang, note, media_control, focus_app, mini_toggle, mini_full, mini_close, mini_nav, mini_state, set_volume, power_action,
             running_apps, launch_app, typing, copy_text, mic_toggle, autostart, quit, dance, stats_watch,
             salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, is_game, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, app_sounds, set_app_sound, music_duck, music_back, windows_ducking, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
@@ -4037,15 +4098,19 @@ pub fn run() {
         .setup(|app| {
             std::sync::LazyLock::force(&coach::START);
             coach::faults_watch(app.handle());
+            let marker = app.path().app_config_dir().map(|dir| dir.join("first-run-done"));
+            let first_run = std::env::var("SAAR_SELFTEST").is_err() && marker.as_ref().is_ok_and(|file| !file.exists());
+            lang_start(app.handle(), first_run);
             // При самом первом запуске включить автозапуск; дальше решает галочка в трее.
-            if let Ok(dir) = app.path().app_config_dir() {
-                let marker = dir.join("first-run-done");
-                if !marker.exists() && std::env::var("SAAR_SELFTEST").is_err() {
-                    let _ = std::fs::create_dir_all(&dir);
-                    let _ = std::fs::write(&marker, "1");
-                    let _ = app.autolaunch().enable();
-                }
+            if let (true, Ok(file)) = (first_run, marker) {
+                let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+                let _ = std::fs::write(&file, "1");
+                let _ = app.autolaunch().enable();
             }
+            // Окно островка описано в tauri.conf.json, но открывается здесь: страница зависит от языка.
+            let mut island = app.config().app.windows[0].clone();
+            island.url = page("index.html");
+            WebviewWindowBuilder::from_config(app.handle(), &island)?.build()?;
 
             // Каждая клавиша — отдельно: если одна занята другой программой (Alt+Пробел — например, PowerToys Run),
             // остальные работают, а островок всё равно запускается.

@@ -64,7 +64,7 @@ pub fn free_games(country: &str) -> Found {
         list
     });
     let mut found = Found::default();
-    for (store, got) in [("epic", epic.join().unwrap_or_else(|_| Err("сбой".into()))), ("steam", steam)] {
+    for (store, got) in [("epic", epic.join().unwrap_or_else(|_| Err(crate::say!("сбой", "it failed")))), ("steam", steam)] {
         match got {
             Ok(list) => found.list.extend(list),
             Err(why) => {
@@ -80,8 +80,8 @@ pub fn free_games(country: &str) -> Found {
 /// Раздачи из ответа Epic: идущие и объявленные. Скидочные предложения из того же ответа пропускаются:
 /// «бесплатно» у Epic — это discountPercentage = 0 (платить 0 % цены).
 pub fn parse_epic(json: &str) -> Result<Vec<Free>, String> {
-    let v: Value = serde_json::from_str(json).map_err(|e| format!("ответ Epic не разобрался: {e}"))?;
-    let items = v["data"]["Catalog"]["searchStore"]["elements"].as_array().ok_or("в ответе Epic нет списка раздач")?;
+    let v: Value = serde_json::from_str(json).map_err(|e| crate::say!("ответ Epic не разобрался: {e}", "could not read the answer from Epic: {e}"))?;
+    let items = v["data"]["Catalog"]["searchStore"]["elements"].as_array().ok_or_else(|| crate::say!("в ответе Epic нет списка раздач", "Epic sent no list of free games"))?;
     let mut out: Vec<Free> = Vec::new();
     for item in items {
         let title = item["title"].as_str().unwrap_or("").trim();
@@ -162,8 +162,8 @@ pub fn parse_steam(json: &str) -> Result<Vec<Free>, String> {
 
 /// Строки поиска Steam: каждая — ссылка с номером игры, названием, скидкой и прежней ценой.
 fn steam_rows(json: &str, wanted: impl Fn(u32) -> bool) -> Result<Vec<Free>, String> {
-    let v: Value = serde_json::from_str(json).map_err(|e| format!("ответ Steam не разобрался: {e}"))?;
-    let html = v["results_html"].as_str().ok_or("в ответе Steam нет списка игр")?;
+    let v: Value = serde_json::from_str(json).map_err(|e| crate::say!("ответ Steam не разобрался: {e}", "could not read the answer from Steam: {e}"))?;
+    let html = v["results_html"].as_str().ok_or_else(|| crate::say!("в ответе Steam нет списка игр", "Steam sent no list of games"))?;
     let mut out: Vec<Free> = Vec::new();
     for row in html.split("<a ").skip(1) {
         // У наборов номеров несколько через запятую — это не одна игра.
