@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Saar</title>
+<style>
+/* Пометки на снимке (0.34): снимок остаётся на своём месте экрана, под ним — чёрная панель с инструментами.
+   Чем рисуется — marks.js; готовая картинка уходит в буфер и в «Изображения → Saar» или закрепляется поверх окон. */
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { font: 13px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #f5f5f7; user-select: none; -webkit-user-select: none; }
+svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); opacity: 0; transition: opacity 0.22s ease; }
+#stage { position: absolute; border-radius: 10px; opacity: 0; transform: scale(0.985); transition: opacity 0.2s ease, transform 0.42s cubic-bezier(0.2, 1.3, 0.3, 1);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.92), 0 22px 70px rgba(0, 0, 0, 0.55); }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+body.on #dim, body.on #stage { opacity: 1; transform: none; }
+#stage { cursor: crosshair; } #stage.move { cursor: move; } #stage[data-tool="text"]:not(.move) { cursor: text; }
+/* Панель */
+#bar { position: absolute; height: 60px; padding: 0 8px; border-radius: 30px; background: #000; display: flex; align-items: center; gap: 2px; white-space: nowrap; opacity: 0;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08); transition: opacity 0.2s ease; }
+body.on #bar { opacity: 1; animation: rise 0.46s cubic-bezier(0.2, 1.35, 0.3, 1) both; }
+@keyframes rise { from { transform: translateY(16px) scale(0.96); } to { transform: none; } }
+#bar button { position: relative; width: 44px; height: 44px; flex: none; padding: 0; border: 0; border-radius: 22px; background: none; color: #f5f5f7; font: inherit; display: grid; place-items: center; cursor: pointer; }
+#bar button:hover { background: rgba(255, 255, 255, 0.09); }
+#bar button:active svg, #bar .dot:active i { transform: scale(0.9); }
+#bar button:disabled { opacity: 0.32; pointer-events: none; }
+#bar button:focus-visible { outline: 2px solid #9ec0ff; outline-offset: -2px; }
+#tools { position: relative; display: flex; }
+/* Подсветка выбранного инструмента перетекает на новый */
+#glow { position: absolute; left: 0; top: 0; width: 44px; height: 44px; border-radius: 22px; background: #f5f5f7; transition: transform 0.42s cubic-bezier(0.25, 1.25, 0.35, 1); }
+#tools button[aria-pressed="true"] { color: #000; background: none; }
+#tools button { transition: color 0.18s ease; }
+#bar .sep { width: 1px; height: 24px; margin: 0 7px; background: rgba(255, 255, 255, 0.14); }
+#bar .dot { width: 34px; border-radius: 17px; }
+#bar .dot i { width: 18px; height: 18px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); transition: box-shadow 0.2s ease, transform 0.2s ease; }
+#bar .dot[aria-pressed="true"] i { box-shadow: 0 0 0 3px #000, 0 0 0 5px #f5f5f7; }
+#size i { border-radius: 50%; background: #f5f5f7; transition: width 0.2s ease, height 0.2s ease; }
+#bar #done { width: auto; padding: 0 16px 0 13px; display: flex; align-items: center; gap: 8px; background: #9ec0ff; color: #000; font-size: 13.5px; font-weight: 600; }
+#bar #done:hover { background: #b4ceff; }
+kbd { font: inherit; font-size: 11.5px; font-weight: 500; padding: 2px 7px; border-radius: 7px; background: rgba(0, 0, 0, 0.14); }
+/* Название под курсором */
+#hint { position: absolute; padding: 6px 11px; border-radius: 13px; background: #000; color: #f5f5f7; font-size: 12.5px; white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, 4px); transition: opacity 0.14s ease, transform 0.2s ease; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); }
+#hint.on { opacity: 1; transform: translate(-50%, 0); }
+#hint span { color: #a1a1a8; margin-left: 7px; }
+#say { position: absolute; top: 40px; left: 50%; translate: -50% 0; padding: 10px 16px; border-radius: 20px; background: #000; opacity: 0; transition: opacity 0.18s ease; pointer-events: none; }
+#say.on { opacity: 1; }
+/* Подпись, пока её пишут: тот же вид, что и готовая */
+#edit { position: absolute; display: none; outline: none; white-space: pre; box-sizing: border-box; min-width: 1ch; cursor: text; user-select: text; -webkit-user-select: text; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.65); }
+html.reduce-motion #stage, html.reduce-motion #glow, html.reduce-motion #bar, html.reduce-motion #hint { transition: none; animation: none !important; }
+</style>
+<script src="motion.js"></script>
+</head>
+<body>
+<div id="dim"></div>
+<div id="stage"><canvas id="pic"></canvas><canvas id="top"></canvas></div>
+<div id="edit" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="Текст подписи"></div>
+<div id="bar" role="toolbar" aria-label="Пометки"></div>
+<div id="hint"></div>
+<div id="say" role="status"></div>
+<script src="icons.js"></script>
+<script src="marks.js"></script>
+<script>
+const T = window.__TAURI__;
+const invoke = T ? T.core.invoke : async () => null;
+const $ = (id) => document.getElementById(id);
+const note = (text) => invoke('note', { text: 'mark ' + text });
+const stage = $('stage'), pic = $('pic'), top_ = $('top'), bar = $('bar'), edit = $('edit'), hint = $('hint');
+// Что где лежит в памяти: последний инструмент, цвет и толщина — с прошлого раза.
+const keep = (k, v) => { try { localStorage.setItem('saar.mark.' + k, JSON.stringify(v)); } catch {} };
+const kept = (k, d) => { try { const v = JSON.parse(localStorage.getItem('saar.mark.' + k)); return v == null ? d : v; } catch { return d; } };
+
+const TOOLS = [
+  ['arrow', 'Стрелка', '<path d="M5 19L18.5 5.5M9.5 5.2h9.3v9.3"/>'],
+  ['box', 'Рамка', '<rect x="4" y="5.5" width="16" height="13" rx="3"/>'],
+  ['pen', 'Карандаш', '<path d="M3.5 15.5c2.2-6 5.2-9.2 6.7-8.2 2.2 1.5-4 9.2-1.8 10.7 2 1.3 4.7-6.2 6.7-5 1.6 1-.8 4.5.9 5.3 1.2.6 3-.9 4.5-3.3"/>'],
+  ['text', 'Подпись', P.text],
+  ['num', 'Номер', '<circle cx="12" cy="12" r="8.5"/><path d="M10.3 9.4L12.5 8v8"/>'],
+  ['blur', 'Размыть: пароль, имя, почту', '<path d="M4 7.5h3M10.5 7.5h3M17 7.5h3M4 12h3M10.5 12h3M17 12h3M4 16.5h3M10.5 16.5h3M17 16.5h3" stroke-width="3"/>'],
+];
+const COLORS = [['#ff453a', 'Красный'], ['#ffd60a', 'Жёлтый'], ['#32d74b', 'Зелёный'], ['#0a84ff', 'Синий'], ['#ffffff', 'Белый']];
+const MIN = 2, MAX = 16;
+const glyph = (d, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24">${d}</svg>`;
+const UNDO = '<path d="M8.5 5L4.5 9l4 4"/><path d="M4.5 9H14a5.5 5.5 0 0 1 0 11h-3.5"/>';
+const PIN = '<path d="M9 3.5h6l-.8 6 3.3 3.3v1.7h-11v-1.7L9.8 9.5z"/><path d="M12 14.5v6"/>';
+
+let tool = kept('tool', 'arrow'), color = kept('color', COLORS[0][0]), size = kept('size', 5);
+if (!TOOLS.some((t) => t[0] === tool)) tool = 'arrow';
+let img = null, W = 0, H = 0, z = 1;      // z — сколько точек окна в точке снимка
+let marks = [], past = [], ahead = [], active = -1, busy = false, warned = 0;
+let drag = null;      // { m, from } — рисуем; { i, last } — двигаем
+let typing = null;    // { at, i } — подпись, которую пишут
+
+/* ---------- панель ---------- */
+bar.innerHTML = `<div id="tools"><i id="glow"></i>${TOOLS.map(([id, label, d], i) => `<button data-tool="${id}" data-hint="${label}" data-key="${i + 1}" aria-label="${label}">${glyph(d)}</button>`).join('')}</div>
+  <i class="sep"></i>${COLORS.map(([c, label]) => `<button class="dot" data-color="${c}" data-hint="${label}" aria-label="${label}" style="--c:${c}"><i></i></button>`).join('')}
+  <button id="size" data-hint="Толщина" data-key="колесо мыши" aria-label="Толщина"><i></i></button>
+  <button id="undo" data-hint="Отменить" data-key="Ctrl+Z" aria-label="Отменить">${glyph(UNDO)}</button><i class="sep"></i>
+  <button id="pin" data-hint="Закрепить поверх окон" data-key="P" aria-label="Закрепить поверх окон">${glyph(PIN)}</button>
+  <button id="done" data-hint="В буфер и в «Изображения → Saar»">${glyph(P.check, 17)}Готово <kbd>Enter</kbd></button>
+  <button id="close" data-hint="Закрыть без пометок" data-key="Esc" aria-label="Закрыть">${glyph(P.x, 19)}</button>`;
+function showBar() {
+  [...bar.querySelectorAll('[data-tool]')].forEach((b, i) => {
+    const on = b.dataset.tool === tool; b.setAttribute('aria-pressed', on);
+    if (on) $('glow').style.transform = `translateX(${i * 44}px)`;
+  });
+  bar.querySelectorAll('[data-color]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.color === color));
+  const d = 5 + size * 0.95; Object.assign($('size').firstElementChild.style, { width: d + 'px', height: d + 'px' });
+  $('undo').disabled = !past.length;
+  stage.dataset.tool = tool;
+}
+function placeBar() {
+  const r = stage.getBoundingClientRect(), w = bar.offsetWidth, h = 60, gap = 16;
+  let y = r.bottom + gap;
+  if (y + h > innerHeight - 12) y = r.top - gap - h;
+  if (y < 12) y = innerHeight - h - 20;      // снимок во весь экран: панель ложится на его нижний край
+  bar.style.left = Math.round(Math.min(Math.max(12, r.left + r.width / 2 - w / 2), innerWidth - w - 12)) + 'px';
+  bar.style.top = Math.round(y) + 'px';
+}
+bar.addEventListener('mouseover', (e) => {
+  const b = e.target.closest('[data-hint]');
+  if (!b) { hint.classList.remove('on'); return; }
+  hint.innerHTML = b.dataset.hint + (b.dataset.key ? `<span>${b.dataset.key}</span>` : '');
+  const r = b.getBoundingClientRect(), above = bar.offsetTop > 50, w = hint.offsetWidth / 2 + 8;
+  hint.style.left = Math.min(Math.max(w, r.left + r.width / 2), innerWidth - w) + 'px';
+  hint.style.top = (above ? bar.offsetTop - 38 : bar.offsetTop + 68) + 'px';
+  hint.classList.add('on');
+});
+bar.addEventListener('mouseleave', () => hint.classList.remove('on'));
+bar.addEventListener('mousedown', (e) => { if (typing) e.preventDefault(); });      // подпись не теряет курсор из-за кнопки
+bar.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.tool) pickTool(b.dataset.tool);
+  else if (b.dataset.color) pickColor(b.dataset.color);
+  else ({ size: () => setSize(size < 5 ? 5 : size < 9 ? 9 : 3), undo, pin: () => finish(true), done: () => finish(false), close: cancel })[b.id]();
+});
+function pickTool(t) { endText(); tool = t; active = -1; keep('tool', t); showBar(); paint(); }
+// Цвет и толщина меняют и то, что только что нарисовано, — не нужно рисовать заново.
+function pickColor(c) {
+  color = c; keep('color', c);
+  if (typing) styleEdit(); else if (marks[active] && marks[active].t !== 'blur') { save(); marks[active] = { ...marks[active], c }; }
+  showBar(); paint();
+}
+function setSize(n, quiet) {
+  size = Math.min(MAX, Math.max(MIN, n)); keep('size', size);
+  if (typing) styleEdit(); else if (marks[active] && marks[active].t !== 'blur') { if (!quiet) save(); marks[active] = { ...marks[active], s: thick() }; }
+  showBar(); paint();
+}
+const thick = () => size / z;      // толщина в точках снимка: на экране она одна и та же при любом увеличении
+
+/* ---------- рисование ---------- */
+let asked = false;
+function paint() { if (asked) return; asked = true; requestAnimationFrame(() => { asked = false; paintNow(); }); }
+function paintNow() {
+  const k = devicePixelRatio || 1, g = top_.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, top_.width, top_.height); g.setTransform(z * k, 0, 0, z * k, 0, 0); g.zoom = z * k;
+  marks.forEach((m, i) => { if (!(typing && typing.i === i)) Marks.draw(g, m); });
+  if (drag && drag.m) {
+    Marks.draw(g, drag.m);
+    if (drag.m.t === 'blur') { const r = Marks.rect(drag.m.a, drag.m.b); g.strokeStyle = '#fff'; g.lineWidth = 1.5 / z; g.strokeRect(r.x, r.y, r.w, r.h); }
+  }
+}
+const save = () => { past.push(marks.slice()); if (past.length > 100) past.shift(); ahead = []; };
+function undo() { if (typing) { dropText(); return; } if (!past.length) return; ahead.push(marks); marks = past.pop(); active = -1; showBar(); paint(); }
+function redo() { if (!ahead.length) return; past.push(marks); marks = ahead.pop(); active = -1; showBar(); paint(); }
+function add(m) { save(); marks = [...marks, m]; active = marks.length - 1; note(`add ${m.t} n=${marks.length}`); showBar(); paint(); }
+
+const at = (e) => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / z, (e.clientY - r.top) / z]; };
+const clampTo = (p) => [Math.min(W, Math.max(0, p[0])), Math.min(H, Math.max(0, p[1]))];
+const under = (p) => { for (let i = marks.length - 1; i >= 0; i--) if (Marks.hit(marks[i], p, 6 / z)) return i; return -1; };
+stage.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || busy) return;
+  e.preventDefault();
+  if (typing) { endText(); if (tool === 'text') return; }      // клик мимо подписи её заканчивает
+  const p = at(e), i = under(p);
+  stage.setPointerCapture(e.pointerId);
+  if (i >= 0) { active = i; drag = { i, last: p, moved: false }; return; }
+  if (tool === 'text') { drag = { text: p }; return; }
+  if (tool === 'num') { add({ t: 'num', at: p, n: 1 + Math.max(0, ...marks.filter((m) => m.t === 'num').map((m) => m.n)), c: color, s: thick() }); drag = { i: active, last: p, moved: true }; return; }
+  drag = { m: tool === 'pen' ? { t: 'pen', p: [p], c: color, s: thick() } : { t: tool, a: p, b: p, c: color, s: thick() } };
+});
+stage.addEventListener('pointermove', (e) => {
+  const p = at(e);
+  if (!drag) { stage.classList.toggle('move', under(p) >= 0); return; }
+  if (drag.m) {
+    const m = drag.m;
+    if (m.t === 'pen') { for (const q of e.getCoalescedEvents ? e.getCoalescedEvents() : [e]) { const v = at(q), l = m.p[m.p.length - 1]; if (Math.hypot(v[0] - l[0], v[1] - l[1]) > 1.5 / z) m.p.push(v); } }
+    else {
+      m.b = m.t === 'blur' ? clampTo(p) : p;
+      if (e.shiftKey && m.t === 'arrow') {      // Shift — ровно по 45°
+        const a = Math.round(Math.atan2(p[1] - m.a[1], p[0] - m.a[0]) / (Math.PI / 4)) * (Math.PI / 4), L = Math.hypot(p[0] - m.a[0], p[1] - m.a[1]);
+        m.b = [m.a[0] + Math.cos(a) * L, m.a[1] + Math.sin(a) * L];
+      }
+      if (m.t === 'blur') m.img = Marks.frost(pic, Marks.rect(m.a, m.b), W, H);
+    }
+    paint();
+  } else if (drag.last) {
+    const dx = p[0] - drag.last[0], dy = p[1] - drag.last[1];
+    if (!drag.moved && Math.hypot(dx, dy) < 3 / z) return;
+    if (!drag.moved) { save(); drag.moved = true; }
+    let m = Marks.move(marks[drag.i], dx, dy);
+    if (m.t === 'blur') m = { ...m, img: Marks.frost(pic, Marks.rect(m.a, m.b), W, H) };      // размытие закрывает то место, где лежит
+    marks = marks.map((x, i) => (i === drag.i ? m : x)); drag.last = p; paint();
+  }
+});
+stage.addEventListener('pointerup', () => {
+  const d = drag; drag = null;
+  if (!d) return;
+  if (d.m) { if (Marks.tiny(d.m, 6 / z)) paint(); else add(d.m); }
+  else if (d.text) startText(d.text);
+  else if (!d.moved && marks[d.i] && marks[d.i].t === 'text') startText(marks[d.i].at, d.i);      // клик по подписи — поправить
+  showBar();
+});
+stage.addEventListener('pointercancel', () => { drag = null; paint(); });
+addEventListener('wheel', (e) => { if (!e.ctrlKey) setSize(size - Math.sign(e.deltaY), true); }, { passive: true });
+
+/* ---------- подпись ---------- */
+function styleEdit() {
+  const m = { t: 'text', at: typing.at, text: edit.innerText || ' ', c: color, s: thick() }, b = Marks.textBox(m), r = stage.getBoundingClientRect();
+  Object.assign(edit.style, { left: r.left + b.x * z + 'px', top: r.top + b.y * z + 'px', padding: `${b.pad * z}px ${b.pad * 1.5 * z}px`, borderRadius: b.pad * 1.1 * z + 'px', minHeight: b.h * z + 'px',
+    background: color, color: Marks.ink(color), font: `600 ${b.size * z}px/${b.line * z}px ${Marks.FONT}`, display: 'block' });
+}
+function startText(p, i = -1) {
+  typing = { at: p, i };
+  if (i >= 0) { color = marks[i].c; size = Math.round(marks[i].s * z); }
+  edit.textContent = i >= 0 ? marks[i].text : '';
+  // Новая подпись встаёт серединой строки под курсор, а не под него.
+  if (i < 0) { const b = Marks.textBox({ text: ' ', at: p, s: thick() }); typing.at = [p[0] - b.pad * 1.5, p[1] - b.h / 2]; }
+  styleEdit(); showBar(); paint();
+  edit.focus(); const s = getSelection(); s.selectAllChildren(edit); s.collapseToEnd();
+}
+function dropText() { typing = null; edit.style.display = 'none'; edit.blur(); paint(); }
+function endText() {
+  if (!typing) return;
+  const { at: p, i } = typing, text = edit.innerText.replace(/\u00a0/g, ' ').replace(/\s+$/, '');
+  dropText();
+  const m = { t: 'text', at: p, text, c: color, s: thick() };
+  if (i >= 0) { save(); if (text.trim()) { marks = marks.map((x, n) => (n === i ? m : x)); active = i; } else { marks = marks.filter((_, n) => n !== i); active = -1; } showBar(); paint(); }
+  else if (text.trim()) add(m);
+}
+edit.addEventListener('input', styleEdit);
+
+/* ---------- клавиши ---------- */
+document.addEventListener('keydown', (e) => {
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (typing) {
+    if (e.key === 'Escape') { e.preventDefault(); dropText(); showBar(); }
+    else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); endText(); }
+    return;
+  }
+  if (e.key === 'Escape') cancelAsk();
+  else if (e.key === 'Enter' || (ctrl && (e.code === 'KeyC' || e.code === 'KeyS'))) { e.preventDefault(); finish(false); }
+  else if (ctrl && e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+  else if (ctrl && e.code === 'KeyY') { e.preventDefault(); redo(); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && marks[active]) { save(); marks = marks.filter((_, i) => i !== active); active = -1; showBar(); paint(); }
+  else if (!ctrl && e.code === 'KeyP') finish(true);
+  else if (!ctrl && /^Digit[1-6]$/.test(e.code)) pickTool(TOOLS[+e.code[5] - 1][0]);
+});
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+$('dim').addEventListener('mousedown', () => { if (typing) endText(); else if (!marks.length) cancel(); });
+
+/* ---------- готово, закрепить, закрыть ---------- */
+function say(text) { $('say').textContent = text; $('say').classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => $('say').classList.remove('on'), 2600); }
+// С пометками случайный Esc их не сотрёт: первый предупреждает, второй закрывает.
+function cancelAsk() {
+  if (marks.length && Date.now() - warned > 2600) { warned = Date.now(); say('Ещё раз Esc — закрыть без пометок'); return; }
+  cancel();
+}
+function cancel() { if (busy) return; document.body.classList.remove('on'); setTimeout(() => invoke('mark_cancel'), 140); note('cancel n=' + marks.length); }
+async function picture() {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.zoom = 1;
+  g.drawImage(pic, 0, 0); marks.forEach((m) => Marks.draw(g, m));
+  const blob = await new Promise((ok) => c.toBlob(ok, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+async function finish(pin) {
+  endText();
+  if (busy) return;
+  busy = true;
+  try {
+    const png = await picture(), r = stage.getBoundingClientRect(), k = devicePixelRatio || 1;
+    note(`${pin ? 'pin' : 'done'} n=${marks.length} png=${png.length}`);
+    if (!T) { window.result = png; document.body.classList.remove('on'); return; }
+    document.body.classList.remove('on');
+    const place = [r.left, r.top, r.width, r.height].map((v) => Math.round(v * k)).join(',');
+    const ok = await invoke(pin ? 'mark_pin' : 'mark_done', png, { headers: { 'x-place': place, 'x-marks': String(marks.length) } });
+    if (ok === false) throw new Error('не принято');
+  } catch (e) {
+    busy = false; document.body.classList.add('on'); say('Не получилось, попробуй ещё раз'); note('failed ' + e);
+  }
+}
+
+/* ---------- снимок на своём месте ---------- */
+function place(info) {
+  const k = devicePixelRatio || 1, mx = 48, my = 104;
+  const own = info.x != null && info.x >= 0;
+  // Свой снимок встаёт точь-в-точь туда, где его сняли; чужой или больше экрана — посередине, сколько влезет.
+  const room = Math.min((innerWidth - 2 * mx) * k / W, (innerHeight - 2 * my) * k / H);
+  const zoom = own ? 1 : room < 1 ? room : W < 420 && H < 260 ? Math.min(2, room) : 1;
+  z = zoom / k;
+  const w = W * z, h = H * z;
+  const x = own ? info.x / k : (innerWidth - w) / 2, y = own ? info.y / k : (innerHeight - h) / 2 - 20;
+  Object.assign(stage.style, { left: Math.round(x * k) / k + 'px', top: Math.max(own ? 0 : 24, Math.round(y * k) / k) + 'px', width: w + 'px', height: h + 'px' });
+  if (own && (w > innerWidth * 0.97 || h > innerHeight * 0.97)) stage.style.borderRadius = '0';
+  pic.width = W; pic.height = H; pic.getContext('2d').drawImage(img, 0, 0);
+  top_.width = Math.round(w * k); top_.height = Math.round(h * k);
+  placeBar();
+}
+async function load() {
+  const info = T ? await invoke('mark_info') : demoInfo();
+  if (!info) { invoke('mark_cancel'); return; }
+  if (T) {
+    const raw = await invoke('mark_image');
+    img = await createImageBitmap(new Blob([raw], { type: 'image/png' }));
+  } else img = info.canvas;
+  W = img.width; H = img.height;
+  showBar(); place(info); paintNow();
+  await (T ? invoke('mark_show') : null);
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('on')));
+  note(`open ${W}x${H} zoom=${z.toFixed(2)} own=${info.x != null && info.x >= 0}`);
+}
+addEventListener('resize', () => { if (img && !T) { place(demoInfo()); paint(); } });
+
+/* ---------- пример для просмотра в браузере: ?own — снимок на своём месте ---------- */
+function demoInfo() {
+  if (!demoInfo.c) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 860; c.height = 460;
+    g.fillStyle = '#f4f5f7'; g.fillRect(0, 0, 860, 460); g.fillStyle = '#fff'; g.fillRect(230, 0, 630, 460); g.fillStyle = '#e4e6ea'; g.fillRect(229, 0, 1, 460); g.fillRect(230, 63, 630, 1);
+    g.font = '600 17px "Segoe UI", system-ui'; g.fillStyle = '#1c1c1e'; g.fillText('Настройки аккаунта', 262, 39);
+    g.font = '15px "Segoe UI", system-ui';
+    ['Профиль', 'Безопасность', 'Уведомления', 'Подписка'].forEach((t, i) => { if (i === 1) { g.fillStyle = '#dfe8ff'; g.beginPath(); g.roundRect(14, 74 + i * 44, 200, 36, 8); g.fill(); } g.fillStyle = '#1c1c1e'; g.fillText(t, 30, 98 + i * 44); });
+    [['Почта', 'anna.petrova@example.com'], ['Пароль', 'Zima-2026-sneg'], ['Телефон', '+000 5555 0123']].forEach(([a, b], i) => { g.fillStyle = '#6b6b73'; g.fillText(a, 262, 118 + i * 58); g.fillStyle = '#1c1c1e'; g.fillText(b, 380, 118 + i * 58); });
+    g.fillStyle = '#2f6bff'; g.beginPath(); g.roundRect(262, 300, 178, 44, 10); g.fill(); g.fillStyle = '#fff'; g.font = '600 15px "Segoe UI", system-ui'; g.fillText('Сменить пароль', 292, 327);
+    demoInfo.c = c;
+  }
+  const own = new URLSearchParams(location.search).has('own');
+  return { canvas: demoInfo.c, x: own ? 420 : null, y: own ? 160 : null };
+}
+load();
+</script>
+</body>
+</html>

@@ -315,6 +315,14 @@ pub fn raise(hwnd: isize) {
     }
 }
 
+/// Передвинуть и изменить размер одним разом, не забирая фокус: по отдельности окно на миг дёргается.
+pub fn place_window(hwnd: isize, x: i32, y: i32, w: i32, h: i32) {
+    let hwnd = HWND(hwnd as _);
+    if !hwnd.0.is_null() {
+        let _ = unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE) };
+    }
+}
+
 fn shell_open(target: &str) {
     let target = HSTRING::from(target);
     unsafe {
