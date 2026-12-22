@@ -11,3 +11,6 @@ src/tr/bergamot.wasm
 
 # Снимки проверок страниц
 /*.png
+
+# Страница для скачивания, собранная node site/build.js
+/dist-site/

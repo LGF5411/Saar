@@ -1,0 +1,29 @@
+# Страница для скачивания Saar → GitHub Pages. Запускается только вручную: страница выходит наружу, когда хозяин сказал «да»
+# и выбрал в настройках репозитория Pages → Source → GitHub Actions.
+name: site
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: site
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.out.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node site/build.js dist-site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist-site
+      - id: out
+        uses: actions/deploy-pages@v4

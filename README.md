@@ -1,6 +1,12 @@
 # Saar
 
-Островок для Windows: чёрная капсула у верхнего края экрана поверх всех окон. Показывает то, что происходит сейчас, и делает частые вещи в одно нажатие.
+Островок для Windows: чёрная капсула у верхнего края экрана поверх всех окон. Показывает то, что происходит сейчас, и делает частые вещи в одно нажатие. На русском и английском. [In English](#in-english)
+
+**[Скачать Saar-setup.exe](https://github.com/LGF5411/Saar/releases/latest/download/Saar-setup.exe)** — всегда последняя версия, около 5 МБ, Windows 10 и 11.
+
+Платной цифровой подписи у Saar нет, поэтому Windows покажет синее окно «Система Windows защитила ваш компьютер»: нажми «Подробнее», потом «Выполнить в любом случае». Контрольная сумма SHA-256 каждого файла — на странице [Releases](https://github.com/LGF5411/Saar/releases/latest). Новые версии ставит кнопка «Обновить» в «Настройках».
+
+## Что умеет
 
 - **Сейчас.** Музыка из любого плеера с текстом песни, таймеры, загрузки, запись экрана, напоминания, заряд мыши. Вторая задача — кружок рядом с капсулой.
 - **После копирования и снимка** рядом появляются кнопки по ситуации: перевести, отправить в Claude, в заметку, на полку, показать QR-код.
@@ -10,12 +16,10 @@
 - **В игре** вместо капсулы — строка с FPS, задержкой и температурой; сам островок в это время занимает около 50 МБ памяти. Игра закрылась — «Разбор» говорит, во что она упиралась. Бесплатные раздачи Epic и Steam — в карточке.
 - **«Проверка ПК»** находит, что мешает играм (частота монитора, скорость памяти, запись в фоне), и исправляет в одно нажатие. Любую перемену можно вернуть.
 - **Экран.** Снимки с пометками и размытием, текст и QR с картинки, запись в MP4 со звуком.
-- **Claude всегда рядом.** Значок слева от капсулы или Ctrl+Alt+Пробел открывает мини-окно с claude.ai (ваша подписка).
+- **Claude всегда рядом.** Значок слева от капсулы или Ctrl+Alt+Пробел открывает мини-окно с claude.ai (твоя подписка).
 - **Телефон и ПК** обмениваются файлами и текстом по домашнему Wi-Fi, без приложения и облака.
 
 Колесо вверх или Ctrl+Shift+Пробел — спрятать островок, колесо вниз — показать.
-
-Установщик — на странице [Releases](https://github.com/LGF5411/Saar/releases/latest). Новые версии ставит кнопка «Обновить» в «Настройках».
 
 ## Что уходит в интернет
 
@@ -25,4 +29,27 @@
 
 Tauri 2 и Rust, интерфейс в `src/`, системная часть в `src-tauri/sys/`. После каждой сборки GitHub сам запускает программу на Windows и кладёт снимки экрана в ветку `smoke`. Страницы можно проверить и без Windows, меньше чем за минуту: `node tests/run.js`.
 
+Английские страницы (`src/en/`) делает `node lang/build.js` из словаря `lang/en.json`; руками их не правят. Страницу для скачивания собирает `node site/build.js`: островок на ней — те же файлы из `src/`.
+
 Чужие открытые части: [bergamot-translator](https://github.com/browsermt/bergamot-translator) и модель перевода Firefox (Mozilla, MPL-2.0), список слов [SCOWL](http://wordlist.aspell.net), [Intel PresentMon](https://github.com/GameTechDev/PresentMon) (MIT). Лицензии — в `src-tauri/third-party/`.
+
+## In English
+
+Saar is an island for Windows: a black capsule at the top edge of the screen, above every other window. It shows what is happening now and does everyday things in one click. The whole program speaks English and Russian: it follows the language of Windows, and you can change it in Settings.
+
+**[Download Saar-setup.exe](https://github.com/LGF5411/Saar/releases/latest/download/Saar-setup.exe)** — always the latest version, about 5 MB, Windows 10 and 11.
+
+Saar has no paid digital signature, so Windows shows a blue window, “Windows protected your PC”: click “More info”, then “Run anyway”. The SHA-256 checksum of every file is on the [Releases](https://github.com/LGF5411/Saar/releases/latest) page. New versions are installed by the “Update” button in Settings.
+
+- **Now.** Music from any player with lyrics in time, timers, downloads, screen recording, reminders, mouse battery.
+- **Copy something or take a screenshot**, and the buttons you may want appear next to the capsule: translate, send to Claude, save to a note, show a QR code.
+- **Alt+Space** opens one bar for files, apps and search, math and currencies, timers, translation and AI.
+- **Workspaces.** Arrange your windows and name the place “study”. Later that one word opens the same apps and puts their windows back.
+- **Screen translation** (Ctrl+Alt+T): outline foreign text anywhere on the screen, and the translation appears right there. Live translation of subtitles (Ctrl+Alt+Shift+T) works from English to Russian.
+- **In a game** the capsule turns into a line with FPS, latency and temperature. “PC check” finds what slows games down, and everything it changes can be undone.
+- **Claude nearby.** The little bug to the left of the capsule, or Ctrl+Alt+Space, opens claude.ai in a small window with your own account.
+- **Phone and PC** exchange files and text over home Wi-Fi, with no app and no cloud.
+
+Scroll up over the capsule or press Ctrl+Shift+Space to hide the island, scroll down to bring it back.
+
+What you copy, your messages, file names, workspaces, screenshots and “Your day in numbers” stay on the computer. Only requests that need the internet leave it: the city’s coordinates go to Open-Meteo, a song’s title and artist to LRCLIB, the text you ask to translate to MyMemory; exchange rates come from open.er-api.com, free games from Epic and Steam, new versions from GitHub.
