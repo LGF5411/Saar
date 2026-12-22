@@ -31,6 +31,7 @@ const emit = T ? T.event.emit : async () => {};
 const say = document.getElementById('say'), txt = document.getElementById('txt');
 const cyrillic = (t) => { const all = (t.match(/\p{L}/gu) || []).length, own = (t.match(/[а-яёіїєґ]/gi) || []).length; return all > 0 && own / all > 0.6; };
 let job = 0, shownAt = 0, hideTimer = 0, opened = false, zoom = 1;
+try { zoom = JSON.parse(localStorage.getItem('saar.liveZoom')) || 1; } catch (e) { /* размер обычный */ }
 
 // Сколько нужно, чтобы дочитать: реплика уже ушла с экрана, а перевод держится ещё немного.
 const readFor = (t) => Math.min(6000, 700 + t.length * 45);

@@ -1329,7 +1329,10 @@ fn live_run(app: AppHandle, job: u32, r: [f64; 4]) {
     let (mut last, mut placed, mut waiting) = (Vec::new(), None, false);
     let (mut n, mut reads, mut black) = (0u32, 0u32, 0u32);
     selftest(format!("live on {r:?} owner={owner:#x}"));
-    let _ = app.emit("live-on", serde_json::json!({ "app": saar_sys::window_app(owner).unwrap_or_default() }));
+    // Место запоминается от угла окна: в следующий раз в этой же программе хватит Enter.
+    let corner = home.unwrap_or_default();
+    let place = [r[0] as i32 - corner.0, r[1] as i32 - corner.1, w, h];
+    let _ = app.emit("live-on", serde_json::json!({ "app": saar_sys::window_app(owner).unwrap_or_default(), "place": place }));
     while ours() {
         if LIVE_PAUSED.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(200));
@@ -1424,6 +1427,14 @@ fn live_here(app: AppHandle, x: f64, y: f64, w: f64, h: f64) {
     }
     snip_back();
     live_start(&app, [x, y, w, h]);
+}
+
+/// Из какой программы позвали выделение и где её окно — чтобы предложить прежнее место.
+#[tauri::command(async)]
+fn live_front() -> Option<serde_json::Value> {
+    let hwnd = SNIP_PREV.load(Ordering::Relaxed);
+    let (x, y) = saar_sys::window_corner(hwnd).filter(|_| hwnd != 0)?;
+    Some(serde_json::json!({ "app": saar_sys::window_app(hwnd)?, "x": x, "y": y }))
 }
 
 /// Что показать, пока страница перевода открывалась: первый текст уже мог прийти.
@@ -3490,7 +3501,7 @@ pub fn run() {
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
-            live_here, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove
+            live_here, live_front, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

@@ -13,6 +13,8 @@ body[data-mode="color"] #dim { background: transparent; }   /* цвет точк
 body.drag #dim { display: none; }
 #box { position: absolute; display: none; border-radius: 6px; box-shadow: 0 0 0 1.5px #fff, 0 0 0 200vmax rgba(0, 0, 0, 0.42); }
 body.drag #box { display: block; }
+body.again #box { display: block; box-shadow: none; outline: 2px dashed #9ec0ff; background: rgba(158, 192, 255, 0.12); }
+body.again #size { display: none; }
 #size { position: absolute; left: 0; top: 100%; margin-top: 8px; padding: 4px 9px; border-radius: 10px; background: #000; color: #f5f5f7; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 body.working #size, body.result #size { display: none; }
 #tip { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); height: 40px; padding: 0 16px 0 14px; border-radius: 20px; background: #000; display: flex; align-items: center; gap: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); animation: drop 0.45s cubic-bezier(0.2, 1.3, 0.3, 1) both; white-space: nowrap; }
@@ -87,18 +89,35 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 let mode = 'area', start = null, busy = false;
 // Перевод: sel — выделенная область (в точках окна), waiting — ждём распознавание, job — номер перевода (старые ответы не показываются).
 let sel = null, waiting = false, job = 0, res = null;
+let again = null;      // живой перевод: место, за которым следили в этой программе в прошлый раз
 function setMode(m) {
-  mode = MODES[m] ? m : 'area'; start = null; busy = false; waiting = false; job++; res = null; sel = null;
-  document.body.dataset.mode = mode; document.body.classList.remove('drag', 'working', 'result'); lens.classList.remove('on'); trp.innerHTML = ''; trp.className = '';
+  mode = MODES[m] ? m : 'area'; start = null; busy = false; waiting = false; job++; res = null; sel = null; again = null;
+  document.body.dataset.mode = mode; document.body.classList.remove('drag', 'working', 'result', 'again'); lens.classList.remove('on'); trp.innerHTML = ''; trp.className = '';
   document.getElementById('tipicon').innerHTML = mode === 'ask' ? bugIcon(22, 'curious') : `<svg width="18" height="18" viewBox="0 0 24 24">${MODES[mode][2]}</svg>`;
   document.getElementById('tiptext').textContent = MODES[mode][0];
   document.getElementById('tiphint').textContent = MODES[mode][1];
+  if (mode === 'live') samePlace();
+}
+// Прежнее место в этой же программе — пунктирной рамкой: Enter — следить за ним, мышью — выбрать другое.
+async function samePlace() {
+  const my = job, w = await invoke('live_front');
+  let places = {};
+  try { places = JSON.parse(localStorage.getItem('saar.livePlaces')) || {}; } catch (e) { /* ещё ничего не запомнили */ }
+  const p = w && places[w.app];
+  if (!p || my !== job || start) return;
+  const r = { x: (w.x + p[0]) / k(), y: (w.y + p[1]) / k(), w: p[2] / k(), h: p[3] / k() };
+  if (r.x < -4 || r.y < -4 || r.x + r.w > innerWidth + 4 || r.y + r.h > innerHeight + 4) return;      // окно сдвинули за край
+  again = r;
+  Object.assign(box.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+  document.body.classList.add('again');
+  document.getElementById('tiphint').innerHTML = `<kbd>Enter</kbd> следить там же, где в прошлый раз, или обведи другое место`;
 }
 const k = () => window.devicePixelRatio || 1;
 const cancel = () => { setMode(mode); invoke('snip_cancel'); };
 const shown = () => document.body.classList.contains('result');
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') cancel();
+  else if (e.key === 'Enter' && again && !shown() && !start) { e.preventDefault(); sel = again; again = null; document.body.classList.remove('again'); live(); }
   else if (e.key === 'Enter' && shown() && res && res.offer) { const b = trp.querySelector('[data-a="words-get"]'); if (b) { e.preventDefault(); b.click(); } }
   else if (e.key === 'Enter' && shown() && res && res.out && !res.failed) { e.preventDefault(); copyOut(); }
 });
@@ -109,6 +128,7 @@ document.addEventListener('mousedown', (e) => {
   if (shown()) { job++; res = null; waiting = false; busy = false; document.body.classList.remove('result'); trp.innerHTML = ''; }   // выделяешь новый кусок
   if (busy) return;
   if (mode === 'color') { busy = true; lens.classList.remove('on'); invoke('snip_done', { mode, x: e.clientX * k(), y: e.clientY * k(), w: 1, h: 1 }); return; }
+  again = null; document.body.classList.remove('again');
   start = [e.clientX, e.clientY]; draw(e); document.body.classList.add('drag');
 });
 function draw(e) {

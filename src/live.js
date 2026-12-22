@@ -10,6 +10,12 @@ function liveEvent(name, p) {
     // Перенёс на другое место — реплики остаются: это то же кино.
     S.live = { state: 'on', app: p.app || '', at: Date.now(), zoom: store.get('liveZoom', 1), said: was ? was.said : [] };
     used('live');
+    // Где следили в этой программе — предложим то же место в следующий раз (snip.html).
+    if (p.app && p.place) {
+      const places = store.get('livePlaces', {});
+      delete places[p.app];
+      store.set('livePlaces', Object.fromEntries([...Object.entries(places), [p.app, p.place]].slice(-30)));
+    }
     // Впереди остаётся то, что там было (музыка, таймер), перевод встаёт кружком рядом; капсула свободна — показывает его.
     if (cur && cur.kind !== 'live' && !(cur.kind === 'media' && !S.media.playing) && !(cur.kind === 'notice' && cur.n.quiet)) S.current = cur.id;
     else if (S.mode !== 'open') S.current = 'live';
