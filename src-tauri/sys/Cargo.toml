@@ -6,6 +6,8 @@ edition = "2021"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 png = "0.17"
+# Словарь модели перевода лежит сжатым. Уже есть в дереве зависимостей (через png), новой библиотеки не добавляет.
+flate2 = "1"
 rqrr = "0.9"
 sysinfo = { version = "0.33", default-features = false, features = ["system", "network", "disk"] }
 # Обновление: ответ GitHub о выпуске и проверка SHA-256 скачанного установщика.
