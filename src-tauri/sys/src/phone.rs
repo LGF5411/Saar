@@ -731,7 +731,7 @@ fn id_of(what: &impl Hash) -> String {
 }
 
 /// Код в ссылке: 20 знаков, ~119 бит — подобрать нельзя.
-fn secret() -> String {
+pub(crate) fn secret() -> String {
     const ABC: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     let mut out = String::with_capacity(20);
     let mut buf = [0u8; 64];

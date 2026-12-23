@@ -15,6 +15,7 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 
 mod calls;
 mod coach;
+mod cs;
 mod hear;
 mod places;
 mod rest;
@@ -4175,7 +4176,8 @@ pub fn run() {
             places::places_go, places::places_back,
             seek::files_find, seek::files_close,
             talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop,
-            hear::hear_set, hear::hear_start
+            hear::hear_set, hear::hear_start,
+            cs::cs_state, cs::cs_connect, cs::cs_off, cs::cs_open, cs::cs_forget
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -4197,6 +4199,7 @@ pub fn run() {
         .setup(|app| {
             std::sync::LazyLock::force(&coach::START);
             coach::faults_watch(app.handle());
+            cs::start(app.handle());
             let marker = app.path().app_config_dir().map(|dir| dir.join("first-run-done"));
             let first_run = std::env::var("SAAR_SELFTEST").is_err() && marker.as_ref().is_ok_and(|file| !file.exists());
             FIRST_RUN.store(first_run, Ordering::Relaxed);
