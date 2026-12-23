@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, W
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 
+mod calls;
 mod coach;
 mod rest;
 mod places;
@@ -92,6 +93,8 @@ struct Shared {
     days_dirty: AtomicBool,
     /// Сообщения других программ в островке: включено ли и что Windows ответил про доступ.
     toasts_on: AtomicBool,
+    /// «Claude зовёт сам»: из всех уведомлений — только его.
+    claude_on: AtomicBool,
     toast_access: Mutex<String>,
     /// Страница для телефона: открытый сервер.
     phone: Mutex<Option<saar_sys::phone::Phone>>,
@@ -426,7 +429,9 @@ fn mini_toggle_now(app: &AppHandle, id: &str, url: &str, title: &str) {
     let Some(shell) = mini_shell(app) else { return };
     let label = mini_label(id);
     let back = rest::place(&label);
-    let url = back.as_deref().unwrap_or(url);
+    // Проверка на GitHub: вместо claude.ai — страница с такой же разметкой на этой же машине.
+    let test = std::env::var("SAAR_CALLS_TEST").ok().filter(|url| label == calls::WINDOW && url.starts_with("http://127.0.0.1:"));
+    let url = test.as_deref().or(back.as_deref()).unwrap_or(url);
     let site = match app.get_webview_window(&label) {
         Some(site) => Some(site),
         None => match url.parse() {
@@ -3503,6 +3508,8 @@ fn newest_file(dir: &std::path::Path) -> Option<std::path::PathBuf> {
 fn toast_loop(app: AppHandle) {
     saar_sys::init_thread();
     let test = std::env::var("SAAR_SELFTEST").is_ok();
+    // В проверке слышно всё, а с SAAR_CALLS_TEST — как в жизни: только то, что включено.
+    let hears_all = test && std::env::var("SAAR_CALLS_TEST").is_err();
     let access = saar_sys::toast_access();
     selftest(format!("toasts access={access}"));
     *app.state::<Shared>().toast_access.lock().unwrap() = access.clone();
@@ -3511,24 +3518,34 @@ fn toast_loop(app: AppHandle) {
     }
     let watch = saar_sys::ToastWatch::new();
     selftest(format!("toasts watch={}", watch.is_some()));
-    let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let mut shelf = saar_sys::ToastShelf::default();
     let mut first = true;
     let mut logos: std::collections::HashMap<String, Option<String>> = std::collections::HashMap::new();
     let mut last_err = String::new();
     let mut checked = Instant::now();
     let mut read_at = Instant::now();
     let mut heard = 0;
+    // Claude позвал, а программу его ещё не открыли.
+    let mut waiting = false;
     loop {
         let state = app.state::<Shared>();
-        if !(test || state.toasts_on.load(Ordering::Relaxed)) {
+        let all = hears_all || state.toasts_on.load(Ordering::Relaxed);
+        let claude = state.claude_on.load(Ordering::Relaxed);
+        if !(all || claude) {
             first = true;
-            seen.clear();
+            waiting = false;
+            shelf.forget();
             BELL.wait(&mut heard, Duration::from_secs(60));
             continue;
         }
+        if waiting && saar_sys::claude_in_front() {
+            waiting = false;
+            selftest("claude seen");
+            let _ = app.emit("claude-seen", ());
+        }
         match &watch {
             Some(w) => {
-                if w.wait(5000) {
+                if w.wait(if waiting { 1500 } else { 5000 }) {
                     // Windows пишет базу в несколько приёмов: дать ему закончить.
                     std::thread::sleep(Duration::from_millis(250));
                     for _ in 0..4 {
@@ -3578,22 +3595,32 @@ fn toast_loop(app: AppHandle) {
         }
         let now = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         for t in &list {
-            if !seen.insert(t.id) || first || now - t.at > 5 * 60_000 {
+            if !shelf.is_new(t, now) || first || now - t.at > 5 * 60_000 {
                 continue;     // уже видели или старое — не новость
+            }
+            // Включён только Claude — остальных уведомлений Saar не касается.
+            let from = t.from_claude();
+            if !(all || from) {
+                continue;
+            }
+            if claude && from {
+                if saar_sys::claude_in_front() {
+                    selftest("claude is in front");      // он и так смотрит на Claude
+                    continue;
+                }
+                waiting = true;
             }
             let logo = logos
                 .entry(t.aumid.clone())
                 .or_insert_with(|| saar_sys::toast_logo(t.id).map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))))
                 .clone();
             selftest(format!("toast new app={} title={:?} body_len={} logo={}", t.app, t.title, t.body.chars().count(), logo.is_some()));
-            let _ = app.emit("toast", serde_json::json!({ "id": t.id, "app": t.app, "aumid": t.aumid, "title": t.title, "body": t.body, "at": t.at, "logo": logo }));
+            let _ = app.emit("toast", serde_json::json!({ "id": t.id, "app": t.app, "aumid": t.aumid, "title": t.title, "body": t.body, "at": t.at, "logo": logo, "claude": from }));
         }
         // Убрал уведомление в «Центре уведомлений» — убрать и в островке.
-        let gone: Vec<u32> = seen.iter().filter(|id| !list.iter().any(|t| t.id == **id)).copied().collect();
+        let gone = shelf.removed(&list);
         if !gone.is_empty() {
-            gone.iter().for_each(|id| {
-                seen.remove(id);
-            });
+            selftest(format!("toast gone={}", gone.len()));
             let _ = app.emit("toast-gone", &gone);
         }
         first = false;
@@ -3613,15 +3640,16 @@ fn toast_ask(app: &AppHandle) {
     });
 }
 
-/// Включить или выключить сообщения в островке. Ответ — доступ по мнению Windows.
+/// Что показывать из уведомлений Windows: все сообщения (on), только зов Claude (claude) или ничего. Ответ — доступ по мнению Windows.
 #[tauri::command]
-fn toasts_enable(app: AppHandle, state: State<Shared>, on: bool) -> String {
+fn toasts_enable(app: AppHandle, state: State<Shared>, on: bool, claude: bool) -> String {
     state.toasts_on.store(on, Ordering::Relaxed);
+    state.claude_on.store(claude, Ordering::Relaxed);
     BELL.ring();
     let access = saar_sys::toast_access();
     *state.toast_access.lock().unwrap() = access.clone();
-    selftest(format!("toasts enable on={on} access={access}"));
-    if on && access == "unspecified" {
+    selftest(format!("toasts enable on={on} claude={claude} access={access}"));
+    if (on || claude) && access == "unspecified" {
         toast_ask(&app);
     }
     access

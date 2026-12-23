@@ -51,6 +51,56 @@ pub struct Toast {
     pub at: i64,
 }
 
+impl Toast {
+    /// Это зовёт Claude — его программа для Windows (обычный установщик или Microsoft Store). Сайт claude.ai в браузере так не узнать:
+    /// адрес сайта под уведомлением Windows другим программам не показывает.
+    pub fn from_claude(&self) -> bool {
+        let id = self.aumid.to_lowercase();
+        id.starts_with("claude_") || id.contains("anthropic") || self.app.trim().eq_ignore_ascii_case("claude")
+    }
+}
+
+/// Какой программе принадлежит имя для уведомлений (AppUserModelID): у окон ищем её файл.
+pub fn notifier_exe(aumid: &str) -> String {
+    let id = aumid.to_lowercase();
+    if id.starts_with("claude_") || id.contains("anthropic") {
+        return "claude.exe".into();
+    }
+    if id.ends_with(".exe") { id } else { id + ".exe" }
+}
+
+/// Какие уведомления новые, а какие человек убрал. Программе из магазина Windows хранит их в «Центре уведомлений», а многим
+/// остальным в Windows 10 — нет: уведомление пропадает само, едва погаснет его окошко, и это ещё не «прочитано».
+/// Остаются ли они у программы, видно по делу: хоть одно пролежало дольше любого окошка.
+#[derive(Default)]
+pub struct ToastShelf {
+    seen: std::collections::HashMap<u32, String>,
+    stay: std::collections::HashSet<String>,
+}
+
+impl ToastShelf {
+    /// Дольше окошко на экране не держится, мс.
+    const SHOWN: i64 = 120_000;
+
+    /// Запомнить уведомление; true — раньше его не было.
+    pub fn is_new(&mut self, t: &Toast, now: i64) -> bool {
+        if t.aumid.contains('!') || now - t.at > Self::SHOWN {
+            self.stay.insert(t.aumid.clone());
+        }
+        self.seen.insert(t.id, t.aumid.clone()).is_none()
+    }
+
+    /// Каких больше нет в списке, потому что их убрали.
+    pub fn removed(&mut self, list: &[Toast]) -> Vec<u32> {
+        let gone: Vec<u32> = self.seen.keys().filter(|id| !list.iter().any(|t| t.id == **id)).copied().collect();
+        gone.into_iter().filter(|id| self.seen.remove(id).is_some_and(|aumid| self.stay.contains(&aumid))).collect()
+    }
+
+    pub fn forget(&mut self) {
+        self.seen.clear();
+    }
+}
+
 /// Временный файл идущей загрузки браузера → имя будущего файла.
 /// Chrome, Edge и другие на Chromium пишут «имя.crdownload» (а до выбора имени — «Unconfirmed 123.crdownload»),
 /// Firefox — «имя.part», Opera — «имя.opdownload». None — это не загрузка.
@@ -839,6 +889,9 @@ pub mod bios;
 /// «Разбор игры»: замеры за всю игру и во что она упиралась (чистая логика, тесты и на Linux).
 pub mod session;
 
+/// Дописал ли Claude, пока его окно закрыто.
+pub mod reply;
+
 /// Кто занял весь экран: игра, фильм или только система (чистая логика, тесты и на Linux).
 pub mod who;
 pub use who::{Full, Who};
@@ -1026,6 +1079,7 @@ mod stub {
     pub fn foreground_pid() -> Option<u32> { None }
     pub fn process_path(_pid: u32) -> Option<String> { None }
     pub fn foreground_path() -> Option<String> { None }
+    pub fn claude_in_front() -> bool { false }
     pub fn app_name(path: &str) -> String { path.rsplit(['\\', '/']).next().unwrap_or(path).trim_end_matches(".exe").to_string() }
     pub fn idle_ms() -> u32 { 0 }
     pub fn local_time() -> [u32; 5] {
@@ -1155,6 +1209,42 @@ pub use stub::*;
 #[cfg(test)]
 mod tests {
     use super::Shot;
+
+    #[test]
+    fn toast_shelf_knows_removed_from_faded() {
+        let toast = |id: u32, aumid: &str, at: i64| super::Toast { id, aumid: aumid.into(), at, ..Default::default() };
+        let mut shelf = super::ToastShelf::default();
+        // Программа из магазина: исчезло — значит, убрали, даже сразу.
+        let store = toast(1, "Claude_abc!Claude", 0);
+        assert!(shelf.is_new(&store, 1_000) && !shelf.is_new(&store, 2_000));
+        assert_eq!(shelf.removed(&[]), [1]);
+        assert!(shelf.removed(&[]).is_empty());
+        // Обычная в Windows 10: погасло окошко, и уведомления нет — это не «прочитано».
+        let faded = toast(2, "com.squirrel.app", 10_000);
+        assert!(shelf.is_new(&faded, 11_000));
+        assert!(shelf.removed(&[]).is_empty());
+        // А если у неё хоть одно лежит давно, значит, остаются: исчезновение снова что-то говорит.
+        let (old, fresh) = (toast(3, "com.squirrel.app", 10_000), toast(4, "com.squirrel.app", 200_000));
+        assert!(shelf.is_new(&old, 201_000) && shelf.is_new(&fresh, 201_000));
+        assert_eq!(shelf.removed(&[old]), [4]);
+        // Чужая программа от этого «остающейся» не становится.
+        assert!(shelf.is_new(&toast(5, "com.squirrel.other", 200_000), 202_000));
+        assert_eq!(shelf.removed(&[]), [3]);
+    }
+
+    #[test]
+    fn claude_is_known_by_its_notifications() {
+        let from = |aumid: &str, app: &str| super::Toast { aumid: aumid.into(), app: app.into(), title: "Claude".into(), ..Default::default() }.from_claude();
+        assert!(from("com.squirrel.AnthropicClaude.claude", "Claude"));
+        assert!(from("Claude_pzs8sxrjxfjjc!Claude", "Claude"));
+        // друг пишет про Claude, похожее имя
+        assert!(!from("Telegram.TelegramDesktop", "Telegram Desktop"));
+        assert!(!from("Monet.App", "Claude Monet"));
+        assert_eq!(super::notifier_exe("com.squirrel.AnthropicClaude.claude"), "claude.exe");
+        assert_eq!(super::notifier_exe("Claude_pzs8sxrjxfjjc!Claude"), "claude.exe");
+        assert_eq!(super::notifier_exe("Chrome"), "chrome.exe");
+        assert_eq!(super::notifier_exe("Spotify.exe"), "spotify.exe");
+    }
 
     fn dib(w: i32, h: i32, bits: u16, compression: u32, masks: Option<[u32; 3]>, pixels: &[u8]) -> Vec<u8> {
         let mut b = Vec::new();

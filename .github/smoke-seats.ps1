@@ -5,7 +5,6 @@
 Remove-Item Env:SAAR_DEMO -ErrorAction SilentlyContinue
 $script:shotH = 740
 function Say($text) { "seats: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
-function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 Add-Type @"
 using System; using System.Collections.Generic; using System.Text; using System.Runtime.InteropServices;
 public class Seat {
@@ -70,11 +69,13 @@ Start-Sleep 2
 $want = @{}; foreach ($name in $ours) { $want[$name] = [Seat]::At($name) }
 $wantOrder = [Seat]::Order($ours)
 Say "set: $(($ours | ForEach-Object { "$_ $($want[$_])" }) -join ' | ')"
+Say "set order: [$wantOrder]"
 Full "290-seats-set"
 # --- Страница: что открыто, схема экрана; запомнить — словом в строке ---
 Tap "open" 3; Tap "page:places" 4; Shot "291-seats-page"; Tap "collapse" 2
 Line "save place study"; Shot "292-seats-save"
 Keys "{ENTER}" 1; Say "saved: $(WaitLog 'ui: place saved' 8) $(LastLog 'ui: place saved')"
+Say "order after saving: [$([Seat]::Order($ours))]"
 # --- Всё закрыть и перемешать ---
 foreach ($name in 'SaarHome', 'SaarSlow', 'SaarSplash', 'SaarFolder') { [Seat]::Close($name) }
 [Seat]::Put('SaarBase', 300, 200, 500, 400)
@@ -86,7 +87,8 @@ Full "293-seats-mess"
 function Check($title) {
   $bad = 0
   foreach ($name in $ours) { $now = [Seat]::At($name); if ($now -ne $want[$name]) { $bad++; Say "$title DIFF $name want=$($want[$name]) now=$now" } }
-  Say "$title same=$($ours.Count - $bad)/$($ours.Count) order=$([Seat]::Order($ours) -eq $wantOrder) front=$([Seat]::Front()) others: Untitled $([Seat]::At('Untitled')), SaarExtra $([Seat]::At('SaarExtra'))"
+  $order = [Seat]::Order($ours); if ($order -ne $wantOrder) { Say "$title ORDER want=[$wantOrder] now=[$order]" }
+  Say "$title same=$($ours.Count - $bad)/$($ours.Count) order=$($order -eq $wantOrder) front=$([Seat]::Front()) others: Untitled $([Seat]::At('Untitled')), SaarExtra $([Seat]::At('SaarExtra'))"
 }
 Line "study"; Shot "294-seats-word"
 Keys "{ENTER}" 1; Shot "295-seats-opening"

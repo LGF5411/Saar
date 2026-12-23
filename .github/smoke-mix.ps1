@@ -4,7 +4,6 @@
 "--- mix ---" | Out-File -Append -Encoding utf8 shots\selftest.log
 Remove-Item Env:SAAR_DEMO -ErrorAction SilentlyContinue
 function Say($text) { "mix: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
-function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 $ps5 = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 # «Игра» — тон из Windows PowerShell, «музыка» — страница в Edge с названием и обложкой.

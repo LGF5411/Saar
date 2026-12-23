@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Окно Claude для проверки (smoke-calls.ps1): та же разметка ответа, что у claude.ai, а пишет страница сама.
+     Слова появляются по кадрам (requestAnimationFrame), как у настоящих чатов: странице, которую не видно, кадров не дают,
+     и если Saar спрячет её раньше времени, ответ никогда не допишется. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Cherry pie - Claude</title>
+<style>
+  body { margin: 0; padding: 28px 24px; background: #262624; color: #f5f4ee; font: 15px/1.5 "Segoe UI", sans-serif; }
+  .ask { margin: 0 0 18px 60px; padding: 10px 14px; border-radius: 14px; background: #1a1a18; }
+  h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  button { margin-top: 20px; }
+</style>
+<div class="ask">How do I bake a cherry pie?</div>
+<div data-testid="assistant-message">
+  <div data-is-streaming="false"><h2 class="sr-only">Claude responded:</h2><div class="standard-markdown"><p>Sure, what kind of pie?</p></div></div>
+</div>
+<div class="ask">A simple one.</div>
+<div data-testid="assistant-message" id="reply" hidden>
+  <div><h2 class="sr-only">Claude responded:</h2><div class="progressive-markdown"><p></p></div></div>
+</div>
+<button hidden>Allow once</button>
+<script>
+  // Через столько секунд после открытия начинает писать и столько пишет.
+  const start = 5, write = 24;
+  const words = 'Heat the oven to 200 °C first. Then mix the flour, butter and a pinch of salt, and let the dough rest for half an hour.'.split(' ');
+  setTimeout(() => {
+    const reply = document.querySelector('#reply'), box = reply.firstElementChild, text = reply.querySelector('p');
+    reply.hidden = false; box.dataset.isStreaming = 'true';
+    const began = performance.now();
+    (function frame(now) {
+      const share = Math.min(1, (now - began) / (write * 1000));
+      text.textContent = words.slice(0, Math.ceil(words.length * share)).join(' ');
+      if (share < 1) return requestAnimationFrame(frame);
+      box.dataset.isStreaming = 'false'; reply.querySelector('.progressive-markdown').className = 'standard-markdown';
+    })(began);
+  }, start * 1000);
+</script>
+</html>

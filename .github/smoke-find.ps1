@@ -6,7 +6,6 @@ Remove-Item Env:SAAR_DEMO -ErrorAction SilentlyContinue
 $env:SAAR_FILES_TEST = "10"
 $script:shotH = 640
 function Say($text) { "find: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
-function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 function Mem { $p.Refresh(); [int]($p.PrivateMemorySize64 / 1MB) }
 Add-Type @"
 using System; using System.Text; using System.Runtime.InteropServices;

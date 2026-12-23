@@ -87,6 +87,9 @@ function Measure-Calm($name, $exe) {
   StartOne $exe 40
   Cost "покой" 30; Shot "300-$name-idle"
   WaitLog '^dozed game=false' 90 | Out-Null; Start-Sleep 5; Cost "задремал" 30; Shot "300b-$name-dozed"
+  # Дремлет дальше: память понемногу набирается, и через минуту (в жизни через 10) Saar смотрит, сколько, и отдаёт её снова.
+  LogMark; WaitLog '^idle game=false .* after=[6-9]\d s' 70 | Out-Null
+  Say "dozing on: $((Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match '^(idle|dozed) game=false' } | Select-Object -Last 4) -join ' | ')"
   CtrlShift 0x20; Start-Sleep 4; Cost "спрятан" 15; CtrlShift 0x20; Start-Sleep 2
   [M]::SetCursorPos($cx - 20, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 3; Cost "карточка раскрыта" 15; Shot "301-$name-card"
   Wheel 120; Start-Sleep 1; Away; Start-Sleep 8; Cost "после карточки" 15

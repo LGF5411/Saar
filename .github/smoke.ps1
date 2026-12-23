@@ -100,6 +100,7 @@ function Hotkey($vk, [switch]$shift) {   # Ctrl+Alt+клавиша, с -shift �
 }
 function Wheel($d) { [M]::mouse_event(0x0800, 0, 0, $d, [UIntPtr]::Zero) }
 # Ждать новую строку в журнале Saar (после отметки LogMark), не дольше $secs секунд.
+function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 function LogMark { $script:mark = @(Get-Content shots\selftest.log -Encoding utf8).Count }
 function WaitLog($pattern, $secs, $step = 500, [switch]$quiet) {
   for ($t = 0; $t -lt $secs * 1000; $t += $step) {
@@ -220,11 +221,12 @@ function AllowToasts {
   }
 }
 # Запустить Saar для части. На свежей машине это первый запуск за день: Saar здоровается (раз в день) — привет закрыть, чтобы не мешал.
-# Ночью (23–5) Saar не здоровается — и ждать привета незачем.
+# Ночью (23–5) Saar не здоровается — и ждать привета незачем; не ждать и там, где он уже был: часть до этой запускала Saar сама.
 function Night { $h = (Get-Date).Hour; $h -ge 23 -or $h -lt 5 }
 function StartSaar {
   [M]::SetCursorPos(200, 600) | Out-Null
   LogMark
+  if (Select-String -Path shots\selftest.log -Pattern 'ui: hello shown' -Quiet) { $script:greeted = $true }
   $script:p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
   WaitLog 'ui: map' 60 | Out-Null
   if (-not $script:greeted -and -not (Night) -and (WaitLog 'hello shown' 12)) { $script:greeted = $true; Start-Sleep 2; Tap "open" 3; TapFirst "dismiss:" 2 }

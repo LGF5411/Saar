@@ -342,7 +342,7 @@ function reportText(a) {
   const ram = (ck.ram || []).map((s) => [`${s.gb} ГБ`, s.kind, s.now && `${s.now}${s.rated > s.now ? ` из ${s.rated}` : ''} МГц`].filter(Boolean).join(' ')).join(' + ');
   const cards = (ck.cards || []).map((c) => [c.vram_mb ? `${c.name} ${ckGb(c.vram_mb)} ГБ` : c.name, c.driver && `драйвер ${c.driver}${c.date ? ` от ${c.date}` : ''}`, `мониторов ${c.outputs}`].filter(Boolean).join(', ')).join('; ');
   const screens = (ck.rates || []).map((r) => `${r.w}×${r.h} ${r.hz} Гц${r.best > r.hz ? ` из ${r.best}` : ''}${r.main ? ', главный' : ''}`).join('; ');
-  const uses = [on(S.sc.game, 'игра'), on(S.sc.evening, 'вечер'), on(S.sc.focus, 'фокус'), on(S.sc.call, 'созвон'), on(S.msgOn, 'сообщения'), on(S.tips, 'капля'), on(S.breakOn, 'перерывы'), on(S.gameOn, 'игровой режим'), on(S.fpsOn, 'FPS'), on(S.live, 'живой перевод идёт')].filter(Boolean).join(', ');
+  const uses = [on(S.sc.game, 'игра'), on(S.sc.evening, 'вечер'), on(S.sc.focus, 'фокус'), on(S.sc.call, 'созвон'), on(S.msgOn, 'сообщения'), on(S.callsOn, 'зов Claude'), on(S.tips, 'капля'), on(S.breakOn, 'перерывы'), on(S.gameOn, 'игровой режим'), on(S.fpsOn, 'FPS'), on(S.live, 'живой перевод идёт')].filter(Boolean).join(', ');
   return [
     `Saar ${S.version} · ${ck.windows || '?'} · WebView2 ${(a && a.webview) || '?'}`,
     `ПК: ${ck.cpu || '?'}${ck.laptop ? ' (ноутбук)' : ''}; ${cards || 'видеокарту не видно'}; ${ram || 'память не видно'}; плата ${ck.name || '?'}`,

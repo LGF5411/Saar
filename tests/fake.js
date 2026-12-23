@@ -25,6 +25,8 @@ function pretend([world, saved, base]) {
     // файлы в строке: W.files — что лежит на ПК, W.reading — имена ещё читаются, W.slow — сколько мс искать
     files_find: async ({ query }) => { await new Promise((r) => setTimeout(r, W.slow || 0)); return { done: !W.reading, hits: (W.files || []).filter((f) => query.toLowerCase().split(' ').every((w) => f.name.toLowerCase().includes(w))).slice(0, 5) }; },
     shelf_thumb: () => W.thumb || null,
+    // W.seen — какой текст Windows прочитает на скопированной картинке
+    clip_image_text: () => W.seen || '',
     // рабочие места: W.windows и W.screens — что открыто и на каких мониторах
     places_look: () => (W.windows ? JSON.parse(JSON.stringify({ spots: W.windows, screens: W.screens })) : null),
     day_get: () => ({ today: '', off: false, days: [] }),
@@ -33,6 +35,8 @@ function pretend([world, saved, base]) {
     is_game: (a) => !/^(saar|explorer)/.test(a.exe),
     top_apps: () => W.procs || [{ name: 'chrome.exe', cpu: 7, ram_mb: 1890, count: 24, keep: false }],
     tr_hotkeys: (a) => W.keys || [a.on, a.on],
+    // уведомления других программ: W.toasts — пускает ли к ним Windows
+    toasts_enable: (a) => (a.on || a.claude ? W.toasts || 'allowed' : ''),
     // советы для игр
     checkup: () => JSON.parse(JSON.stringify(W.pc)),
     checkup_set: (a) => { if (W.ok) W.pc[{ gamemode: 'game_mode' }[a.what] || a.what] = a.on; return W.ok; },
@@ -51,7 +55,7 @@ function pretend([world, saved, base]) {
   };
   W.invoke = async (cmd, a = {}) => {
     W.all.push([cmd, a]);
-    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove))/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
+    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove))/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
     const said = answers[cmd] ? await answers[cmd](a) : null;
     return said === undefined ? null : said;
   };

@@ -343,7 +343,7 @@ function reportText(a) {
   const ram = (ck.ram || []).map((s) => [`${s.gb} GB`, s.kind, s.now && `${s.now}${s.rated > s.now ? ` of ${s.rated}` : ''} MHz`].filter(Boolean).join(' ')).join(' + ');
   const cards = (ck.cards || []).map((c) => [c.vram_mb ? `${c.name} ${ckGb(c.vram_mb)} GB` : c.name, c.driver && `driver ${c.driver}${c.date ? ` from ${c.date}` : ''}`, `${c.outputs} monitors`].filter(Boolean).join(', ')).join('; ');
   const screens = (ck.rates || []).map((r) => `${r.w}×${r.h} ${r.hz} Hz${r.best > r.hz ? ` of ${r.best}` : ''}${r.main ? ', main' : ''}`).join('; ');
-  const uses = [on(S.sc.game, 'game'), on(S.sc.evening, 'evening'), on(S.sc.focus, 'focus session'), on(S.sc.call, 'call'), on(S.msgOn, 'messages'), on(S.tips, 'drop'), on(S.breakOn, 'breaks'), on(S.gameOn, 'game mode'), on(S.fpsOn, 'FPS'), on(S.live, 'live translation is running')].filter(Boolean).join(', ');
+  const uses = [on(S.sc.game, 'game'), on(S.sc.evening, 'evening'), on(S.sc.focus, 'focus session'), on(S.sc.call, 'call'), on(S.msgOn, 'messages'), on(S.callsOn, 'Claude calls'), on(S.tips, 'drop'), on(S.breakOn, 'breaks'), on(S.gameOn, 'game mode'), on(S.fpsOn, 'FPS'), on(S.live, 'live translation is running')].filter(Boolean).join(', ');
   return [
     `Saar ${S.version} · ${ck.windows || '?'} · WebView2 ${(a && a.webview) || '?'}`,
     `PC: ${ck.cpu || '?'}${ck.laptop ? ' (laptop)' : ''}; ${cards || 'graphics card not visible'}; ${ram || 'memory not visible'}; board ${ck.name || '?'}`,
