@@ -268,7 +268,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
     let (mut new, mut samples) = (Vec::new(), 0usize);
     // Догадка: что уже сказано, не дожидаясь паузы. (ответ, по скольким отсчётам, когда спросили)
     let mut asked: Option<(Receiver<Answer>, usize, Instant)> = None;
-    let (mut guess, mut guessed) = (String::new(), 0usize);
+    let (mut guess, mut guessed, mut full) = (String::new(), 0usize, false);
     // В игре процессор нужнее игре, а медленный ПК не успеет — тогда без догадок.
     let mut guessing = !in_game;
     let mut shown = String::new();
@@ -282,7 +282,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
         let _ = app.emit_to("main", "level", phrases.loudness());
 
         // Договорили: если догадка уже захватила фразу вместе с тишиной после неё, слушать заново незачем.
-        let known = guessed > 0 && phrases.silent_after(guessed.saturating_sub(RATE / 4));
+        let known = guessed > 0 && full && phrases.silent_after(guessed.saturating_sub(RATE / 4));
         let ended = stop_at.is_some_and(|at| at.elapsed() >= TAIL) || lost;
         while let Some(phrase) = phrases.take().or_else(|| if ended { phrases.finish() } else { None }) {
             if known && guessed > 0 && heads.waiting.is_empty() {
@@ -307,7 +307,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
         if let Some((answer, len, at)) = &asked {
             match answer.try_recv() {
                 Ok(Ok(heard)) => {
-                    (guess, guessed) = (heard.text, *len);
+                    (full, guess, guessed) = (heard.full(*len), heard.text, *len);
                     guessing = at.elapsed() < Duration::from_millis(1200) || heads.said.is_empty();
                     asked = None;
                 }

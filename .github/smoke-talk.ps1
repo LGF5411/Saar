@@ -24,6 +24,16 @@ public static class Snd {
     IDevice device; ((IDevices)new Devices()).GetDefault(1, 0, out device);
     Guid id = typeof(IVolume).GUID; object it; device.Activate(ref id, 23, IntPtr.Zero, out it); return (IVolume)it;
   }
+  [StructLayout(LayoutKind.Sequential, Pack = 2)] struct Wave { public ushort Tag, Channels; public uint Rate, Bytes; public ushort Align, Bits, More; }
+  [Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IClient { [PreserveSig] int Initialize(int mode, uint flags, long buffer, long period, ref Wave format, IntPtr session); }
+  // Даёт ли Windows слушать микрофон: 0 — да, 80070005 — закрыт для программ.
+  public static string Open() {
+    IDevice device; ((IDevices)new Devices()).GetDefault(1, 0, out device);
+    Guid id = typeof(IClient).GUID; object it; device.Activate(ref id, 23, IntPtr.Zero, out it);
+    var w = new Wave { Tag = 3, Channels = 1, Rate = 16000, Bytes = 64000, Align = 4, Bits = 32 };
+    return ((IClient)it).Initialize(0, 0x88000000, 10000000, 0, ref w, IntPtr.Zero).ToString("X8");
+  }
   public static void Mute(bool on) { Mic().SetMute(on, IntPtr.Zero); }
   public static bool Muted() { bool on; Mic().GetMute(out on); return on; }
 }
@@ -71,6 +81,17 @@ function Checked($what, $line, $typed) {
   if ($null -ne $typed) { Must "$what напечатано слово в слово" ($typed.Trim() -eq $text) }
 }
 Must 'микрофон есть' (-not [Snd]::Muted())
+# Микрофон для программ — «Параметры → Конфиденциальность → Микрофон». На Windows Server он закрыт.
+$consent = 'SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
+$rules = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'
+function MicState { "open=$([Snd]::Open()) $(("HKLM:\$consent", "HKCU:\$consent", "HKCU:\$consent\NonPackaged" | ForEach-Object { "$($_.Substring(0, 4))=$((Get-ItemProperty $_ -ErrorAction SilentlyContinue).Value)" }) -join ' ') policy=$((Get-ItemProperty $rules -ErrorAction SilentlyContinue).LetAppsAccessMicrophone)" }
+function MicAccess($value) {
+  foreach ($k in "HKLM:\$consent", "HKCU:\$consent", "HKCU:\$consent\NonPackaged") { New-Item $k -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty $k -Name Value -Value $value -ErrorAction SilentlyContinue }
+  if ($value -eq 'Allow' -and (Get-ItemProperty $rules -ErrorAction SilentlyContinue).LetAppsAccessMicrophone) { Set-ItemProperty $rules -Name LetAppsAccessMicrophone -Value 1 }
+  Start-Sleep 1
+  if (([Snd]::Open() -eq '00000000') -ne ($value -eq 'Allow')) { Restart-Service camsvc -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
+}
+Say "микрофон для программ: $(MicState)"
 
 StartSaar
 $talkMark = $script:mark
@@ -78,7 +99,7 @@ $talkMark = $script:mark
 Tap "open" 3; Tap "page:talk" 3; Shot "340-talk-first"
 $sw = [Diagnostics.Stopwatch]::StartNew(); LogMark; Tap "talk-get" 0
 for ($i = 0; $i -lt 40; $i++) { $part = Get-ChildItem "$env:LOCALAPPDATA\*saar*\voice\*.part" -ErrorAction SilentlyContinue | Sort-Object Length | Select-Object -Last 1; if ($part -and $part.Length -gt 30MB) { break }; Start-Sleep -Milliseconds 200 }
-Tap "talk-hold" 1; Shot "341-talk-paused"
+WaitLog '^ui: map .*"talk-hold"' 6 100 | Out-Null; Tap "talk-hold" 1; Shot "341-talk-paused"
 $part = Get-ChildItem "$env:LOCALAPPDATA\*saar*\voice\*.part" -ErrorAction SilentlyContinue | Sort-Object Length | Select-Object -Last 1
 Say "paused: $(LastLog '^ears get') part=$([int]($part.Length / 1MB)) MB"
 if (LastLog '^ears get ready') { Say 'скачалось раньше, чем успели остановить' } else { LogMark; Tap "talk-get" 1; WaitLog '^ears get ready' 240 | Out-Null }
@@ -91,6 +112,9 @@ $form = Start-Process $ps5 -PassThru -ArgumentList '-NoProfile', '-STA', '-Execu
 for ($i = 0; $i -lt 60 -and -not [M]::Shown('Saar talk test'); $i++) { Start-Sleep -Milliseconds 500 }
 function InField { [M]::SetCursorPos(500, 640) | Out-Null; Start-Sleep -Milliseconds 400; Click; Start-Sleep -Milliseconds 400 }
 InField
+# Микрофон закрыт — сказать об этом сразу и дать кнопку в «Параметры»; открыли — слушать без перезапуска Saar.
+MicAccess 'Deny'; Say "закрыт: $(MicState)"; LogMark; Press $ctrlAltD; WaitLog '^talk off denied' 6 100 | Out-Null; Start-Sleep -Milliseconds 700; Shot "343-talk-denied"; Release $ctrlAltD; Must 'сказано, что микрофон закрыт' ((LastLog '^talk (done|off)') -eq 'talk off denied')
+MicAccess 'Allow'; Say "открыт: $(MicState)"; [M]::SetCursorPos(200, 700) | Out-Null; Start-Sleep 5; InField
 $line = Hold 'ru-1' -shot "343-talk-listen"; Start-Sleep -Milliseconds 400; Shot "344-talk-typed"; Checked 'ru-1' $line (Field)
 $v = Get-Process saar-voice -ErrorAction SilentlyContinue | Select-Object -First 1
 Say "$(LastLog '^ears ready') memory=$([int]($v.PrivateMemorySize64 / 1MB)) MB working=$([int]($v.WorkingSet64 / 1MB)) MB"

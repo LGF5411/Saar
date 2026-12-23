@@ -209,6 +209,13 @@ pub struct Heard {
     pub ms: u64,
 }
 
+impl Heard {
+    /// Последнее слово договорено: после него в этом куске звука ещё что-то есть. Иначе модель могла услышать его обрывок.
+    pub fn full(&self, samples: usize) -> bool {
+        self.words.last().is_none_or(|w| w.1 + 240 <= (samples * 1000 / RATE) as i64)
+    }
+}
+
 /// Запущенная программа. Пропала переменная — программа закрыта, память вернулась.
 pub struct Ears {
     child: Arc<Mutex<Child>>,
@@ -253,8 +260,11 @@ impl Ears {
 
     /// Превратить кусок звука в текст.
     pub fn hear(&mut self, sound: &[f32]) -> Result<Heard, String> {
-        ask(&mut self.input, sound).map_err(|e| say!("программа закрылась: {e}", "the program closed: {e}"))?;
-        serde_json::from_value(answer(&mut self.output)?).map_err(|e| e.to_string())
+        ask(&mut self.input, &prepared(sound)).map_err(|e| say!("программа закрылась: {e}", "the program closed: {e}"))?;
+        let mut heard: Heard = serde_json::from_value(answer(&mut self.output)?).map_err(|e| e.to_string())?;
+        let added = (BEFORE * 1000 / RATE) as i64;
+        heard.words.iter_mut().for_each(|w| (w.0, w.1) = ((w.0 - added).max(0), (w.1 - added).max(0)));
+        Ok(heard)
     }
 
     pub fn switch(&self) -> Switch {
@@ -268,6 +278,17 @@ impl Drop for Ears {
         let _ = child.kill();
         let _ = child.wait();
     }
+}
+
+/// Столько тишины добавляем перед словами. Кусок, который начался прямо посреди слова, модель без неё могла не услышать вовсе:
+/// 5 пустых ответов из 24, с ней — ни одного (23.12).
+const BEFORE: usize = RATE / 5;
+
+/// Звук в том виде, в каком его лучше слышно: с тишиной впереди, а тихий — громче.
+fn prepared(sound: &[f32]) -> Vec<f32> {
+    let peak = sound.iter().fold(0.0, |top: f32, s| top.max(s.abs()));
+    let gain = if peak > 0.0 { (0.5 / peak).clamp(1.0, 300.0) } else { 1.0 };
+    std::iter::repeat(0.0).take(BEFORE).chain(sound.iter().map(|s| s * gain)).collect()
 }
 
 fn ask(input: &mut impl Write, sound: &[f32]) -> std::io::Result<()> {
@@ -385,6 +406,23 @@ mod tests {
         assert_eq!((heard.text.as_str(), heard.words.len(), heard.ms), ("Привет, мир.", 2, 310));
         assert!(answer(&mut &b"{\"error\":\"cpu\"}\n"[..]).unwrap_err().contains("AVX2"));
         assert!(answer(&mut &b""[..]).is_err(), "программа закрылась");
+    }
+
+    #[test]
+    fn a_quiet_piece_is_made_louder_and_starts_with_silence() {
+        let quiet = prepared(&[0.001, -0.005]);
+        assert_eq!(quiet.len(), BEFORE + 2);
+        assert!(quiet[..BEFORE].iter().all(|s| *s == 0.0) && (quiet[BEFORE + 1] + 0.5).abs() < 1e-6);
+        assert_eq!(prepared(&[0.9])[BEFORE], 0.9, "громкое остаётся как есть");
+        assert_eq!(prepared(&[0.0, 0.0]).len(), BEFORE + 2);
+    }
+
+    #[test]
+    fn the_last_word_may_be_cut_off() {
+        let heard = |end: i64| Heard { text: "да".into(), words: vec![(0, end, "да".into())], ms: 0 };
+        assert!(heard(700).full(RATE), "после слова ещё 0,3 с звука");
+        assert!(!heard(900).full(RATE));
+        assert!(Heard::default().full(RATE));
     }
 
     #[test]
