@@ -3908,7 +3908,7 @@ function cardRest() {
 function go(page, keep) {
   S.page = page; S.cityError = '';
   if (page === 'add' && !T) { render(); return; }
-  if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); loadPm(); }
+  if (page === 'game') { S.procs = null; setTimeout(loadProcs, 0); loadPm(); csLoad(); }
   if (page === 'checkup') used('checkup');
   if (page === 'play') { used('play'); loadPm(); }
   if (/^(?:game|checkup|play)$/.test(page) && Date.now() - ckAt > (page === 'checkup' ? 20e3 : 10 * 60e3)) ckLoad(page);

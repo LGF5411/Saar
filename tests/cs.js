@@ -53,7 +53,7 @@ module.exports = ({ open, check }) => {
       await p.click('[data-a="cs-open"]'); await wait(p, 500);
       check('«Открыть CS2» — в игру, карточка свёрнута', (await calls(p, 'cs_open')).length === 1 && (await p.w(() => S.mode)) === 'compact');
       await send(p, { front: true, step: 'live' }); check('в игре — снова ничего', await p.w(() => !stack().some((x) => x.kind === 'cs')), await cap(p));
-      for (const [more, want] of [[{ stage: 'warmup', step: '' }, 'разминка'], [{ stage: 'break', step: '' }, 'перерыв'], [{ stage: 'over', step: '' }, 'матч окончен'], [{ step: 'over' }, 'раунд окончен']]) {
+      for (const [more, want] of [[{ stage: 'warmup', step: '' }, 'разминка'], [{ stage: 'break', step: '' }, 'перерыв'], [{ step: 'over' }, 'раунд окончен']]) {
         await send(p, { front: false, ...more }); check(want, (await cap(p)).includes(`Mirage · ${want}`), await cap(p));
       }
     },
@@ -73,7 +73,10 @@ module.exports = ({ open, check }) => {
       check('«Открыть» — в игру', (await calls(p, 'cs_open')).length === 1 && !(await drop(p)));
       await send(p, { front: false, m: { own: 6 } }, 'round'); await send(p, { front: true, step: 'freeze', m: { own: 6 } });
       check('вернулся сам — зов убран', !(await drop(p)) && !/начинается/.test(await cap(p)), await cap(p));
-      await send(p, { front: false, stage: 'over', step: '', m: { own: 13, foe: 9 } }, 'done'); check('матч окончен', /Матч окончен 13:9 · победа/.test(await cap(p)), await cap(p));
+      // Матч кончился — для программы он больше не идёт (on: false), и это сообщение последнее.
+      await send(p, { front: false, m: { own: 12, foe: 9 } }, 'round'); await send(p, { on: false, front: false, stage: 'over', step: '', m: { own: 13, foe: 9 } }, 'done');
+      check('матч окончен', /Матч окончен 13:9 · победа/.test(await cap(p)) && (await drop(p)) === 'cs,Открыть', await cap(p));
+      await send(p, { on: false, front: false, stage: 'over', step: '', m: { own: 13, foe: 9 } }, 'left'); check('вышла в меню — итог ещё на месте', /Матч окончен 13:9/.test(await cap(p)), await cap(p));
       await p.w(() => { W.csLost = true; }); await p.click('#drop button'); await wait(p, 300); check('окна уже нет — честно', /Окно CS2 не нашёл/.test(await cap(p)), await cap(p));
       const q = await world(ON); await send(q, { front: false, stage: 'warmup', step: '', m: { own: 0, foe: 0 } }, 'map'); check('карта загрузилась', /Mirage загрузилась · разминка/.test(await cap(q)), await cap(q));
     },

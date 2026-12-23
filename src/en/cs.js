@@ -20,7 +20,7 @@ const csNum = (n) => n.toFixed(1);
 const csAway = () => S.cs.play.on && !S.cs.play.front;
 const csShown = () => S.cs.found || S.cs.on || S.cs.matches.length > 0;
 function csStep(p) {
-  return p.stage === 'warmup' ? 'warm-up' : p.stage === 'break' ? 'break' : p.stage === 'over' ? 'match over'
+  return p.stage === 'warmup' ? 'warm-up' : p.stage === 'break' ? 'break'
     : p.step === 'over' ? 'round over' : p.step ? `round ${csRound(p)}` : 'match on';
 }
 
@@ -33,8 +33,8 @@ function csEvent(p) {
   const was = S.cs.play, now = p.play, events = p.events || [];
   S.cs = { ...S.cs, on: true, restart: false, play: now };
   if (now.step === 'freeze' && was.step !== 'freeze') S.csFroze = Date.now();
-  if (!csAway()) csHush();
-  else if (was.front || !was.on) { if (S.mode !== 'open') S.current = 'cs'; flow(1200); }      // свернул игру — счёт впереди
+  if (now.front || (was.on && !now.on)) csHush();      // вернулся в игру или матч кончился — прежний зов ни к чему
+  else if (now.on && (was.front || !was.on)) { if (S.mode !== 'open') S.current = 'cs'; flow(1200); }      // свернул игру — счёт впереди
   if (events.includes('done')) csLoad();      // матч уже в истории
   const what = ['done', 'round', 'map'].find((e) => events.includes(e));
   if (what) csCall(what); else if (events.includes('go')) csGo();
@@ -50,7 +50,7 @@ const CS_CALL = {
 // на весь экран — тоже. В другой игре молчу.
 function csCall(what) {
   const p = S.cs.play;
-  if (!S.csCallOn || !csAway() || S.game) return;
+  if (!S.csCallOn || p.front || S.game) return;
   const [text, side] = CS_CALL[what](p), ms = what === 'round' ? Math.max(8, p.freeze || 15) * 1000 : 9000;
   invoke('note', { text: `cs call ${what} mode=${S.mode} unseen=${!!S.unseen}` });
   if (S.csSound) chime();
