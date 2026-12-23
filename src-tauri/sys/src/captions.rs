@@ -100,7 +100,7 @@ impl Captions {
             return vec![Said::Done(std::mem::take(&mut self.open))];
         }
         let (done, cut) = settled(heard, all);
-        self.rest = heard.words.last().map_or(THOUGHT, |w| if ends(&w.2, "") { DOT } else { THOUGHT });
+        self.rest = heard.words.last().map_or(THOUGHT, |w| rest(&w.2));
         (self.heard, self.full) = (len, heard.full(len));
         self.end = heard.end() - cut;
         self.open = text(&words[done..]);
@@ -137,7 +137,7 @@ fn settled(heard: &Heard, all: i64) -> (usize, i64) {
     let w = &heard.words;
     // Ни слова за две секунды — это не речь, второй раз слушать незачем.
     let Some(last) = w.last() else { return (0, if all > 2000 { all - 500 } else { 0 }) };
-    if all - heard.end() >= if ends(&last.2, "") { DOT } else { THOUGHT } {
+    if all - heard.end() >= rest(&last.2) {
         return (w.len(), heard.end() + LEAD);
     }
     let gap = |i: usize| w[i].0 - w[i - 1].1;
@@ -151,6 +151,12 @@ fn settled(heard: &Heard, all: i64) -> (usize, i64) {
     }
     let middle = |i: &usize| (all * 3 / 10..all * 17 / 20).contains(&w[*i].0);
     (1..w.len()).filter(middle).max_by_key(|&i| gap(i) + if w[i - 1].2.ends_with([',', ';', ':', '—']) { 400 } else { 0 }).map_or((0, 0), cut)
+}
+
+/// Сколько тишины после этого слова кончает фразу. За числом обычно идёт ещё что-то («150 copies»), а точку модель ставит и потому,
+/// что кончился звук.
+fn rest(word: &str) -> i64 {
+    if ends(word, "") && !word.contains(|c: char| c.is_ascii_digit()) { DOT } else { THOUGHT }
 }
 
 /// Кончилось ли предложение на этом слове: «Mr. Smith» и «U.S. Army» — нет.
@@ -222,6 +228,14 @@ mod tests {
         assert_eq!(feed(&mut c, 0.6, 0.0), Some(Said::Done("Come on, let's".into())));
         assert_eq!(feed(&mut c, 2.0, 0.0), None);
         assert!(c.ask().is_none(), "тишину не слушают");
+    }
+
+    #[test]
+    fn a_number_is_not_the_end_yet() {
+        let said = heard(&[(1500, 1900, "between"), (1920, 2500, "1:50.")]);
+        assert_eq!(settled(&said, 2900), (0, 0), "«one hundred and fifty copies» ещё говорят");
+        assert_eq!(settled(&said, 3200), (2, 2500 + LEAD), "а здесь уже замолчали");
+        assert_eq!(settled(&heard(&[(1500, 1900, "see"), (1920, 2200, "you.")]), 2600).0, 2, "после слова хватает короткой паузы");
     }
 
     #[test]

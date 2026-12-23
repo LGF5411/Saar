@@ -14,7 +14,7 @@ module.exports = ({ open, check }) => {
     async page() {
       const p = await world(); await p.show('subs');
       check('два способа: на слух и с экрана', /На слух/.test(await card(p)) && /С экрана/.test(await card(p)) && /Включить/.test(await card(p)) && /Выделить место/.test(await card(p)), await card(p));
-      check('честно про память и звук', /звук не сохраняется/.test(await card(p)) && /0,6 ГБ/.test(await card(p)), await card(p)); await p.shot('hear-page');
+      check('честно про память и звук', /звук не сохраняется/.test(await card(p)) && /0,5 ГБ/.test(await card(p)), await card(p)); await p.shot('hear-page');
       check('во вкладке «Экран»', (await p.text('.nt.on')) === 'Экран' && (await p.text('.st.on')) === 'Субтитры', [await p.text('.nt.on'), await p.text('.st.on')]);
       check('на «Снимке» больше нет второй строки про то же', !(await p.w(() => { go('screen'); return /Живой перевод/.test(card.innerText); }))); await p.show('subs');
       await p.click('[data-a="hear-top"][data-v="1"]'); await wait(p, 200); check('вверху — помнит и говорит окну', JSON.stringify(await last(p)) === '{"last":false,"top":true}' && (await p.w(() => store.get('hearTop'))) === true, await last(p));
