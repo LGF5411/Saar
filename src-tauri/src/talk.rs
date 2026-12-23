@@ -134,7 +134,8 @@ pub fn key(app: &AppHandle, down: bool) {
     let mut now = NOW.lock().unwrap();
     match now.as_ref() {
         None if down => begin(app, &mut now, false, false),
-        Some(talk) if down => talk.stop.store(true, Ordering::Relaxed),
+        // Без рук второе нажатие — конец. А держали клавишу — палец соскользнул и вернулся: слушаем ту же фразу дальше.
+        Some(talk) if down => talk.stop.store(talk.free.load(Ordering::Relaxed), Ordering::Relaxed),
         Some(talk) if !talk.free.load(Ordering::Relaxed) => {
             if talk.since.elapsed() < TAP {
                 talk.free.store(true, Ordering::Relaxed);
@@ -205,10 +206,21 @@ fn tell(app: &AppHandle, id: u64, state: &str, mut more: serde_json::Value) {
     let _ = app.emit_to("main", "talk", more);
 }
 
+/// Дослушали? Да — с этого места нажатие начнёт новую диктовку. Нет — клавишу успели нажать снова, и эта продолжается.
+fn over(talk: &Talk) -> bool {
+    let mut now = NOW.lock().unwrap();
+    let over = talk.stop.load(Ordering::Relaxed);
+    if over && now.as_ref().is_some_and(|next| next.id == talk.id) {
+        *now = None;
+    }
+    over
+}
+
 fn run(app: &AppHandle, talk: &Talk) {
     let listened = listen(app, talk);
-    // С этого места клавишу можно нажимать снова.
-    *NOW.lock().unwrap() = None;
+    // Кончилась сама (микрофон пропал, слух не ответил): клавишу можно нажимать снова.
+    talk.stop.store(true, Ordering::Relaxed);
+    over(talk);
     let Heads { mut said, waiting, typed, window, secs, mut error } = match listened {
         Ok(heads) => heads,
         Err(why) => {
@@ -283,7 +295,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
 
         // Договорили: если догадка уже захватила фразу вместе с тишиной после неё, слушать заново незачем.
         let known = guessed > 0 && full && phrases.silent_after(guessed.saturating_sub(RATE / 4));
-        let ended = stop_at.is_some_and(|at| at.elapsed() >= TAIL) || lost;
+        let ended = lost || stop_at.is_some_and(|at| at.elapsed() >= TAIL) && over(talk);
         while let Some(phrase) = phrases.take().or_else(|| if ended { phrases.finish() } else { None }) {
             if known && guessed > 0 && heads.waiting.is_empty() {
                 heads.said.push(std::mem::take(&mut guess));
@@ -344,7 +356,12 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
                 talk.stop.store(true, Ordering::Relaxed);
             }
         }
-        if stop_at.is_none() && (talk.stop.load(Ordering::Relaxed) || talk.since.elapsed() > LONGEST || free && voice_at.elapsed() > HUSH) {
+        if talk.since.elapsed() > LONGEST || free && voice_at.elapsed() > HUSH {
+            talk.stop.store(true, Ordering::Relaxed);
+        }
+        if !talk.stop.load(Ordering::Relaxed) {
+            stop_at = None;
+        } else if stop_at.is_none() {
             // Держали клавишу — ещё чуть-чуть дослушать; закончили сами — уже тишина.
             stop_at = Some(Instant::now());
             heads.window = saar_sys::foreground_window();

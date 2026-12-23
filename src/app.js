@@ -2784,13 +2784,12 @@ function dropOff() {
 }
 const dropHTML = () => S.drop.acts.map((a) => `<button class="${a.text ? 't' : ''}" data-a="drop" data-v="${a.id}" aria-label="${esc(a.label)}">${a.text ? `${a.art || ''}${esc(a.text)}` : icon(a.ic, 17)}</button>`).join('');
 // Навёл на кнопку — капсула называет её действие; пока курсор на капле или капсуле, капля не уходит.
-droplet.addEventListener('pointerover', (e) => {
-  const b = e.target.closest && e.target.closest('button');
-  dropMove = Date.now();
-  if (!S.drop) return;
-  const i = b ? S.drop.acts.findIndex((a) => a.id === b.dataset.v) : -1, h = i >= 0 ? i : null;
+// Капля, появившаяся там, где курсор был раньше, наведённой не считается: где он сейчас, знает только программа (hit).
+function dropPoint(b) {
+  const i = S.drop && cursorIn && b ? S.drop.acts.findIndex((a) => a.id === b.dataset.v) : -1, h = i >= 0 ? i : null;
   if (h !== S.dropHover) { S.dropHover = h; render(); }
-});
+}
+droplet.addEventListener('pointerover', (e) => { dropMove = Date.now(); dropPoint(e.target.closest && e.target.closest('button')); });
 droplet.addEventListener('pointermove', () => { dropMove = Date.now(); });
 droplet.addEventListener('pointerleave', () => {
   if (S.drop) S.drop.until = Math.max(S.drop.until, Date.now() + 1500);
@@ -2803,7 +2802,7 @@ let cursorIn = !T;
 listen('hit', (e) => {
   cursorIn = !!e.payload;
   document.documentElement.classList.toggle('away', !cursorIn);
-  if (!cursorIn && S.dropHover != null) { S.dropHover = null; render(); }
+  dropPoint(droplet.querySelector('button:hover'));
 });
 function dropTick() {
   if (!S.drop || Date.now() < S.drop.until) return;
