@@ -2,7 +2,7 @@
 //! нажмёшь ещё раз или не замолчишь. Всё на самом ПК: микрофон открыт, только пока слушают, звук и слова живут в памяти и никуда
 //! не уходят. Слух — отдельная программа (sys/src/voice.rs): запускается вместе с диктовкой, закрывается через полминуты после неё.
 use super::*;
-use saar_sys::voice::{able, joined, Ears, Heard, Phrases, Switch, EARS, RATE};
+use saar_sys::voice::{able, joined, level, Ears, Heard, Phrases, Switch, Voice, EARS, RATE};
 use std::collections::VecDeque;
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -236,7 +236,7 @@ fn run(app: &AppHandle, talk: &Talk) {
     // Кончилась сама (микрофон пропал, слух не ответил): клавишу можно нажимать снова.
     talk.stop.store(true, Ordering::Relaxed);
     over(talk);
-    let Heads { mut said, waiting, typed, window, secs, mut error } = match listened {
+    let Heads { mut said, waiting, mut voice, typed, window, secs, mut error } = match listened {
         Ok(heads) => heads,
         Err(why) => {
             selftest(format!("talk off {why}"));
@@ -245,9 +245,9 @@ fn run(app: &AppHandle, talk: &Talk) {
     };
     tell(app, talk.id, "write", serde_json::json!({}));
     let since = Instant::now();
-    for answer in &waiting {
+    for (answer, level) in &waiting {
         match wait(answer) {
-            Ok(heard) => said.push(heard.text),
+            Ok(heard) => said.push(voice.sift(*level, heard.text)),
             Err(e) => error = e,
         }
     }
@@ -267,7 +267,9 @@ fn run(app: &AppHandle, talk: &Talk) {
 /// Что осталось после того, как перестали слушать.
 struct Heads {
     said: Vec<String>,
-    waiting: VecDeque<Receiver<Answer>>,
+    /// Ответы, которых ещё ждём, и громкость их звука.
+    waiting: VecDeque<(Receiver<Answer>, f32)>,
+    voice: Voice,
     /// Сколько фраз уже напечатано (без рук — по ходу).
     typed: usize,
     /// Окно, в котором был курсор.
@@ -291,10 +293,10 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
     tell(app, talk.id, "on", serde_json::json!({ "free": talk.free.load(Ordering::Relaxed), "page": talk.page }));
     let in_game = app.state::<Shared>().game.lock().unwrap().is_some();
     let mut phrases = Phrases::new(0.7, 20.0);
-    let mut heads = Heads { said: Vec::new(), waiting: VecDeque::new(), typed: 0, window: 0, secs: 0.0, error: String::new() };
+    let mut heads = Heads { said: Vec::new(), waiting: VecDeque::new(), voice: Voice::new(saar_sys::lang::english()), typed: 0, window: 0, secs: 0.0, error: String::new() };
     let (mut new, mut samples) = (Vec::new(), 0usize);
-    // Догадка: что уже сказано, не дожидаясь паузы. (ответ, по скольким отсчётам, когда спросили)
-    let mut asked: Option<(Receiver<Answer>, usize, Instant)> = None;
+    // Догадка: что уже сказано, не дожидаясь паузы. (ответ, по скольким отсчётам, их громкость, когда спросили)
+    let mut asked: Option<(Receiver<Answer>, usize, f32, Instant)> = None;
     let (mut guess, mut guessed, mut full) = (String::new(), 0usize, false);
     // В игре процессор нужнее игре, а медленный ПК не успеет — тогда без догадок.
     let mut guessing = !in_game;
@@ -315,26 +317,27 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
             if known && guessed > 0 && heads.waiting.is_empty() {
                 heads.said.push(std::mem::take(&mut guess));
             } else {
-                heads.waiting.push_back(hear(app, phrase, false));
+                let level = level(&phrase);
+                heads.waiting.push_back((hear(app, phrase, false), level));
             }
             (asked, guessed) = (None, 0);
             guess.clear();
             voice_at = Instant::now();
         }
         // Готовые фразы — по порядку.
-        while let Some(answer) = heads.waiting.front() {
+        while let Some((answer, level)) = heads.waiting.front() {
             match answer.try_recv() {
-                Ok(Ok(heard)) => heads.said.push(heard.text),
+                Ok(Ok(heard)) => heads.said.push(heads.voice.sift(*level, heard.text)),
                 Ok(Err(e)) => heads.error = e,
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {}
             }
             heads.waiting.pop_front();
         }
-        if let Some((answer, len, at)) = &asked {
+        if let Some((answer, len, level, at)) = &asked {
             match answer.try_recv() {
                 Ok(Ok(heard)) => {
-                    (full, guess, guessed) = (heard.full(*len), heard.text, *len);
+                    (full, guess, guessed) = (heard.full(*len), heads.voice.sift(*level, heard.text), *len);
                     guessing = at.elapsed() < Duration::from_millis(1200) || heads.said.is_empty();
                     asked = None;
                 }
@@ -347,7 +350,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
             voice_at = Instant::now();
             // Новых слов набралось на 0,7 с, а слух свободен.
             if guessing && asked.is_none() && heads.waiting.is_empty() && open.len() >= guessed + RATE * 7 / 10 && !ended {
-                asked = Some((hear(app, open.to_vec(), false), open.len(), Instant::now()));
+                asked = Some((hear(app, open.to_vec(), false), open.len(), level(open), Instant::now()));
             }
         }
         let text = joined_long(&[joined_long(&heads.said), guess.clone()]);

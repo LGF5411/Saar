@@ -34,7 +34,7 @@ Say "скачано: ears=$ears words=$words за $([int]$sw.Elapsed.TotalSecond
 LogMark; Tap "hear-go" 0; $on = WaitLog '^hear on' 15 100; Off-Side; Start-Sleep -Milliseconds 900; Full "363-hear-hello"; Must 'включились' $on; Say "$(LastLog '^hear place') $(LastLog '^hear speakers')"
 Start-Sleep 2; LogMark; $from = Now; [Snd]::Start("$speech\all.wav") | Out-Null; Start-Sleep 8; Full "364-hear-grow"; Cost "говорят" 12; Full "364b-hear-grow"
 while ((Now) - $from -lt 37500) { Start-Sleep -Milliseconds 200 }
-Checked 'без передышки' ('en-1', 'en-2', 'en-3', 'en-4', 'en-5', 'en-6') 85; Say "предложений $((Lines 'hear shown n=').Count)"; Must 'память' ($script:rows[-1].mb -le 900)
+Checked 'без передышки' ('en-1', 'en-2', 'en-3', 'en-4', 'en-5', 'en-6') 85; Say "предложений $((Lines 'hear shown n=').Count)"; Must 'память' ($script:rows[-1].mb -le 700); Must 'лишнее после загрузки отдано' (LastLog '^words let go')
 # Договорили — через сколько перевод на экране.
 LogMark; [Snd]::Play("$speech\en-5.wav") | Out-Null; $end = Now; WaitLog '^ui: hear shown' 10 100 | Out-Null; Start-Sleep 1
 $at = if ((LastLog '^ui: hear shown') -match 'at=(\d+)') { [long]$Matches[1] - $end } else { 99999 }; Say "договорили → перевод через $at мс"; Must 'быстро' ($at -lt 2500)
@@ -63,7 +63,8 @@ Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAct
 
 # --- Выключить: слух закрывается, память возвращается ---
 Tap "open" 3; Tap "tab:live" 2; LogMark; Tap "live-stop" 1; Must 'выключились' (WaitLog '^hear off' 6); Say "$(LastLog '^hear off')"
-WaitLog '^ears closed' 45 | Out-Null; Start-Sleep 1; Must 'распознавание закрылось' (-not (Get-Process saar-voice -ErrorAction SilentlyContinue)); Cost "выключили" 8
+WaitLog '^ears closed' 45 | Out-Null; Must 'переводчик отпущен' (WaitLog '^ui: words rest' 15); Start-Sleep 1; Must 'распознавание закрылось' (-not (Get-Process saar-voice -ErrorAction SilentlyContinue))
+Cost "выключили" 8; Must 'память вернулась' ($script:rows[-1].mb -le 200)
 Tap "open" 3; Tap "mode:rest" 2; Shot "370-hear-tile"; Tap "collapse" 1
 Say "alive=$(-not $p.HasExited)"
 Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match '^(ui: )?(hear|live key|ears|words) ' } | Out-File -Encoding utf8 shots\hear.txt

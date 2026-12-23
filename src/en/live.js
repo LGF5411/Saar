@@ -23,6 +23,7 @@ function liveEvent(name, p) {
     flow(1200);
   } else if (name === 'off') {
     S.live = null;
+    wordsRelease(WORDS_OVER);
     if (S.current === 'live') S.current = null;
     flow(1200);
   } else if (!S.live) return;

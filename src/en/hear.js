@@ -64,7 +64,7 @@ function pageSubs() {
       : error && !ready ? `<div class="hint pad bad">${icon('info', 13)}Download failed: ${esc(error)}</div>` : ''}
     <div class="set">${icon('subs', 18)}<span class="grow">Where to show captions<small>on top of videos and games, clicks go through the captions</small></span>${HEAR_TOP.map(([top, name]) => `<button class="cap small ${top === S.hearTop ? 'on' : ''}" data-a="hear-top" data-v="${top ? 1 : ''}">${name}</button>`).join('')}</div>
     ${liveKeySet()}
-    <div class="hint pad">${icon('info', 13)}The PC itself listens, the sound is not saved. While captions are on, about 0.4 GB of memory is needed; turn them off and it is given back</div>`;
+    <div class="hint pad">${icon('info', 13)}The PC itself listens, the sound is not saved. While captions are on, about 0.5 GB of memory is needed; turn them off and it is given back</div>`;
 }
 const mdSubs = () => (S.live ? mdTile(['live-open'], 'subs', S.live.ear ? 'Captions by ear' : 'Live translation', 'Translating now', esc(S.live.app || 'open and stop'))
   : hearReady() ? mdTile(['hear-go'], 'subs', 'Subtitles', EN ? 'Speech as text' : 'Speech in Russian', EN ? 'I listen to what the PC plays' : 'I listen to the PC\'s English sound')

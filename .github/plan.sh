@@ -14,26 +14,26 @@ publish=no
 # Windows 11, там то, что зависит от самой системы: снимки экрана, звук, окна, уведомления, установщик. Части через «+» идут
 # на одной машине подряд; сложены так, чтобы все машины заканчивали примерно вместе (сколько шла каждая — в times.txt).
 full='
-windows-2022 scenes
-windows-2022 live
-windows-2022 coach+update
 windows-2022 talk
-windows-2022 base+quick
-windows-2022 phone+shelf+game
-windows-2022 screen+line+seats
-windows-2022 tools+rec+calls
-windows-2022 free+find+lang
-windows-2022 mark+drop+modes
-windows-2022 tr+signs
-windows-2022 day+ny
-windows-latest scenes+update
-windows-latest live+modes
-windows-latest shelf+coach
+windows-2022 signs+lang+update
+windows-2022 base+quick+mark
+windows-2022 tools+find+calls
+windows-2022 drop+ny
+windows-2022 screen+shelf+game
+windows-2022 free+live
+windows-2022 rec+scenes
+windows-2022 line+hear
+windows-2022 tr+coach
+windows-2022 day+phone
+windows-2022 seats+modes
 windows-latest talk
-windows-latest base+quick+lang
-windows-latest mark+game+calls
-windows-latest tr+signs
-windows-latest find+rec+seats'
+windows-latest rec+hear+update
+windows-latest base+seats+quick
+windows-latest tr+game+live
+windows-latest mark+scenes
+windows-latest calls+coach
+windows-latest shelf+find+lang
+windows-latest signs+modes'
 
 case "${OS:-both}" in both | '') systems='["windows-latest","windows-2022"]' ;; *) systems="[\"$OS\"]" ;; esac
 if [ "$GITHUB_REF" = refs/heads/main ]; then

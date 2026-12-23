@@ -168,6 +168,45 @@ pub fn decibels(sound: &[f32]) -> f32 {
     (10.0 * power.log10()).max(-100.0)
 }
 
+/// Громкость голоса в куске звука: громче неё — одна двадцатая кадров.
+pub fn level(sound: &[f32]) -> f32 {
+    let mut loud: Vec<f32> = sound.chunks(FRAME).map(decibels).collect();
+    loud.sort_by(f32::total_cmp);
+    loud.get(loud.len() * 19 / 20).copied().unwrap_or(-100.0)
+}
+
+/// На столько тише голоса — уже не слова. Шёпот после обычной речи тише её децибел на двадцать.
+const FAINT: f32 = 24.0;
+/// Так модель пишет вздох, смешок и шорох.
+const SIGHS: [&str; 10] = ["ha", "haha", "hm", "hmm", "huh", "mm", "mhm", "uh", "um", "yeah"];
+
+/// Чей голос в этой диктовке: как громко и на каком языке. Модель умеет находить слова и в шорохе: в полутора секундах
+/// почти тишины после русской фразы она услышала «Ha ha ha», а в тихих кусках записей — «Yeah.» (23.12).
+pub struct Voice {
+    level: Option<f32>,
+    english: bool,
+}
+
+impl Voice {
+    /// `english` — чего ждать, пока ничего не сказано.
+    pub fn new(english: bool) -> Self {
+        Self { level: None, english }
+    }
+
+    /// Текст, услышанный в куске такой громкости. Пусто — это были не слова.
+    pub fn sift(&mut self, level: f32, text: String) -> String {
+        let faint = self.level.is_some_and(|voice| level < voice - FAINT);
+        let mut words = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty());
+        let sigh = !self.english && words.all(|word| SIGHS.contains(&word.to_lowercase().as_str()));
+        if text.is_empty() || faint || sigh {
+            return String::new();
+        }
+        self.level = Some(level);
+        self.english = !text.chars().any(|c| c.is_alphabetic() && !c.is_ascii());
+        text
+    }
+}
+
 /* ---------- текст ---------- */
 
 /// Всё сказанное одной строкой. Одна короткая фраза — без точки: её ставят в чат или в поиск, а не в письмо.
@@ -405,6 +444,23 @@ mod tests {
             got += p.take().is_some() as u32;
         }
         assert_eq!(got, 1);
+    }
+
+    #[test]
+    fn rustle_is_not_words() {
+        let said = |voice: &mut Voice, level: f32, text: &str| !voice.sift(level, text.into()).is_empty();
+        let mut v = Voice::new(false);
+        assert!(!said(&mut v, -40.0, "Yeah.") && !said(&mut v, -40.0, "Mm-hmm."), "вздох до первого слова");
+        assert!(said(&mut v, -31.0, "Во всех научных вопросах") && said(&mut v, -50.0, "шёпотом тоже"));
+        assert!(!said(&mut v, -30.0, "Ha ha ha") && !said(&mut v, -30.0, ""));
+        // Хвост записи после фразы: на 36 дБ тише голоса.
+        assert!(said(&mut v, -31.0, "были приняты взгляды Аристотеля.") && !said(&mut v, -67.0, "потеря"));
+        // Перешёл на английский: теперь «Yeah» — ответ, а не вздох.
+        assert!(said(&mut v, -31.0, "In some areas") && said(&mut v, -33.0, "Yeah."));
+        assert!(said(&mut Voice::new(true), -33.0, "Yeah."));
+        // Громкость — по голосу, а не по паузам вокруг слова: полсекунды слова в полутора секундах тишины.
+        let word = [sound(0.7, 0.0), sound(0.4, 0.2), sound(0.4, 0.0)].concat();
+        assert!((level(&word) - level(&sound(1.0, 0.2))).abs() < 1.0 && level(&[]) == -100.0);
     }
 
     #[test]
