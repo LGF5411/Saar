@@ -3819,7 +3819,7 @@ function layout(list = stack()) {
     island.style.width = ''; island.style.height = '';
     rect = S.game ? [0, 0, 0, 0] : [(WIN_W - 120) / 2, 0, 120, 16];      // в игре клики проходят насквозь
   } else {
-    w = S.kind === 'idle' && nyEve() ? WIDTH.idleNy : S.kind === 'idle' && S.weather ? WIDTH.idleWeather : S.kind === 'notice' && island.dataset.app ? WIDTH.claude : WIDTH[S.kind] || WIDTH.idle;
+    w = S.kind === 'idle' && nyEve() ? WIDTH.idleNy : S.kind === 'idle' && S.weather ? WIDTH.idleWeather : S.kind === 'notice' && callFresh() ? WIDTH.claude : WIDTH[S.kind] || WIDTH.idle;
     island.style.width = w + 'px'; island.style.height = ''; island.style.setProperty('--w', w);
     // Слева — значок Claude, справа — кружок задачи или капля с действиями; вся группа остаётся по центру.
     // Зазор 11 px: при меньшем «жидкий» фильтр склеивает соседей и в покое.

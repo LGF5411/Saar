@@ -101,6 +101,7 @@
 "Windows показывает кадры игр только с разрешения. Один раз нажми и подтверди в окне Windows — как для FPS в Xbox Game Bar": "Windows shows game frames only with permission. Click once and confirm in the Windows prompt — same as for FPS in Xbox Game Bar",
 "Windows скачивает английское распознавание, обычно это около минуты": "Windows is downloading English recognition, usually about a minute",
 "Windows спрашивает разрешение — ответь в его окне": "Windows is asking for permission — answer in its window",
+"calls.js|{0}Прочитано": "{0}Mark as read",
 "claude экран": "claude screen",
 "free.js|Обновить": "Refresh",
 "snip.html|Перевод": "Translation",

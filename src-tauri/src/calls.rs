@@ -49,9 +49,10 @@ pub fn watch(app: &AppHandle) {
                 Some("asking") => Said::Asking,
                 Some(_) => Said::Still,
                 // Не ответила — занята: считать, что ничего не изменилось.
+                None if since.elapsed() > Duration::from_secs(3600) => return rest::unseen(&app, WINDOW),
                 None => {
                     pause = Duration::from_secs(4);
-                    if since.elapsed() > Duration::from_secs(3600) { return } else { continue }
+                    continue;
                 }
             };
             let step = reply.hear(said, since.elapsed());
@@ -73,11 +74,11 @@ pub fn watch(app: &AppHandle) {
                         let _ = app.emit("claude-done", serde_json::json!({ "title": title, "body": if asks { "" } else { &body }, "asks": asks }));
                     }
                     if !asks {
-                        return rest::keep(WINDOW, false);
+                        return rest::unseen(&app, WINDOW);
                     }
                     pause = Duration::from_secs(4);
                 }
-                Step::Over => return rest::keep(WINDOW, false),
+                Step::Over => return rest::unseen(&app, WINDOW),
             }
         }
     });

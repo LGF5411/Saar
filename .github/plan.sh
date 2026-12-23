@@ -21,7 +21,7 @@ windows-2022 base+quick
 windows-2022 phone+update
 windows-2022 shelf+game
 windows-2022 screen+line+seats
-windows-2022 tools+rec
+windows-2022 tools+rec+calls
 windows-2022 free+find+lang
 windows-2022 mark+drop
 windows-2022 tr+signs
@@ -31,7 +31,7 @@ windows-latest live
 windows-latest coach
 windows-latest base+quick+lang
 windows-latest shelf+update
-windows-latest mark+game
+windows-latest mark+game+calls
 windows-latest tr+signs
 windows-latest find+rec+seats'
 

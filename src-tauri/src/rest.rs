@@ -61,8 +61,13 @@ const DRAFT: &str = r#"(() => [...document.querySelectorAll('textarea, input:not
 pub fn hide(window: &WebviewWindow) {
     let label = window.label().to_string();
     let _ = window.hide();
-    let _ = AsRef::<tauri::Webview>::as_ref(window).hide();
-    lean(window, true);
+    // Claude мог не дописать ответ, а страница, которую не видно, рисует не всё: о том, что её не видно, она узнает, когда
+    // допишет (calls.rs).
+    let claude = label == calls::WINDOW;
+    if !claude {
+        let _ = AsRef::<tauri::Webview>::as_ref(window).hide();
+        lean(window, true);
+    }
     let site = label.starts_with("mini-");
     NAPS.lock().unwrap().insert(label.clone(), Nap { since: Instant::now(), draft: site, in_game: GAMING.load(Ordering::Relaxed), lean: !site, busy: false });
     if site {
@@ -72,9 +77,22 @@ pub fn hide(window: &WebviewWindow) {
             }
         });
     }
-    if window.label() == calls::WINDOW {
+    if claude {
         calls::watch(window.app_handle());
     }
+}
+
+/// Дописал: сказать странице, что её не видно, если окно тем временем не открыли. Проверить и спрятать — в главном потоке:
+/// там же окна и показываются, поэтому открытое окно пустым не окажется.
+pub fn unseen(app: &AppHandle, label: &'static str) {
+    keep(label, false);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window(label).filter(|_| napping(label)) {
+            let _ = AsRef::<tauri::Webview>::as_ref(&window).hide();
+            lean(&window, true);
+        }
+    });
 }
 
 /// Окно спрятано и ждёт (не открыто и не закрыто совсем).

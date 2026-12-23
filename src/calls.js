@@ -8,6 +8,8 @@ const CALLS_MAX = 12;
 const callName = (c) => (c.title && !/^claude$/i.test(c.title) ? c.title : c.asks ? 'Claude спрашивает' : 'Claude ответил');
 const callText = (c) => (c.asks ? c.body || 'ждёт твоего разрешения' : c.body || 'ответ готов');
 const callFrom = (c) => (c.from === 'mini' ? 'окно Claude в островке' : 'программа Claude');
+// Первые слова видны целиком, пока зов свежий; потом капсула становится обычной ширины, а у жучка остаётся точка.
+const callFresh = () => { const n = S.notices.find((x) => x.id === S.current); return !!n && n.key === 'claude' && Date.now() - n.at < CALL_DROP; };
 const callsN = (n) => `${n} ${plural(n, ['раз', 'раза', 'раз'])}`;
 const callsHas = (from) => S.calls.some((c) => c.from === from);
 
@@ -25,6 +27,7 @@ function callShow(held) {
   const c = S.calls[0];
   notify('claude', 'chat', callName(c), callText(c), 30 * 60e3, true, held ? { held } : null);
   offer('claude', [{ id: 'open', text: 'Открыть', label: 'Открыть Claude', run: () => callOpen() }], null, CALL_DROP);
+  setTimeout(() => layout(), CALL_DROP + 200);
 }
 // Кончилась игра, запись, фокус или созвон: что пришло за это время — одним зовом.
 function callsHoldEnd(why) {

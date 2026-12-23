@@ -429,7 +429,9 @@ fn mini_toggle_now(app: &AppHandle, id: &str, url: &str, title: &str) {
     let Some(shell) = mini_shell(app) else { return };
     let label = mini_label(id);
     let back = rest::place(&label);
-    let url = back.as_deref().unwrap_or(url);
+    // Проверка на GitHub: вместо claude.ai — страница с такой же разметкой на этой же машине.
+    let test = std::env::var("SAAR_CALLS_TEST").ok().filter(|url| label == calls::WINDOW && url.starts_with("http://127.0.0.1:"));
+    let url = test.as_deref().or(back.as_deref()).unwrap_or(url);
     let site = match app.get_webview_window(&label) {
         Some(site) => Some(site),
         None => match url.parse() {

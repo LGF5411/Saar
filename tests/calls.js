@@ -34,6 +34,14 @@ module.exports = ({ open, check }) => {
       check('жучок ведёт туда, откуда зовут', (await calls(p, 'toast_open')).length === 1 && (await calls(p, 'mini_toggle')).length === 1);
       check('программа открыта — прочитаны оба', (await dot(p)) === 'false,', await dot(p));
     },
+    async wide() {
+      const p = await on(), w = () => p.w(() => Math.round($('#island').getBoundingClientRect().width));
+      await send(p, ONE); await p.waitForTimeout(400); const fresh = await w();
+      await p.w(() => { S.notices[0].at -= 12e3; dropOff(); layout(); }); await p.waitForTimeout(900); const later = await w();
+      check('свежий зов шире, потом капсула обычная', fresh > 400 && later < 330 && later > 300, [fresh, later]);
+      check('точка у жучка остаётся', (await dot(p)) === 'true,');
+      await p.shot('calls-later', [90, 0, 580, 70]);
+    },
     async apart() {
       // Мессенджеры выключены — их не видно; включены — Claude всё равно идёт своей дорогой, а не в «Сообщения».
       const p = await on({ msgOn: true });

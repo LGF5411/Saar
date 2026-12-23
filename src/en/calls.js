@@ -9,6 +9,8 @@ const CALLS_MAX = 12;
 const callName = (c) => (c.title && !/^claude$/i.test(c.title) ? c.title : c.asks ? 'Claude is asking' : 'Claude replied');
 const callText = (c) => (c.asks ? c.body || 'waiting for your permission' : c.body || 'the reply is ready');
 const callFrom = (c) => (c.from === 'mini' ? 'Claude window in the island' : 'Claude app');
+// Первые слова видны целиком, пока зов свежий; потом капсула становится обычной ширины, а у жучка остаётся точка.
+const callFresh = () => { const n = S.notices.find((x) => x.id === S.current); return !!n && n.key === 'claude' && Date.now() - n.at < CALL_DROP; };
 const callsN = (n) => `${n} ${plural(n, ['times', 'times', 'times'])}`;
 const callsHas = (from) => S.calls.some((c) => c.from === from);
 
@@ -26,6 +28,7 @@ function callShow(held) {
   const c = S.calls[0];
   notify('claude', 'chat', callName(c), callText(c), 30 * 60e3, true, held ? { held } : null);
   offer('claude', [{ id: 'open', text: 'Open', label: 'Open Claude', run: () => callOpen() }], null, CALL_DROP);
+  setTimeout(() => layout(), CALL_DROP + 200);
 }
 // Кончилась игра, запись, фокус или созвон: что пришло за это время — одним зовом.
 function callsHoldEnd(why) {
@@ -109,7 +112,7 @@ function pageCalls() {
     ${more ? `<div class="msgs">${more}</div>` : ''}
     <div class="buttons">
       <button class="cap claude grow" data-a="call-open" data-v="${esc(c.id)}">${icon('chat', 16)}Open Claude</button>
-      <button class="cap" data-a="call-read">${icon('check', 16)}Read</button>
+      <button class="cap" data-a="call-read">${icon('check', 16)}Mark as read</button>
       <button class="tab" data-a="page" data-v="settings" aria-label="Set up calls" title="Set up calls">${icon('gear')}</button>
     </div>`;
 }
