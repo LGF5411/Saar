@@ -1,7 +1,8 @@
 # Слух Saar: программа, которая превращает речь в текст на самом ПК (voice/), и модель к ней.
 # Собирает программу из исходников с закреплёнными суммами (Cargo.lock), берёт модель у её авторов, сверяет SHA-256
 # и меряет на Windows, насколько точно и быстро она слышит живую русскую и английскую речь (набор Google FLEURS, CC-BY-4.0).
-# Запускается отправкой ветки voice; в обычные проверки Saar не входит.
+# Запускается отправкой ветки voice; в обычные проверки Saar не входит. Что делать, сказано в сообщении коммита:
+#   [замер] — сравнить модели; [voice-1] — выложить программу и модель в выпуск voice-1, откуда их по нажатию берёт Saar.
 name: voice
 on:
   workflow_dispatch:
@@ -40,8 +41,61 @@ jobs:
           name: voice
           path: voice/target/release/saar-voice.exe
           retention-days: 7
+  # Выпуск «предварительный» — чтобы кнопка «Обновить» в Saar не приняла его за новую версию. Рядом — записи для проверки Saar:
+  # живые фразы, которые модель слышит слово в слово (ветка speech).
+  release:
+    needs: build
+    if: contains(github.event.head_commit.message, '[voice-1]')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      HF: https://huggingface.co
+      PYTHONUTF8: 1
+      GH_TOKEN: ${{ github.token }}
+      MODEL: parakeet-ultra-Q4_K_M.gguf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: voice
+          path: voice-1
+      - name: Модель у её авторов, сумма закреплена
+        shell: bash
+        run: |
+          cd voice-1
+          curl -fsSL --retry 3 "$HF/handy-computer/parakeet-ultra-gguf/resolve/a1539be1b849ea7463b88343e5277b373d0c4ea9/$MODEL" -o "$MODEL"
+          echo "c69b7a5f9071a7afd8a1818ef7ae542c386c4b01ed0cac380c19a99947646bf9  $MODEL" | sha256sum -c
+      - name: Записи для проверки
+        shell: bash
+        run: |
+          mkdir data && cd data
+          for lang in ru_ru en_us; do
+            curl -fsSL --retry 3 "$HF/datasets/google/fleurs/resolve/main/data/$lang/test.tsv" -o $lang.tsv
+            mkdir -p $lang && curl -fsSL --retry 3 "$HF/datasets/google/fleurs/resolve/main/data/$lang/audio/test.tar.gz" | tar -xzf - -C $lang --strip-components=1
+          done
+          cd .. && mkdir speech
+          for lang in ru_ru en_us; do python voice/pick.py voice-1/saar-voice.exe voice-1/$MODEL data/$lang data/$lang.tsv speech/${lang%_*} 6; done
+          cd speech && ls -lR
+          printf '%s\n' 'Живая речь для проверки Saar: фразы из набора Google FLEURS (https://huggingface.co/datasets/google/fleurs), лицензия CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/).' 'Изменено одно: записаны 16-битными числами. Что сказано и что услышала модель — в phrases.json.' > README.md
+          git init -q -b speech && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Записи Google FLEURS (CC-BY-4.0) для проверки Saar"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" speech:speech
+      - name: Выпуск voice-1
+        shell: bash
+        run: |
+          cd voice-1
+          (cd ../voice && cargo fetch --locked)
+          src=$(ls -d ~/.cargo/registry/src/*/transcribe-cpp-sys-0.6.0 | head -1)
+          { echo "saar-voice.exe is built from https://github.com/LGF5411/Saar/tree/voice/voice and includes transcribe.cpp and ggml (MIT), serde and serde_json (MIT or Apache-2.0), and the Rust standard library (MIT or Apache-2.0)."; echo; cat "$src/LICENSE"; echo; cat "$src/THIRD-PARTY-LICENSES.md"; echo; cat ../voice/MODEL-LICENSE.md; } > LICENSES.txt
+          rm -f ./*.sum; sha256sum ./* | tee ../sums.txt; ls -l
+          gh release view voice-1 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create voice-1 -R "$GITHUB_REPOSITORY" --target main --prerelease --latest=false --title "Слух для Saar: речь в текст на самом ПК" --notes-file ../voice/release.md
+          gh release upload voice-1 saar-voice.exe "$MODEL" LICENSES.txt -R "$GITHUB_REPOSITORY" --clobber
+          gh release view voice-1 -R "$GITHUB_REPOSITORY" --json isPrerelease,assets --jq '.isPrerelease, (.assets[] | "\(.name) \(.size) \(.digest)")'
   measure:
     needs: build
+    if: contains(github.event.head_commit.message, '[замер]')
     strategy:
       fail-fast: false
       matrix:
