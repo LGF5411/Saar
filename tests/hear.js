@@ -9,7 +9,9 @@ module.exports = ({ open, check }) => {
   // Окно субтитров: слова слуха приходят событием hear-text, перевод отвечает «островок».
   const film = (more, opts) => open({ live: { last: null, side: 'ear', key: true }, said: '…', dict: SAYS, ...more }, { file: 'live.html', size: [1100, 320], ...opts });
   const heard = async (p, n, text, open, ms = 160) => { await p.w((x) => W.emit('hear-text', x), { n, text, open }); await wait(p, ms); };
-  const seen = (p) => p.w(() => { const b = document.getElementById('say'); return { on: b.classList.contains('on'), wide: b.classList.contains('wide'), note: b.classList.contains('note'), was: document.getElementById('was').textContent, now: document.getElementById('txt').textContent }; });
+  // Окно показывается в следующем кадре (requestAnimationFrame), а занятая машина рисует его с опозданием: сначала дождаться двух кадров.
+  const frames = (p) => p.w(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+  const seen = async (p) => { await frames(p); return p.w(() => { const b = document.getElementById('say'); return { on: b.classList.contains('on'), wide: b.classList.contains('wide'), note: b.classList.contains('note'), was: document.getElementById('was').textContent, now: document.getElementById('txt').textContent }; }); };
   return {
     async page() {
       const p = await world(); await p.show('subs');
