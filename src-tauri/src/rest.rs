@@ -20,6 +20,10 @@ const SNIP_REST: Duration = Duration::from_secs(10 * 60);
 /// ждать только, пока встанет на место строка с FPS.
 const DOZE: Duration = Duration::from_secs(5 * 60);
 const DOZE_GAME: Duration = Duration::from_secs(25);
+/// Пока островок дремлет, память понемногу возвращается: каждую минуту меняются часы, приходит погода (на обычном ПК
+/// за полчаса — с 35 до 80 МБ). Раз в столько она отдаётся снова, если набралось хотя бы столько мегабайт. В игре — один раз.
+const DOZE_AGAIN: Duration = Duration::from_secs(10 * 60);
+const DOZE_OVER: u32 = 15;
 
 struct Nap {
     since: Instant,
@@ -159,25 +163,26 @@ pub fn tick(app: &AppHandle, gaming: bool, busy: bool) {
     }
 }
 
-/// Сколько Saar занимает, когда его не трогают: память (МБ) и доля одного ядра (%) — обычно и в игре. Меряет сам, раз за дремоту:
+/// Сколько Saar занимает, когда его не трогают: память (МБ) и доля одного ядра (%) — обычно и в игре. Меряет сам, пока дремлет:
 /// открытые «Настройки» такого не покажут, при них он уже не дремлет.
 pub static IDLE: Mutex<[Option<(u32, f32)>; 2]> = Mutex::new([None; 2]);
 /// Столько смотреть, во что обходится дремота.
 const IDLE_LOOK: Duration = Duration::from_secs(60);
 
-/// Дремота: островок свёрнут, и его давно не трогали — лишняя память один раз отдаётся Windows. Тронули, началась или
-/// кончилась игра, закрылось окно — отсчёт заново.
+/// Дремота: островок свёрнут, и его давно не трогали — лишняя память отдаётся Windows, а потом снова, когда наберётся.
+/// Тронули, началась или кончилась игра, закрылось окно — отсчёт заново.
 pub struct Doze {
     calm: Instant,
     seen: (bool, u64),
-    /// Когда задремал и сколько процессор к тому времени поработал на Saar.
+    /// Когда отдал память в последний раз и сколько процессор к тому времени поработал на Saar.
     since: Option<(Instant, Duration)>,
-    measured: bool,
+    /// Сколько Saar занимал вскоре после этого, МБ.
+    least: Option<u32>,
 }
 
 impl Default for Doze {
     fn default() -> Self {
-        Self { calm: Instant::now(), seen: (false, 0), since: None, measured: false }
+        Self { calm: Instant::now(), seen: (false, 0), since: None, least: None }
     }
 }
 
@@ -187,23 +192,41 @@ impl Doze {
         if busy || now != self.seen {
             *self = Self { seen: now, ..Default::default() };
         }
-        // Проверка на GitHub: ждать не пять минут, а столько секунд, и потом смотреть четверть минуты.
-        let test = || std::env::var("SAAR_DOZE_TEST").ok().and_then(|secs| secs.parse().ok()).map(Duration::from_secs);
+        // Проверка на GitHub: ждать не пять минут, а столько секунд; смотреть четверть минуты, а отдавать снова через минуту.
+        let test = std::env::var("SAAR_DOZE_TEST").ok().and_then(|secs| secs.parse().ok()).map(Duration::from_secs);
+        let (look, again) = if test.is_some() { (IDLE_LOOK / 4, IDLE_LOOK) } else { (IDLE_LOOK, DOZE_AGAIN) };
         let Some((since, work)) = self.since else {
-            if self.calm.elapsed() >= if gaming { DOZE_GAME } else { test().unwrap_or(DOZE) } {
-                let own = saar_sys::own_processes(std::process::id());
-                selftest(format!("dozed game={gaming} processes={}/{}", saar_sys::let_go(&own), own.len()));
-                self.since = Some((Instant::now(), saar_sys::own_work()));
+            if self.calm.elapsed() >= if gaming { DOZE_GAME } else { test.unwrap_or(DOZE) } {
+                self.let_go(gaming);
             }
             return;
         };
-        if !self.measured && since.elapsed() >= if test().is_some() { IDLE_LOOK / 4 } else { IDLE_LOOK } {
-            self.measured = true;
+        let measure = || {
             let core = saar_sys::own_work().saturating_sub(work).as_secs_f32() / since.elapsed().as_secs_f32() * 100.0;
             let memory = saar_sys::own_usage().1;
             IDLE.lock().unwrap()[gaming as usize] = Some((memory, core));
-            selftest(format!("idle game={gaming} memory={memory} MB core={core:.2} %"));
+            selftest(format!("idle game={gaming} memory={memory} MB core={core:.2} % after={} s", since.elapsed().as_secs()));
+            memory
+        };
+        match self.least {
+            None if since.elapsed() >= look => self.least = Some(measure()),
+            // Перед новой отдачей — заодно и честная цифра «без дела»: сколько к этому времени набралось.
+            Some(least) if !gaming && since.elapsed() >= again => {
+                if measure() > least + DOZE_OVER {
+                    self.let_go(gaming);
+                } else {
+                    self.since = Some((Instant::now(), saar_sys::own_work()));
+                }
+            }
+            _ => {}
         }
+    }
+
+    fn let_go(&mut self, gaming: bool) {
+        let own = saar_sys::own_processes(std::process::id());
+        selftest(format!("dozed game={gaming} processes={}/{}", saar_sys::let_go(&own), own.len()));
+        self.since = Some((Instant::now(), saar_sys::own_work()));
+        self.least = None;
     }
 }
 
