@@ -27,6 +27,7 @@ jobs:
             voice/target
             ~/.cargo/registry
           key: voice-${{ runner.os }}-${{ hashFiles('voice/Cargo.lock', '.github/workflows/voice.yml') }}
+          restore-keys: voice-${{ runner.os }}-
       - name: Собрать и проверить
         shell: bash
         run: |
@@ -52,6 +53,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       HF: https://huggingface.co
+      PYTHONUTF8: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -83,8 +85,6 @@ jobs:
           done
       - name: Замер
         shell: bash
-        env:
-          PYTHONUTF8: 1
         run: |
           python -c "import platform; print(platform.processor())"; echo "$NUMBER_OF_PROCESSORS"
           pwsh -c "(Get-CimInstance Win32_Processor).Name"
