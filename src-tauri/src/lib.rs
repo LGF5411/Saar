@@ -1866,6 +1866,15 @@ fn words_piece(app: AppHandle, index: usize) -> Result<tauri::ipc::Response, Str
     EN_RU.piece(&words_dir(&app)?, index).map(tauri::ipc::Response::new)
 }
 
+/// Переводчик проснулся и сказал первое слово. Почти вся память, что ушла на загрузку, ему больше не нужна: из 420 МБ
+/// перевод трогает 70 (замер 23.12). Вернуть её Windows, не дожидаясь дремоты.
+#[tauri::command(async)]
+fn words_warm() {
+    let (own, before) = (saar_sys::own_processes(std::process::id()), saar_sys::own_usage().1);
+    let done = saar_sys::let_go(&own);
+    selftest(format!("words let go processes={done}/{} memory={before} MB", own.len()));
+}
+
 /// Удалить скачанное (кнопка в «Настройках»).
 #[tauri::command(async)]
 fn words_remove(app: AppHandle) {
@@ -4170,7 +4179,7 @@ pub fn run() {
             update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, doing_know, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
-            live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove, read_state, read_add,
+            live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_warm, words_remove, read_state, read_add,
             coach::checkup, coach::checkup_set, coach::rate_try, coach::rate_keep, coach::own_size, coach::about,
             places::places_look,
             places::places_go, places::places_back,

@@ -883,7 +883,7 @@ html.reduce-motion .dl-go i { animation: none; }
 .st.on small { background: rgba(158, 192, 255, 0.18); color: var(--system); }
 
 /* ---------- сценарии, созвон, карточка «только что», «?» в строке (0.31) ---------- */
-#island[data-kind="call"], #island[data-kind="dl"], #island[data-kind="tel"] { --accent: var(--system); }
+#island[data-kind="call"], #island[data-kind="dl"], #island[data-kind="tel"], #island[data-kind="live"] { --accent: var(--system); }
 /* Созвон: только значок микрофона и время — островок совсем маленький. */
 #island[data-kind="call"] .c-main { gap: 6px; padding: 0 14px 0 10px; }
 #island[data-kind="call"] .c-label { flex: 0 0 0; }

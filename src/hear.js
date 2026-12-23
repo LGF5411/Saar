@@ -63,7 +63,7 @@ function pageSubs() {
       : error && !ready ? `<div class="hint pad bad">${icon('info', 13)}Не скачалось: ${esc(error)}</div>` : ''}
     <div class="set">${icon('subs', 18)}<span class="grow">Где показывать на слух<small>поверх видео и игр, клики проходят сквозь субтитры</small></span>${HEAR_TOP.map(([top, name]) => `<button class="cap small ${top === S.hearTop ? 'on' : ''}" data-a="hear-top" data-v="${top ? 1 : ''}">${name}</button>`).join('')}</div>
     ${liveKeySet()}
-    <div class="hint pad">${icon('info', 13)}Слушает и переводит сам ПК, звук не сохраняется. Пока субтитры идут, нужно около 0,8 ГБ памяти, выключишь — отдам</div>`;
+    <div class="hint pad">${icon('info', 13)}Слушает и переводит сам ПК, звук не сохраняется. Пока субтитры идут, нужно около 0,6 ГБ памяти, выключишь — отдам</div>`;
 }
 const mdSubs = () => (S.live ? mdTile(['live-open'], 'subs', S.live.ear ? 'Субтитры на слух' : 'Живой перевод', 'Уже переводит', esc(S.live.app || 'открыть и остановить'))
   : hearReady() ? mdTile(['hear-go'], 'subs', 'Субтитры', EN ? 'Речь — текстом' : 'Речь — по-русски', EN ? 'слушаю то, что играет на ПК' : 'слушаю английский звук ПК')

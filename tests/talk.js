@@ -12,6 +12,16 @@ module.exports = ({ open, check }) => {
   const deaf = async (p, why) => { n++; await say(p, 'off', { why }); await wait(p, 350); };
   const end = async (p, state, more) => { await say(p, 'write'); await say(p, state, more); await wait(p, 350); };
   const drop = (p) => p.w(() => (S.drop ? S.drop.acts.map((a) => a.label || a.text).join() : ''));
+  // Середина кнопки, когда капля доехала до места: на занятой машине это дольше, чем обычно.
+  const still = (p, css) => p.w(async (css) => {
+    const at = () => { const e = $(css).getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2]; };
+    for (let was = at(), same = 0, n = 0; n < 100; n++) {
+      await new Promise((go) => setTimeout(go, 40));
+      const now = at(); same = now.every((v, i) => Math.abs(v - was[i]) < 0.2) ? same + 1 : 0; was = now;
+      if (same >= 5) break;
+    }
+    return at();
+  }, css);
   const said = (p) => p.w(() => S.said.map((s) => s.text + '|' + s.why).join('; '));
   return {
     async get() {
@@ -74,7 +84,7 @@ module.exports = ({ open, check }) => {
       const q = await world(); await q.w(() => setMode('hidden')); await wait(q, 400); await deaf(q, 'denied'); check('спрятан — покажется и скажет', (await q.w(() => S.mode)) === 'compact' && /Windows не даёт микрофон/.test(await cap(q)), await cap(q));
       await q.w(() => { dropOff(); S.toast = null; }); await wait(q, 1300); check('и спрячется снова', (await q.w(() => S.mode)) === 'hidden', await q.w(() => S.mode));
       // Каплю закрыли нажатием, курсор ушёл в другое окно, а страница об этом не узнала: новая капля говорит своё, а не имя кнопки под прежним местом курсора.
-      const r = await world(); await deaf(r, 'muted'); const b = await r.w(() => { const e = $('#drop button').getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2]; }); await r.w(() => W.emit('hit', true)); await r.mouse.move(b[0] - 3, b[1]); await r.mouse.move(...b); await wait(r, 200);
+      const r = await world(); await deaf(r, 'muted'); const b = await still(r, '#drop button'); await r.w(() => W.emit('hit', true)); await r.mouse.move(b[0] - 3, b[1]); await r.mouse.move(...b); await wait(r, 200);
       check('навёл — капсула называет кнопку', /^Включить$/.test((await r.text('#compact')).trim()), await r.text('#compact')); await r.w(() => { W.emit('hit', false); dropOff(); S.toast = null; render(); }); await wait(r, 200);
       await deaf(r, 'muted'); check('курсора там уже нет — говорит, что случилось', /Микрофон выключен/.test(await cap(r)), await cap(r));
       await r.w(() => W.emit('hit', true)); await wait(r, 200); check('курсор и правда на кнопке — называет', /^Включить$/.test((await r.text('#compact')).trim()), await r.text('#compact'));

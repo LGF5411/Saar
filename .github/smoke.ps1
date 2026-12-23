@@ -14,6 +14,12 @@ public class M {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(IntPtr cls, string title);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  // Закрыть окно с таким заголовком, как крестиком.
+  public static void Dismiss(string title) { var h = FindWindowW(IntPtr.Zero, title); if (h != IntPtr.Zero) PostMessageW(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  // Вывести окно вперёд: Windows пускает туда только после ввода, хватает и пустого движения мыши.
+  public static void Front(IntPtr h) { mouse_event(1, 0, 0, 0, UIntPtr.Zero); SetForegroundWindow(h); }
   // Окно с таким заголовком уже на экране.
   public static bool Shown(string title) { var h = FindWindowW(IntPtr.Zero, title); return h != IntPtr.Zero && IsWindowVisible(h); }
   // Заголовки всех окон программы: у браузера их несколько на один процесс.
@@ -55,6 +61,8 @@ function Shot($name) {
   $g.Dispose(); $bmp.Dispose(); $crop.Dispose()
 }
 function Click { [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+# Сборочная Windows при входе показывает своё окно про файл подкачки. «Свернуть всё» его не трогает, и печать уходила бы в него.
+function NoDialog { [M]::Dismiss('System Properties') }
 # Настоящее движение мыши (SetCursorPos окно, которое тянут, не замечает).
 function MoveTo($x, $y) { [M]::mouse_event(0x8001, [uint32][Math]::Round($x * 65535 / ($b.Width - 1)), [uint32][Math]::Round($y * 65535 / ($b.Height - 1)), 0, [UIntPtr]::Zero) }
 function Pull($x0, $y0, $x1, $y1) {
@@ -132,9 +140,13 @@ function GameOn($file) {
 
 # Нажать первую кнопку, имя которой начинается так.
 function TapFirst($prefix, $wait = 2) {
-  $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
+  for ($i = 0; $i -lt 10; $i++) {      # карта только что открытой карточки пишется не сразу
+    $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
+    $key = if ($line) { ($line.Substring(8) | ConvertFrom-Json).PSObject.Properties.Name | Where-Object { $_ -like "$prefix*" } | Select-Object -First 1 } else { $null }
+    if ($key) { break }
+    Start-Sleep -Milliseconds 300
+  }
   if (-not $line) { "tapfirst $prefix : no map" | Out-File -Append shots\info.txt; return }
-  $key = ($line.Substring(8) | ConvertFrom-Json).PSObject.Properties.Name | Where-Object { $_ -like "$prefix*" } | Select-Object -First 1
   if (-not $key) { "tapfirst $prefix : not found" | Out-File -Append shots\info.txt; return }
   Tap $key $wait
 }
@@ -230,7 +242,7 @@ function AllowToasts {
 # Ночью (23–5) Saar не здоровается — и ждать привета незачем; не ждать и там, где он уже был: часть до этой запускала Saar сама.
 function Night { $h = (Get-Date).Hour; $h -ge 23 -or $h -lt 5 }
 function StartSaar {
-  [M]::SetCursorPos(200, 600) | Out-Null
+  NoDialog; [M]::SetCursorPos(200, 600) | Out-Null
   LogMark
   if (Select-String -Path shots\selftest.log -Pattern 'ui: hello shown' -Quiet) { $script:greeted = $true }
   $script:p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
@@ -249,7 +261,7 @@ $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; New-Item -Path $policy -Forc
 New-ItemProperty -Path $policy -Name HideFirstRunExperience -Value 1 -PropertyType DWord -Force | Out-Null
 $dl = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
 
-Start-Process notepad -WindowStyle Maximized
+NoDialog; Start-Process notepad -WindowStyle Maximized
 Start-Sleep 4
 # Каждая часть — свой файл: сама запускает Saar и не ждёт ничего от других. Какая часть на какой машине — .github/plan.sh;
 # на одной может идти и несколько подряд: SAAR_SMOKE=tr+line.

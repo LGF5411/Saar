@@ -10,5 +10,6 @@ $field = New-Object System.Windows.Forms.TextBox
 $field.Multiline = $true; $field.Dock = 'Fill'; $field.Font = New-Object System.Drawing.Font 'Segoe UI', 13
 $field.Add_TextChanged({ [IO.File]::WriteAllText($Out, $field.Text) })
 $form.Controls.Add($field)
-$form.Add_Shown({ $form.Activate(); $field.Focus() })
+# Первый вызов обработчика медленный — пусть будет сейчас. После него поле, получив фокус, выделило бы весь текст: Select это отменяет.
+$form.Add_Shown({ $field.Text = ' '; $field.Text = ''; $field.Select(0, 0); $form.Activate(); $field.Focus() })
 [System.Windows.Forms.Application]::Run($form)
