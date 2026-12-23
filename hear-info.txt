@@ -1,0 +1,41 @@
+screen 1024x768
+warm: ready=True in 8 s
+tap open ok
+tap dismiss:n1798031969421 ok
+tap open ok
+tap page:screen ok
+tap page:subs ok
+tap hear-get ok
+hear: скачано: ears=True words=True за 4 с
+tap hear-go ok
+hear: hear place ear 195,476 635x230 
+hear: hear говорят: 507 МБ (выделено 1312), процессор 185.67 %, переключений 916/с, dwm 0.26 %, процессов 10
+hear:    saar-voice.exe 398.8/570.4 МБ 172.42% · page 75.3/627.3 МБ 11.43% · browser 7.9/35.6 МБ 0.52% · page 7.1/21 МБ 0.52% · conhost.exe 5.8/6.2 МБ 0% · saar 5/15.2 МБ 0.26% · gpu 4.3/15.3 МБ 0.39% · NetworkService 1.8/10.8 МБ 0.13% · StorageService 0.5/7.7 МБ 0% · crash 0/2.1 МБ 0%
+hear: без передышки right=95% | Many people don't think about them as dinosaurs because they have feathers and can fly. Through the night between 1:50. 50 and 200 copies were made now known as Dunlap broadsides. The Internet combines elements of both mass and interpersonal communication. But there are a lot of things about those that still look like a dinosaur. In some areas, boiling water for a minute is enough and others several minutes are needed. Blogs can also help improve student writing. While students often begin their blog experience with sloppy grammar and spelling, the presence of an audience generally changes that. | Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать. Ночь между 1:50. 50 и 200 экземпляров были сделаны теперь известными как Dunlap Broadsides. Интернет сочетает в себе элементы как массовой, так и межличностной коммуникации. Но есть много вещей о тех, которые все еще выглядят как динозавр. В некоторых районах кипятка достаточно, а в других нужны несколько минут. Блоги также могут помочь улучшить письмо студентов. В то время как студенты часто начинают свой опыт блога с небрежной грамматики и правописания, присутствие аудитории обычно меняет это.
+hear: предложений 8
+hear: договорили → перевод через 608 мс
+tap open ok
+tap tab:live ok
+tap hear-top:1 ok
+tap collapse ok
+hear: вверху right=100% | Through the night, between 150 and 200 copies were made now known as Dunlap broadsides. | В течение ночи от 150 до 200 экземпляров были сделаны теперь известными как Dunlap Broadsides.
+tap open ok
+tap tab:live ok
+tap hear-top ok
+tap live-pause ok
+tap live-pause ok
+hear: после паузы right=100% | Many people don't think about them as dinosaurs because they have feathers and can fly. | Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать.
+tap collapse ok
+hear: чужая речь:  | 
+hear: кино right=100% | But there are a lot of things about birds that still look like a dinosaur. Many people don't think about them as dinosaurs because they have feathers and can fly. Through the night, between 150 and 200 copies were made now known as Dunlap broadsides. | Но есть много вещей о птицах, которые все еще выглядят как динозавр. Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать. В течение ночи от 150 до 200 экземпляров были сделаны теперь известными как Dunlap Broadsides.
+tap open ok
+tap tab:live ok
+tap live-stop ok
+hear: hear off lines=3 secs=62
+hear: hear выключили: 72 МБ (выделено 143), процессор 0.19 %, переключений 89/с, dwm 0 %, процессов 7
+hear:    page 34.6/57.3 МБ 0% · browser 20/34.9 МБ 0.19% · saar 5.6/14 МБ 0% · gpu 5.5/15 МБ 0% · NetworkService 5.1/11.6 МБ 0% · StorageService 1.1/7.7 МБ 0% · crash 0.5/2.2 МБ 0%
+tap open ok
+tap mode:rest ok
+tap collapse ok
+hear: alive=True
+time: hear 240 s

@@ -1,0 +1,15 @@
+   12  warm
+   15  --- hear
+   40  360-hear-page
+   42  361-hear-get
+   46  362-hear-ready
+   49  363-hear-hello
+   59  364-hear-grow
+   75  364b-hear-grow
+  102  365-hear-card
+  110  366-hear-top
+  131  367-hear-paused
+  171  368-hear-foreign
+  187  369-hear-film
+  253  370-hear-tile
+  255  end
