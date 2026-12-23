@@ -1,0 +1,32 @@
+screen 1024x768
+warm: ready=True in 9 s
+lang: first run: windows=en-US lang=en marker=True autostart=True alive=True
+lang: again: opened=True english=True
+tap intro-step:1 ok
+tap intro-mode:work ok
+tap intro-step:2 ok
+tap collapse ok
+tap open ok
+tap collapse ok
+lang: moves: open=True hidden=True back=True line=True
+tap intro-step:3 ok
+tap intro-done ok
+tap page:weather ok
+tap page:pc ok
+tap page:game ok
+tap page:settings ok
+tap collapse ok
+lang: spanish to english: shown=True -> The new season brings three maps and a free weapon for all players.
+tap open ok
+tap page:settings ok
+tap lang:ru ok
+lang: switch to ru: said=True opened=True in 3 s, new process=True copies=1 page=True
+tap collapse ok
+tap open ok
+tap page:settings ok
+tap lang:en ok
+lang: switch to en: said=True opened=True in 3 s, new process=True copies=1 page=True
+tap collapse ok
+lang: hotkeys taken after restart: 0
+lang: alive=True
+time: lang 127 s

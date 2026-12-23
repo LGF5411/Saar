@@ -1,0 +1,323 @@
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe mic=[] muted=None clip_seq=0
+probe meter=None
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(512,384) rect=(132,0,0,0)
+probe apps=[("Notepad", Some(7666)), ("Hosted-compute-agent", None)]
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: false, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+ui: mood=calm
+bar on=false side=right room=60x20
+mini open=None full=false
+ui: started kind=timer stack=2
+ui: motion on=false windows-off=true chosen=null
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+perf access=ok tool=truehotkey tr ok
+
+hotkey live ok
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: lyrics probe ok lines=21
+ui: mood=happy
+ui: rates ok 166
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+ui: weather ok city=Утрехт t=6.6 code=51 hours=8 days=7 rainIn=null
+probe media=None
+probe fullscreen=false cursor=Some((512, 384))
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+--- lang ---
+lang en
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+peripherals receivers=0 devices=[] note=No Logitech receiver found
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+probe meter=Noneprobe mic=[] muted=None clip_seq=0
+
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,700) rect=(132,0,0,0)
+ui: mood=calm
+bar on=false side=right room=60x20
+ui: started kind=idle stack=0
+ui: motion on=false windows-off=true chosen=null
+mini open=None full=false
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1,440","value":"1440"},{"text":"= 14","value":"14"},null]
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=No Logitech receiver found
+ui: ui peripherals 0 No Logitech receiver found
+probe apps=[("Notepad", Some(7666)), ("Hosted-compute-agent", None)]
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: false, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 700))
+ui: lyrics probe ok lines=21
+ui: msg hold why=intro
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"","game":0,"idle":128,"last":"","music":0,"off":false,"pc":0,"streak":128}
+ui: translate probe ok to=es len=30
+ui: map {"open":[404,26],"claude":[286,26]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: mode=open kind=notice
+ui: mood=hello
+ui: intro open step=0 shows=2
+probe stats=Stats { cpu: 7, core: 15, ram: 17, ram_used_gb: 2.6790543, ram_total_gb: 15.994869, gpu: None, down: 12069, up: 2143 }
+ui: map {"lang:ru":[346,241],"lang:en":[417,241],"intro-later":[559,303],"intro-step:1":[655,303]}
+toasts error error 0x80070005
+hit: inside=true cursor=(787,303) rect=(172,0,680,343)
+ui: intro step=1
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: map {"intro-mode:work":[163,165],"intro-mode:game":[380,165],"intro-mode:rest":[597,165],"intro-step:0":[571,361],"intro-step:2":[655,361]}
+ui: update checking 
+ui: mood=surprised
+update: latest 0.42.0 newer=false size=5068219 sha256=true
+ui: update latest 0.42.0
+ui: mode work how=start was=game
+ui: map {"intro-mode:work":[163,165],"intro-mode:game":[380,165],"intro-mode:rest":[597,165],"intro-step:0":[571,361],"intro-step:2":[655,361]}
+ui: weather ok city=Utrecht t=6.6 code=51 hours=8 days=7 rainIn=null
+ui: map {"intro-mode:work":[163,165],"intro-mode:game":[380,165],"intro-mode:rest":[597,165],"intro-step:0":[571,361],"intro-step:2":[655,361]}
+hit: inside=false cursor=(200,700) rect=(172,0,680,401)
+ui: mood=calm
+hit: inside=true cursor=(787,361) rect=(172,0,680,401)
+ui: intro step=2
+ui: map {"intro-try:open":[163,172],"intro-try:hide":[380,172],"intro-try:line":[597,172],"collapse":[550,358],"intro-step:3":[656,358]}
+hit: inside=false cursor=(200,700) rect=(172,0,680,398)
+hit: inside=true cursor=(682,358) rect=(172,0,680,398)
+ui: mode=compact kind=notice
+hit: inside=false cursor=(682,358) rect=(324,0,375,50)
+ui: map {"open":[404,26],"claude":[217,26]}
+hit: inside=true cursor=(536,26) rect=(324,0,375,50)
+ui: mood=proud
+ui: intro did open
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+ui: map {"intro-try:open":[163,172],"intro-try:hide":[380,172],"intro-try:line":[597,172],"collapse":[550,358],"intro-step:3":[656,358]}
+ui: mode=compact kind=notice
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+hit: inside=false cursor=(682,358) rect=(324,0,375,50)
+ui: map {"open":[404,26],"claude":[217,26]}
+ui: mood=calm
+hit: inside=true cursor=(512,24) rect=(324,0,375,50)
+ui: mode=hidden kind=notice
+hit: inside=false cursor=(512,24) rect=(452,0,120,16)
+ui: map {}
+hit: inside=true cursor=(512,6) rect=(452,0,120,16)
+ui: mood=proud
+ui: intro did hide
+ui: mode=compact kind=notice
+ui: map {"open":[404,26],"claude":[217,26]}
+quick open
+ui: mode=open kind=notice
+ui: page=home
+start apps 152: Firefox, Firefox Private Browsing, Anaconda Prompt, Anaconda PowerShell Prompt, Blend for Visual Studio 2022, Python 3.11 (64-bit), Python 3.11 (32-bit), Python 3.12 (64-bit), Python 3.12 (32-bit), Python 3.13 (64-bit), Python 3.13 (32-bit), Python 3.14 (64-bit)
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[112,129],"mode:game":[210,129],"mode:rest":[307,129],"mode-self":[374,129],"page:weather":[483,129],"page:day":[544,129],"page:ai":[590,129],"page:ny":[659,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"focus-min:25":[250,315],"focus-min:50":[300,315],"focus-min:90":[350,315],"focus-start:25":[424,315],"md-list":[597,288],"snip:area":[380,411],"page:places":[597,411],"claude":[82,523],"page:add":[132,523],"tab:n1798023400364":[82,583],"page:new":[132,583],"collapse":[603,583],"hide":[678,583]}
+ui: mood=calm
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[112,129],"mode:game":[210,129],"mode:rest":[307,129],"mode-self":[374,129],"page:weather":[483,129],"page:day":[544,129],"page:ai":[590,129],"page:ny":[659,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"focus-min:25":[250,367],"focus-min:50":[300,367],"focus-min:90":[350,367],"focus-start:25":[424,367],"md-list":[597,340],"snip:area":[380,463],"page:places":[597,463],"claude":[82,575],"page:add":[132,575],"tab:n1798023400364":[82,635],"page:new":[132,635],"collapse":[603,635],"hide":[678,635]}
+hit: inside=false cursor=(200,700) rect=(172,0,680,665)
+ui: mood=proud
+ui: intro did line
+ui: mode=compact kind=notice
+foreground=Some(("Notepad", false, true, false))
+ui: mode=open kind=notice
+ui: mood=hello
+ui: intro open step=2 shows=2
+ui: map {"intro-try:open":[163,172],"intro-try:hide":[380,172],"intro-try:line":[597,172],"collapse":[549,358],"intro-step:3":[655,358]}
+hit: inside=true cursor=(787,358) rect=(172,0,680,398)
+ui: intro step=3
+ui: map {"auto":[675,95],"page:city":[653,140],"msg-on":[675,192],"free-on":[675,243],"eve-on":[675,287],"intro-step:2":[569,347],"intro-done":[654,347]}
+hit: inside=false cursor=(200,700) rect=(172,0,680,387)
+ui: mood=calm
+hit: inside=true cursor=(786,347) rect=(172,0,680,387)
+ui: intro done did=open,hide,line
+ui: mood=love
+ui: page=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[112,129],"mode:game":[210,129],"mode:rest":[307,129],"mode-self":[374,129],"page:weather":[483,129],"page:day":[544,129],"page:ai":[590,129],"page:ny":[659,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"focus-min:25":[250,315],"focus-min:50":[300,315],"focus-min:90":[350,315],"focus-start:25":[424,315],"md-list":[597,288],"snip:area":[380,411],"page:places":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[603,583],"hide":[678,583]}
+hit: inside=false cursor=(200,700) rect=(172,0,680,613)
+hit: inside=true cursor=(615,129) rect=(172,0,680,613)
+ui: page=weather
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:weather":[214,118],"page:day":[309,118],"page:ai":[386,118],"page:ny":[661,118],"page:city":[655,179],"page:new":[82,517],"collapse":[603,517],"hide":[678,517]}
+ui: mood=calm
+hit: inside=false cursor=(200,700) rect=(172,0,680,547)
+hit: inside=true cursor=(719,51) rect=(172,0,680,547)
+ui: page=pc
+clean scan disks=2 temp=226174191B/41 bin=Some((0, 0))
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:control":[176,118],"page:game":[271,118],"page:scenes":[362,118],"open-uri:ms-settings:storagesense":[583,378],"clean-scan":[682,378],"clean:temp":[667,426],"page:new":[82,607],"collapse":[603,607],"hide":[678,607]}
+perf access=ok tool=true
+ui: card tall game 836>492
+ui: page=game
+checkup {"win11":false,"windows":"Windows Server 2022 Datacenter 21H2 (20348.6019)","cpu":"AMD EPYC 9V45 96-Core Processor","laptop":false,"name":"Microsoft Virtual Machine","ram":[{"gb":1,"kind":"","part":"None","now":0,"rated":0},{"gb":15,"kind":"","part":"None","now":0,"rated":0}],"rates":[{"device":"\\\\.\\DISPLAY1","main":true,"w":1024,"h":768,"hz":64,"best":64}],"cards":[{"name":"Microsoft Basic Render Driver","maker":"","vram_mb":0,"outputs":1,"date":"","driver":"","rebar":null}],"game_mode":true,"recording":false,"windowed":null,"plan":"8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c","pointer":true,"disk_free":76,"disk_total":255,"days":0}
+ui: checkup game tips=pointer good=6
+ui: card tall game 832>492
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:control":[176,118],"page:game":[271,118],"page:scenes":[362,118],"page:free":[375,179],"page:checkup":[216,231],"page:play":[535,231],"game-toggle":[665,290],"bar-side:left":[539,471],"bar-side:center":[596,471],"bar-side:right":[658,471],"bar-mode:modest":[499,520],"bar-mode:standard":[574,520],"bar-mode:info":[650,520],"fps-toggle":[665,566],"page:new":[82,678],"collapse":[603,678],"hide":[678,678]}
+ui: card tall settings 1193>534
+ui: page=settings
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-check":[647,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[648,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"home-cur":[600,625],"tips":[665,625],"page:new":[82,678],"collapse":[603,678],"hide":[678,678]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(735,678) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+foreground=Some(("ConsoleWindowClass", false, true, false))
+foreground=Some(("WindowsForms10.Window.8.app.0.2b44259_r11_ad1", false, false, false))
+snip start mode=tr
+foreground=Some(("Tauri Window", true, true, true))
+snip done mode=tr ok=true copied=false size=750x120 path= text_len=76 lang=en-US black=false
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: snip tr shown to=en len=67
+ui: map {"open":[404,26],"claude":[262,26]}
+clip len=14 own=false
+ui: drop clip acts=claude,google,note
+ui: map {"open":[346,26],"drop:claude":[521,26],"drop:google":[555,26],"drop:note":[589,26],"claude":[171,26]}
+snip cancel
+ui: snip copy ok=true len=67
+clip len=67 own=false
+foreground=Some(("WindowsForms10.Window.8.app.0.2b44259_r11_ad1", false, false, false))
+ui: map {"open":[346,26],"drop:claude":[521,26],"drop:google":[555,26],"drop:note":[589,26],"claude":[171,26]}
+hit: inside=true cursor=(478,26) rect=(279,0,466,50)
+ui: map {"open":[346,26],"drop:claude":[488,26],"drop:google":[522,26],"drop:note":[556,26],"claude":[204,26]}
+foreground=Some(("Notepad", false, true, false))
+ui: page=fresh
+ui: mode=open kind=idle
+ui: open how=click page=fresh why=text
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:shelf":[232,118],"page:phone":[319,118],"fresh:claude":[249,241],"fresh:google":[517,241],"fresh:note":[649,241],"page:new":[82,350],"collapse":[603,350],"hide":[678,350]}
+ui: card tall settings 1193>534
+ui: page=settings
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-check":[647,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[648,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"home-cur":[600,625],"tips":[665,625],"page:new":[82,678],"collapse":[603,678],"hide":[678,678]}
+lang set ru
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=1 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+probe mic=[] muted=None clip_seq=10
+probe meter=None
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(715,218) rect=(132,0,0,0)
+ui: mood=calm
+bar on=false side=right room=60x20
+ui: started kind=idle stack=0
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+probe apps=[("Notepad", Some(7666)), ("Hosted-compute-agent", None)]
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: false, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((715, 218))
+ui: weather ok city=Utrecht t=6.6 code=51 hours=8 days=7 rainIn=null
+ui: lyrics probe ok lines=21
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"10:56","game":0,"idle":1,"last":"10:58","music":0,"off":false,"pc":85,"streak":1}
+ui: page=settings
+ui: card tall settings 1238>534
+ui: mode=open kind=idle
+hit: inside=true cursor=(715,218) rect=(172,0,680,708)
+ui: translate probe ok to=ru len=22
+probe stats=Stats { cpu: 24, core: 37, ram: 17, ram_used_gb: 2.731533, ram_total_gb: 15.994869, gpu: None, down: 4828, up: 213 }
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-check":[633,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[640,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"words-get":[620,618],"page:new":[82,678],"collapse":[600,678],"hide":[678,678]}
+ui: hello why=start key=2026-12-23
+ui: mood=hello
+ui: hello shown weather=true reminders=0 mouse=false days=1
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-check":[633,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[640,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"words-get":[620,618],"tab:n1798023488515":[82,678],"page:new":[132,678],"collapse":[600,678],"hide":[678,678]}
+toasts error error 0x80070005
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: mode=compact kind=notice
+hit: inside=false cursor=(732,678) rect=(324,0,375,50)
+ui: map {"open":[404,26],"claude":[217,26]}
+hit: inside=true cursor=(536,26) rect=(324,0,375,50)
+ui: update checking 
+update: latest 0.42.0 newer=false size=5068219 sha256=true
+ui: update latest 0.42.0
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:weather":[641,142],"page:day":[543,245],"claude-plan:n1798023488515":[303,333],"dismiss:n1798023488515":[627,333],"tab:n1798023488515":[82,394],"page:new":[132,394],"collapse":[600,394],"hide":[678,394]}
+ui: card tall settings 1238>534
+ui: page=settings
+ui: mood=calm
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-check":[633,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[640,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"words-get":[620,618],"tab:n1798023488515":[82,678],"page:new":[132,678],"collapse":[600,678],"hide":[678,678]}
+lang set en
+lang en
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=1 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+peripherals receivers=0 devices=[] note=No Logitech receiver found
+probe meter=None
+probe mic=[] muted=None clip_seq=10
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(785,218) rect=(132,0,0,0)
+ui: mood=calm
+bar on=false side=right room=60x20
+ui: started kind=idle stack=0
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1,440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=No Logitech receiver found
+ui: ui peripherals 0 No Logitech receiver found
+probe apps=[("Notepad", Some(7666)), ("Hosted-compute-agent", None)]
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: false, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((785, 218))
+ui: lyrics probe ok lines=21
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"10:56","game":0,"idle":1,"last":"10:58","music":0,"off":false,"pc":95,"streak":1}
+ui: page=settings
+ui: card tall settings 1193>534
+ui: mode=open kind=idle
+hit: inside=true cursor=(785,218) rect=(172,0,680,708)
+ui: translate probe ok to=es len=30
+probe stats=Stats { cpu: 21, core: 36, ram: 17, ram_used_gb: 2.7843552, ram_total_gb: 15.994869, gpu: None, down: 18648, up: 2890 }
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-check":[647,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[648,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"home-cur":[600,625],"tips":[665,625],"page:new":[82,678],"collapse":[603,678],"hide":[678,678]}
+ui: weather ok city=Utrecht t=6.6 code=51 hours=8 days=7 rainIn=null
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-check":[647,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[648,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"home-cur":[600,625],"tips":[665,625],"page:new":[82,678],"collapse":[603,678],"hide":[678,678]}
+toasts error error 0x80070005
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: mode=compact kind=idle
+hit: inside=false cursor=(735,678) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}

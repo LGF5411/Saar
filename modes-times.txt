@@ -1,0 +1,17 @@
+   13  warm
+   16  --- modes
+   45  320-modes-first
+   48  321-home-game
+   51  321-home-work
+   54  321-home-rest
+   63  322-ask-work
+   66  323-work-on
+   69  324-work-home
+  109  325-ask-rest
+  122  326-work-again
+  138  327-in-game
+  144  328-after-game
+  174  329-ask-new
+  194  330-remembered
+  200  331-settings
+  202  end
