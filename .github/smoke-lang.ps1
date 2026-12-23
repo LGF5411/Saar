@@ -26,7 +26,8 @@ $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 $open = WaitLog 'intro open step=0 shows=2' 60; $en = WaitLog '^lang en' 1
 Told "again: opened=$open english=$en"; Must 'again' ($open -and $en)
 Start-Sleep 2; Look "91-intro"
-Tap "intro-step:1" 2; Look "92-intro-moves"
+Tap "intro-step:1" 2; LogMark; Tap "intro-mode:work" 2; Must 'mode' (WaitLog 'mode work how=start' 6); Look "91b-intro-modes"
+Tap "intro-step:2" 2; Look "92-intro-moves"
 Tap "collapse" 2; Look "93-intro-capsule"
 LogMark; Tap "open" 1; $open = WaitLog 'intro did open' 6
 Tap "collapse" 2
@@ -37,7 +38,7 @@ Wheel -120; $back = WaitLog 'intro did hide' 6; Start-Sleep 1; Shot "95-intro-ba
 LogMark; AltSpace; Start-Sleep 3; Keys "15{%} of 2400" 2; Look "96-intro-ask"
 Keys "{ESC}" 1; $line = WaitLog 'intro did line' 6; Start-Sleep 2; Look "97-intro-did"
 Told "moves: open=$open hidden=$gone back=$back line=$line"; Must 'moves' ($open -and $gone -and $back -and $line)
-Tap "intro-step:2" 2; Look "98-intro-set"
+Tap "intro-step:3" 2; Look "98-intro-set"
 LogMark; Tap "intro-done" 2; Must 'done' (WaitLog 'intro done did=open,hide,line' 6); Look "99-en-home"
 
 # --- Английский: страницы и перевод чужого текста — на английский. ---

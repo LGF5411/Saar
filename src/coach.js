@@ -182,9 +182,10 @@ function ckStart() {
   if (!T) { ckLoad('demo'); return; }
   if (!selftest || ckTest || ckSoon) ckNextAt = Date.now() + (selftest ? 6000 : 3 * 60e3);
 }
+const ckFree = () => mdSays('coach') && freeQuiet();
 function ckTick() {
   if (S.game || ckBusy) return;
-  if (ckWaits && freeQuiet()) ckSay();
+  if (ckWaits && ckFree()) ckSay();
   if (Date.now() < ckNextAt) return;
   ckNextAt = Date.now() + CK_EVERY;
   ckLoad('self').then(ckSay);
@@ -193,7 +194,7 @@ function ckSay() {
   ckWaits = false;
   if (!S.coachOn || !S.ck) return;
   const now = ckTips().filter((t) => t.sure > 1), ids = now.map((t) => t.id), fresh = now.filter((t) => !S.ckSaid.includes(t.id));
-  ckWaits = !!fresh.length && !freeQuiet();      // занят — скажу, когда освободится; сам ПК заново не проверяю
+  ckWaits = !!fresh.length && !ckFree();      // занят или работает — скажу потом; сам ПК заново не проверяю
   if (ckWaits) return;
   S.ckSaid = ids; store.set('ckSaid', S.ckSaid);
   if (!fresh.length) return;
@@ -249,7 +250,7 @@ function playGot(p) {
   invoke('note', { text: `play got limit=${p.limit || '-'} fps=${p.fps || '-'} tips=${ids.join(',') || '-'} fresh=${fresh.length}` });
   render();
   // Говорю, только когда есть новое: одно и то же про одну игру каждый вечер не повторяю.
-  if (!S.coachOn || !fresh.length) return;
+  if (!S.coachOn || !fresh.length || !mdSays('coach')) return;
   S.playSaid = { ...S.playSaid, [p.exe]: [...new Set([...said, ...ids])] }; store.set('playSaid', S.playSaid);
   // Предлагаю вернуть закрытое перед игрой — разбор там же, второй строкой, а не отдельным сообщением.
   if (S.notices.some((n) => n.key === 'game-over')) return;

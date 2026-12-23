@@ -42,7 +42,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetIconInfo, GetSystemMetrics, GetWindow,
-    GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
     PrivateExtractIconsW, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HICON, ICONINFO,
     SM_CXSCREEN, SM_CYSCREEN, SW_RESTORE, SW_SHOWNORMAL, WS_CAPTION, WS_EX_TOOLWINDOW, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SetWindowPos,
 };
@@ -839,6 +839,14 @@ pub fn claude_in_front() -> bool {
 pub fn foreground_pid() -> Option<u32> {
     let hwnd = unsafe { GetForegroundWindow() };
     (!hwnd.0.is_null()).then(|| pid_of(hwnd))
+}
+
+/// Заголовок и класс переднего окна: у браузера заголовок — это название вкладки, по классу видно игровой движок.
+pub fn foreground_look() -> (String, String) {
+    let hwnd = unsafe { GetForegroundWindow() };
+    let (mut title, mut class) = ([0u16; 512], [0u16; 128]);
+    let (t, c) = unsafe { (GetWindowTextW(hwnd, &mut title), GetClassNameW(hwnd, &mut class)) };
+    (String::from_utf16_lossy(&title[..t.max(0) as usize]), String::from_utf16_lossy(&class[..c.max(0) as usize]))
 }
 
 /// Полный путь программы по номеру процесса.

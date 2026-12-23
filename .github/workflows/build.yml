@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: "Что проверить: full — полная проверка, 20 машин (раскладка — .github/plan.sh). Правка одной функции — только её часть, на обеих Windows: tr. Несколько подряд на одной машине: tr+line. Списком, каждая на своей: [\"tr\",\"line\"]. Части: base — островок, музыка, «Главная»; tools — буфер, заметки, таймер; screen — снимки экрана; shelf — полка; rec — запись экрана; line — строка и капля; find — файлы в строке; seats — рабочие места; tr — перевод с экрана; game — игровая строка; day — утро и вечер; signs — индикаторы, загрузки, сообщения; update — обновление; drop — капля с действиями; scenes — сценарии; free — раздачи игр; ny — Новый год; phone — телефон; mark — пометки; live — живой перевод; coach — советы для игр; lang — первый запуск, знакомство и английский язык; quick — строка в другой раскладке. Только отдельно: light и lightgame — память и процессор; mix — звук по программам; video — живой перевод в браузере; ru — Windows на русском; read — чтение снимков; rehearsal — репетиция выпуска"
+        description: "Что проверить: full — полная проверка, 20 машин (раскладка — .github/plan.sh). Правка одной функции — только её часть, на обеих Windows: tr. Несколько подряд на одной машине: tr+line. Списком, каждая на своей: [\"tr\",\"line\"]. Части: base — островок, музыка, «Главная»; tools — буфер, заметки, таймер; screen — снимки экрана; shelf — полка; rec — запись экрана; line — строка и капля; find — файлы в строке; seats — рабочие места; tr — перевод с экрана; game — игровая строка; day — утро и вечер; signs — индикаторы, загрузки, сообщения; update — обновление; drop — капля с действиями; scenes — сценарии; free — раздачи игр; ny — Новый год; phone — телефон; mark — пометки; live — живой перевод; coach — советы для игр; modes — режимы; lang — первый запуск, знакомство и английский язык; quick — строка в другой раскладке. Только отдельно: light и lightgame — память и процессор; mix — звук по программам; video — живой перевод в браузере; ru — Windows на русском; read — чтение снимков; rehearsal — репетиция выпуска"
         default: full
       os:
         description: "both — обе Windows сразу; windows-2022 — та же база, что у Windows 10; windows-latest — Windows 11. Для full не нужно"
@@ -157,12 +157,19 @@ jobs:
               find "$dir" -type f ! -name '*.png' | while read -r f; do cp "$f" "$os/$part-$(basename "$f")"; done
             done
             cd "$os"
-            { grep -nE "not found|no map|: not in |alive[0-9a-z]*=False|нет части" ./*-info.txt || echo "всё нашлось"; } | tee check.txt
+            { grep -HnE "not found|no map|: not in |False|нет части" ./*-info.txt || echo "всё нашлось"; } | tee check.txt
             git init -q -b smoke && git add -A
             git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "smoke ${GITHUB_SHA}"
             git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "smoke:$to"
             cd ..
           done
+          # Зелёный запуск — значит, прошло всё: 0.38 и 0.42 были зелёными с поломкой в check.txt. Красный не помечает сборку
+          # проверенной, и main её не выпустит.
+          bad=$(grep -H . windows-*/check.txt | grep -v ':всё нашлось$' || true)
+          if [ -n "$bad" ]; then
+            while IFS= read -r line; do echo "::error title=Не прошло::${line:0:300}"; done <<< "$bad"
+            exit 1
+          fi
       # Пометка «эта сборка проверена»: без неё main её не выпустит (.github/plan.sh).
       - uses: actions/upload-artifact@v4
         if: needs.pages.result == 'success' && needs.parts.result == 'success' && github.ref != 'refs/heads/main'

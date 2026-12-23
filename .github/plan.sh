@@ -16,21 +16,21 @@ publish=no
 full='
 windows-2022 scenes
 windows-2022 live
-windows-2022 coach
+windows-2022 coach+update
+windows-2022 modes
 windows-2022 base+quick
-windows-2022 phone+update
-windows-2022 shelf+game
+windows-2022 phone+shelf+game
 windows-2022 screen+line+seats
 windows-2022 tools+rec+calls
 windows-2022 free+find+lang
 windows-2022 mark+drop
 windows-2022 tr+signs
 windows-2022 day+ny
-windows-latest scenes
+windows-latest scenes+update
 windows-latest live
-windows-latest coach
+windows-latest shelf+coach
+windows-latest modes
 windows-latest base+quick+lang
-windows-latest shelf+update
 windows-latest mark+game+calls
 windows-latest tr+signs
 windows-latest find+rec+seats'

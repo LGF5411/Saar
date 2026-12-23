@@ -75,6 +75,8 @@ function Tap($key, $wait = 2) {
     Tap "page:$($script:pageRoot[$key.Substring(5)])" 2
     $pt = Pos $key
   }
+  # Просили открыть уже открытую карточку или свернуть свёрнутую — это не потеря, и «not found» для check.txt не пишем.
+  if (-not $pt -and (($key -eq 'open' -and $map.'page:home') -or ($key -eq 'collapse' -and $map.open))) { "tap $key : already" | Out-File -Append shots\info.txt; return }
   if (-not $pt) { "tap $key : not found in $($line.Substring(8))" | Out-File -Append shots\info.txt; return }
   [M]::SetCursorPos($pt[0], $pt[1]) | Out-Null
   Start-Sleep -Milliseconds 700; Click; Start-Sleep $wait

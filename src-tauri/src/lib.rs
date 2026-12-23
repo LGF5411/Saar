@@ -91,6 +91,8 @@ struct Shared {
     days: Mutex<saar_sys::day::Days>,
     days_path: Mutex<Option<std::path::PathBuf>>,
     days_dirty: AtomicBool,
+    /// Режимы: работает человек, играет или отдыхает.
+    doing: Mutex<saar_sys::doing::Doing>,
     /// Сообщения других программ в островке: включено ли и что Windows ответил про доступ.
     toasts_on: AtomicBool,
     /// «Claude зовёт сам»: из всех уведомлений — только его.
@@ -209,6 +211,8 @@ fn boot() -> serde_json::Value {
         "sceneTest": std::env::var("SAAR_SCENE_TEST").is_ok(),
         // Проверка раздач на GitHub: спросить магазины сразу. Без этого в проверочном запуске раздачи молчат.
         "freeTest": std::env::var("SAAR_FREE_TEST").is_ok(),
+        // Проверка режимов на GitHub: минуты идут как секунды.
+        "modeTest": std::env::var("SAAR_MODE_TEST").is_ok(),
         // Советы для игр на GitHub: demo — пример ПК, у которого есть что исправить; real — проверить этот, не выжидая.
         "coachTest": std::env::var("SAAR_COACH_TEST").unwrap_or_default(),
         // Проверка новогоднего отсчёта на GitHub: сделать вид, что до полуночи столько секунд (0 — как в жизни).
@@ -2114,18 +2118,30 @@ fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: 
         None => clock.early = 0,
     }
     let mut name = None;
+    // Для режимов: программа впереди; у мини-окна Saar и браузера занятие видно по заголовку.
+    let (mut path, mut look) = (String::new(), <(String, String)>::default());
     if active && game.is_none() {
-        if let Some(path) = saar_sys::foreground_path() {
-            let exe = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+        if let Some(front) = saar_sys::foreground_path() {
+            let exe = front.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
             // Впереди мини-окно Saar (Claude, сайт из дока) — считать по сервису, а не «Saar».
             let mini = if exe == "saar.exe" { mini_current(app).map(|c| c.1).filter(|t| !t.is_empty()) } else { None };
             if let Some(title) = mini {
+                (path, look.0) = ("chrome.exe".into(), title.clone());
                 name = Some(title);
             } else if !exe.is_empty() && !NOT_APPS.contains(&exe.as_str()) {
-                name = Some(clock.names.entry(exe).or_insert_with(|| saar_sys::app_name(&path)).clone());
+                name = Some(clock.names.entry(exe).or_insert_with(|| saar_sys::app_name(&front)).clone());
+                (path, look) = (front, saar_sys::foreground_look());
             }
         }
     }
+    let playing = game.as_ref().filter(|g| g.sure);
+    doing_sample(app, gap, active.then(|| saar_sys::doing::Seen {
+        path: playing.map_or(&path, |g| &g.exe),
+        name: playing.map_or(name.as_deref().unwrap_or(""), |g| &g.name),
+        title: &look.0,
+        engine: saar_sys::doing::engine(&look.1),
+        game: playing.is_some(),
+    }));
     let sample = saar_sys::day::Sample {
         active,
         game: game.as_ref().filter(|g| g.sure).map(|g| g.name.as_str()),
@@ -2147,6 +2163,30 @@ fn day_sample(app: &AppHandle, clock: &mut DayClock, track: Option<&str>, game: 
     if clock.count % 12 == 0 {
         days_save(app);
     }
+}
+
+/// Режимы: чем человек занят, видно по программе впереди — страница узнаёт об этом, только когда занятие сменилось
+/// или о незнакомой программе пора спросить. В проверке минута проходит за три секунды.
+fn doing_sample(app: &AppHandle, gap: Duration, seen: Option<saar_sys::doing::Seen>) {
+    let state = app.state::<Shared>();
+    let mut doing = state.doing.lock().unwrap();
+    let speed = if std::env::var("SAAR_MODE_TEST").is_ok() { 20 } else { 1 };
+    // ПК спал — это тоже «ушёл».
+    let slept = if gap > Duration::from_secs(60) { doing.tick(gap.as_secs() as u32, None) } else { None };
+    let said = doing.tick(gap.as_secs().min(10) as u32 * speed, seen).or(slept);
+    drop(doing);
+    if let Some(said) = said {
+        selftest(format!("doing {said:?}"));
+        let _ = app.emit("doing", &said);
+    }
+}
+
+/// Что человек ответил про программы («work», «game», «rest», «no») — и чем он занят сейчас, если уже видно.
+#[tauri::command]
+fn doing_know(state: State<Shared>, apps: std::collections::HashMap<String, String>) -> Option<saar_sys::doing::Kind> {
+    let mut doing = state.doing.lock().unwrap();
+    doing.know(apps.into_iter().map(|(exe, kind)| (exe.to_lowercase(), saar_sys::doing::Kind::parse(&kind))).collect());
+    doing.now()
 }
 
 fn day_emit(app: &AppHandle, idle: Duration, streak: Duration, film: bool, log: bool) {
@@ -4117,7 +4157,7 @@ pub fn run() {
             salute, salute_info, salute_show, salute_end, snip_start, snip_mode, snip_cancel, snip_done, pixel_at, game_mode, is_game, top_apps, close_app, close_apps, apps_back, quiet_on, quiet_off, game_alive, power_get, power_set, power_plan, media_seek, mini_open,
             audio_outputs, set_audio_output, app_sounds, set_app_sound, music_duck, music_back, windows_ducking, peripherals_refresh, shelf_info, shelf_paste, shelf_copy, shelf_reveal, shelf_thumb, shelf_drag,
             clip_image_copy, clip_image_save, clip_images_clear, clip_image_text, quick_hotkey, tr_hotkeys, quick_forget, start_apps, radios, set_radio, clean_scan, clean, rec_start, rec_stop,
-            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, shell_hint, claude_with_clip,
+            update_check, update_install, game_bar, fps_enable, perf_access, perf_grant, day_get, day_mark, day_track, day_clear, doing_know, shell_hint, claude_with_clip,
             screens_get, screen_set, toasts_enable, toast_open, free_games, phone_open, phone_show, phone_give, phone_close, phone_grant,
             mark_open, mark_info, mark_image, mark_show, mark_cancel, mark_done, mark_pin, pin_clip, pin_image, pin_show, pin_drag, pin_zoom, pin_copy, pin_close, pins_close,
             live_here, live_again, live_info, live_show, live_pause, live_stop, words_state, words_get, words_piece, words_remove, read_state, read_add,

@@ -47,7 +47,9 @@ if (WaitLog 'checkup said' 30) { Start-Sleep 1; Hover "drop:look" }
 Shot "310-coach-capsule"; $script:shotH = 720
 if (Pos "drop:look") { Tap "drop:look" 3 } else { Tap "open" 3; Tap "page:checkup" 3 }
 Shot "311-coach-checkup"
-foreach ($id in 'plan', 'recording', 'gamemode', 'windowed', 'pointer') { if ($id -ne 'windowed' -or (Reg $dx 'DirectXUserGlobalSettings') -notmatch 'SwapEffectUpgradeEnable=1') { Reach "ck-fix:$id" 3; Now "исправлено $id" } }
+# «Игры в окне» Windows умеет ускорять только с 11-й (сборка 22000): на базе Windows 10 такого совета и кнопки нет.
+$windowed = [Environment]::OSVersion.Version.Build -ge 22000 -and (Reg $dx 'DirectXUserGlobalSettings') -notmatch 'SwapEffectUpgradeEnable=1'
+foreach ($id in 'plan', 'recording', 'gamemode', 'windowed', 'pointer') { if ($id -ne 'windowed' -or $windowed) { Reach "ck-fix:$id" 3; Now "исправлено $id" } }
 Shot "312-coach-fixed"
 foreach ($id in 'recording', 'pointer', 'plan') { Reach "ck-undo:$id" 3; Now "возвращено $id" }
 Shot "313-coach-undone"
@@ -73,7 +75,7 @@ Reach "page:report" 5; Shot "319-coach-report"
 Tap "report-copy" 1; Shot "320-coach-report-copied"
 $text = (& $ps5 -NoProfile -STA -Command '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::GetText()') -join "`n"
 $text | Out-File -Encoding utf8 shots\report.txt
-Say "отчёт: $($text.Length) знаков, имя человека $($text -match [regex]::Escape($env:USERNAME)), имя ПК $($text -match [regex]::Escape($env:COMPUTERNAME)), папки $($text -match '[A-Z]:\\')"
+Say "отчёт: $($text.Length) знаков, без имени человека $($text -notmatch [regex]::Escape($env:USERNAME)), без имени ПК $($text -notmatch [regex]::Escape($env:COMPUTERNAME)), без папок $($text -notmatch '[A-Z]:\\')"
 Tap "collapse" 2
 AltSpace; Start-Sleep 2; Keys "fps"; Shot "321-coach-quick"; Keys "{ESC}" 1
 Say "alive=$(-not $p.HasExited)"

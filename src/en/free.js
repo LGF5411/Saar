@@ -76,7 +76,8 @@ function freeQuiet() {
 }
 function freeCheck() {
   if (!S.freeOn || !freeQuiet()) return;
-  const fresh = freeWaiting().filter((g) => !S.freeSeen.includes(g.id));
+  // В «Работе» раздачи ждут — кроме той, что кончится за два часа и о которой ещё не говорил.
+  const calm = !mdSays('free'), fresh = freeWaiting().filter((g) => !S.freeSeen.includes(g.id) && (!calm || (g.to && g.to - Date.now() < 2 * 3600e3)));
   if (fresh.length) {
     S.freeSeen = [...S.freeSeen, ...fresh.map((g) => g.id)].slice(-80); store.set('freeSeen', S.freeSeen);
     // Сказал впервые уже под конец раздачи — второй раз не напоминаю.
@@ -85,7 +86,7 @@ function freeCheck() {
     return;
   }
   // Последние два часа — один раз, и только если он на эту раздачу ещё не смотрел.
-  const last = freeWaiting().filter((g) => g.to && g.to - Date.now() < 2 * 3600e3 && g.to - Date.now() > 10 * 60e3 && !S.freeLook.includes(g.id) && !S.freeLook.includes('last:' + g.id));
+  const last = calm ? [] : freeWaiting().filter((g) => g.to && g.to - Date.now() < 2 * 3600e3 && g.to - Date.now() > 10 * 60e3 && !S.freeLook.includes(g.id) && !S.freeLook.includes('last:' + g.id));
   if (last.length) { freeLooked(last.map((g) => 'last:' + g.id)); freeSay(last, true); }
 }
 function freeSay(games, last) {
