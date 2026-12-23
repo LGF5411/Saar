@@ -64,6 +64,8 @@ function Field {
   }
   return "$was"
 }
+# Что прибавилось в поле. Прежнего текста там уже нет — показать всё: значит, его стёрли.
+function Added($before) { $now = Field; if ($now.StartsWith($before)) { $now.Substring($before.Length) } else { "(прежний текст пропал) $now" } }
 function LogText($line) { ($line -replace '^talk done .*? text=', '').Trim() }
 # Доля слов, услышанных верно: без знаков, больших букв и «ё».
 function Words($t) { @(($t.ToLower() -replace 'ё', 'е' -replace "[^\p{L}\p{N}' ]", ' ') -split '\s+' | Where-Object { $_ }) }
@@ -144,38 +146,40 @@ function Ends($count) {
 }
 $before = Field; LogMark; Press $ctrlAltD; Start-Sleep -Milliseconds 600; [Snd]::Play("$speech\ru-1.wav") | Out-Null; Release $ctrlAltD; Start-Sleep -Milliseconds 90
 Press $ctrlAltD; Start-Sleep -Milliseconds 300; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep -Milliseconds 100; Release $ctrlAltD
-$one = @(Ends 1); $new = (Field).Substring($before.Length); $right = Right "$($said['ru-1']) $($said['ru-3'])" $new
+$one = @(Ends 1); $new = (Added $before); $right = Right "$($said['ru-1']) $($said['ru-3'])" $new
 Say "соскользнул: $($one[0] -replace ' text=.*', '') right=$right% |$new"; Must 'продолжение с пробела' ($new -match '^ \S'); Must 'соскользнул — сказано всё' ($right -ge 80)
 # Следующую можно говорить, пока прошлая ещё пишется: лягут по порядку.
 $before = Field; LogMark; Press $ctrlAltD; Start-Sleep -Milliseconds 600; [Snd]::Play("$speech\ru-2.wav") | Out-Null; Release $ctrlAltD; Start-Sleep -Milliseconds 450
 Press $ctrlAltD; Start-Sleep -Milliseconds 600; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep -Milliseconds 100; Release $ctrlAltD
 $two = @(Ends 2); $two | ForEach-Object { Say "подряд: $($_ -replace ' text=.*', '')" }
-$new = (Field).Substring($before.Length); Must 'по порядку' ($two.Count -eq 2 -and $new.Trim() -eq "$(LogText $two[0]) $(LogText $two[1])"); Say "подряд: right=$(Right "$($said['ru-2']) $($said['ru-3'])" $new)% |$new"
+$new = (Added $before); Must 'по порядку' ($two.Count -eq 2 -and $new.Trim() -eq "$(LogText $two[0]) $(LogText $two[1])"); Say "подряд: right=$(Right "$($said['ru-2']) $($said['ru-3'])" $new)% |$new"
 
 # --- Тишина и шум: ничего не печатается ---
 $before = Field; LogMark; Press $ctrlAltD; Start-Sleep 2; Release $ctrlAltD; WaitLog '^talk off silence' 20 200 | Out-Null; Start-Sleep -Milliseconds 400; Shot "345-talk-silence"; Say "тишина: $(LastLog '^talk (done|off)')"
 $line = Hold 'noise'; Say "шум: $line"; Must 'в шуме слов нет' ($line -match '^talk off silence'); Must 'поле не тронуто' ((Field) -eq $before)
 
 # --- Без рук: фраза ложится сразу, на паузе; второе нажатие — конец; замолчал — закончит сам ---
-$before = Field; LogMark; Short; Start-Sleep -Milliseconds 500; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep 3; $first = (Field).Substring($before.Length); Shot "346-talk-free"
+$before = Field; LogMark; Short; Start-Sleep -Milliseconds 500; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep 3; $first = (Added $before); Shot "346-talk-free"
 Say "без рук, первая фраза до конца диктовки: $first"; Must 'фраза легла на паузе' ((Right $said['ru-3'] $first) -ge 80)
-[Snd]::Play("$speech\ru-5.wav") | Out-Null; Start-Sleep 3; Short; WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep -Milliseconds 500; $all = (Field).Substring($before.Length)
+[Snd]::Play("$speech\ru-5.wav") | Out-Null; Start-Sleep 3; Short; WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep -Milliseconds 500; $all = (Added $before)
 Say "без рук: $(LastLog '^talk (done|off)') right=$(Right "$($said['ru-3']) $($said['ru-5'])" $all)% |$all"; Must 'обе фразы' ((Right "$($said['ru-3']) $($said['ru-5'])" $all) -ge 80); Must 'напечатано один раз' (([regex]::Matches($all, 'граффити')).Count -eq 1)
 $before = Field; LogMark; Short; Start-Sleep -Milliseconds 500; [Snd]::Play("$speech\en-5.wav") | Out-Null; $sw.Restart(); WaitLog '^talk off said' 30 200 | Out-Null
-$all = (Field).Substring($before.Length); Say "замолчал: закончил сам через $([int]$sw.Elapsed.TotalSeconds) с, по-английски right=$(Right $said['en-5'] $all)% |$all"; Must 'английский без переключения' ((Right $said['en-5'] $all) -ge 80)
+$all = (Added $before); Say "замолчал: закончил сам через $([int]$sw.Elapsed.TotalSeconds) с, по-английски right=$(Right $said['en-5'] $all)% |$all"; Must 'английский без переключения' ((Right $said['en-5'] $all) -ge 80)
 
 # --- Из строки: карточка сворачивается, фокус возвращается в поле ---
 InField; $before = Field; AltSpace; Start-Sleep 2; Keys "dictation" 2; Shot "347-talk-quick"; LogMark; Keys "{ENTER}" 1; Start-Sleep 1; Shot "348-talk-from-quick"; [Snd]::Play("$speech\ru-4.wav") | Out-Null; Start-Sleep 2; Short
-WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep -Milliseconds 500; $all = (Field).Substring($before.Length); Say "из строки: $((LastLog '^talk (done|off)') -replace ' text=.*', '') right=$(Right $said['ru-4'] $all)% |$all"; Must 'из строки — в то же поле' ((Right $said['ru-4'] $all) -ge 80)
+WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep -Milliseconds 500; $all = (Added $before); Say "из строки: $((LastLog '^talk (done|off)') -replace ' text=.*', '') right=$(Right $said['ru-4'] $all)% |$all"; Must 'из строки — в то же поле' ((Right $said['ru-4'] $all) -ge 80)
 # То же с плитки в «Работе».
 $before = Field; Tap "open" 3; Tap "mode:work" 2; Shot "349-talk-tile"; LogMark; Tap "talk-go" 1; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep 2; Short
-WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep -Milliseconds 500; $all = (Field).Substring($before.Length); Say "с плитки: right=$(Right $said['ru-3'] $all)% |$all"; Must 'с плитки — в то же поле' ((Right $said['ru-3'] $all) -ge 80)
+WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep -Milliseconds 500; $all = (Added $before); Say "с плитки: right=$(Right $said['ru-3'] $all)% |$all"; Must 'с плитки — в то же поле' ((Right $said['ru-3'] $all) -ge 80)
 
 # --- Поле на сайте ---
 Start-Process $edge -ArgumentList '--no-first-run', '--no-default-browser-check', "--user-data-dir=$env:TEMP\saar-edge-talk", '--window-position=40,150', '--window-size=940,600', ("file:///" + ("$PWD\.github\talk-page.html" -replace '\\', '/'))
-$title = { Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Saar talk page*' } | Select-Object -First 1 -ExpandProperty MainWindowTitle }
-for ($i = 0; $i -lt 40 -and -not (& $title); $i++) { Start-Sleep 1 }
-Start-Sleep 2; [M]::SetCursorPos(500, 600) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1
+$page = { Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Saar talk page*' } | Select-Object -First 1 }
+$title = { (& $page).MainWindowTitle }
+for ($i = 0; $i -lt 40 -and -not (& $page); $i++) { Start-Sleep 1 }
+# Браузер бывает и позади окна с полем: щелчок достался бы не ему.
+Start-Sleep 2; if (& $page) { [M]::Front((& $page).MainWindowHandle) }; Start-Sleep 1; [M]::SetCursorPos(500, 600) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1
 $line = Hold 'ru-4'; Start-Sleep 1; Shot "350-talk-site"; $text = LogText $line; $t = & $title; Checked 'ru-4' $line $null
 Say "сайт: $t"; Must 'на сайте весь текст' ($text.Length -gt 20 -and $t -like "*words=$(@($text -split '\s+').Count) end=$($text.Substring($text.Length - 16))*")
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1
@@ -192,7 +196,7 @@ Hover "drop:fix"; Tap "drop:fix" 1; Must 'микрофон включился' (
 # --- Страница: большая кнопка записывает сюда; другая клавиша ---
 Tap "open" 3; Tap "page:talk" 3; LogMark; Tap "talk-page" 1; [Snd]::Start("$speech\ru-1.wav") | Out-Null; Start-Sleep 6; Shot "353-talk-page"; Start-Sleep 4; Tap "talk-page" 0
 WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep 1; Shot "354-talk-list"; $line = LastLog '^talk (done|off)'; Must 'остаётся на странице' ($line -match 'put=page'); Checked 'ru-1' $line $null
-LogMark; Tap "talk-key:f8" 1; WaitLog '^hotkey talk f8 ok' 5 | Out-Null; Tap "collapse" 1; InField; $before = Field; $line = Hold 'ru-3' @(0x77); Say "F8: $($line -replace ' text=.*', '')"; Must 'F8 печатает' ((Field).Substring($before.Length).Trim() -eq (LogText $line) -and $line -match 'put=typed')
+LogMark; Tap "talk-key:f8" 1; WaitLog '^hotkey talk f8 ok' 5 | Out-Null; Tap "collapse" 1; InField; $before = Field; $line = Hold 'ru-3' @(0x77); Say "F8: $($line -replace ' text=.*', '')"; Must 'F8 печатает' ((Added $before).Trim() -eq (LogText $line) -and $line -match 'put=typed')
 
 # --- В игре: говорит строка с FPS, текст — в буфере ---
 $game = GameOn .github\gameform.ps1; Start-Sleep 3; LogMark; Press @(0x77); Start-Sleep -Milliseconds 600; [Snd]::Start("$speech\ru-3.wav") | Out-Null; Start-Sleep 3; ShotTop "355-talk-game"; Start-Sleep 4; Release @(0x77)

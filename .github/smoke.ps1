@@ -17,6 +17,9 @@ public class M {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   // Закрыть окно с таким заголовком, как крестиком.
   public static void Dismiss(string title) { var h = FindWindowW(IntPtr.Zero, title); if (h != IntPtr.Zero) PostMessageW(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  // Вывести окно вперёд: Windows пускает туда только после ввода, хватает и пустого движения мыши.
+  public static void Front(IntPtr h) { mouse_event(1, 0, 0, 0, UIntPtr.Zero); SetForegroundWindow(h); }
   // Окно с таким заголовком уже на экране.
   public static bool Shown(string title) { var h = FindWindowW(IntPtr.Zero, title); return h != IntPtr.Zero && IsWindowVisible(h); }
   // Заголовки всех окон программы: у браузера их несколько на один процесс.
@@ -137,9 +140,13 @@ function GameOn($file) {
 
 # Нажать первую кнопку, имя которой начинается так.
 function TapFirst($prefix, $wait = 2) {
-  $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
+  for ($i = 0; $i -lt 10; $i++) {      # карта только что открытой карточки пишется не сразу
+    $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
+    $key = if ($line) { ($line.Substring(8) | ConvertFrom-Json).PSObject.Properties.Name | Where-Object { $_ -like "$prefix*" } | Select-Object -First 1 } else { $null }
+    if ($key) { break }
+    Start-Sleep -Milliseconds 300
+  }
   if (-not $line) { "tapfirst $prefix : no map" | Out-File -Append shots\info.txt; return }
-  $key = ($line.Substring(8) | ConvertFrom-Json).PSObject.Properties.Name | Where-Object { $_ -like "$prefix*" } | Select-Object -First 1
   if (-not $key) { "tapfirst $prefix : not found" | Out-File -Append shots\info.txt; return }
   Tap $key $wait
 }
