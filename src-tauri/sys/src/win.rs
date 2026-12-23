@@ -565,7 +565,7 @@ pub fn set_clipboard_text(text: &str) -> bool {
 
 /// Какие программы сейчас пользуются микрофоном (Windows ведёт этот учёт в реестре).
 /// После сбоя или пропавшего питания запись остаётся «включённой» навсегда — такие не считаются:
-/// начата раньше, чем включили компьютер, или самой программы уже нет.
+/// начата раньше, чем включили компьютер, или самой программы уже нет. Сам Saar (диктовка) — тоже не в счёт.
 pub fn mics_in_use() -> Vec<String> {
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
@@ -585,6 +585,7 @@ pub fn mics_in_use() -> Vec<String> {
             .collect()
     };
     let Ok(root) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(STORE) else { return Vec::new() };
+    let own = std::env::current_exe().ok().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).unwrap_or_default();
     // Обычные программы записаны путём к exe, где «\» заменён на «#».
     let mut list: Vec<String> = root
         .open_subkey("NonPackaged")
@@ -592,7 +593,7 @@ pub fn mics_in_use() -> Vec<String> {
         .unwrap_or_default()
         .iter()
         .map(|name| name.rsplit('#').next().unwrap_or(name))
-        .filter(|exe| crate::exe_running(exe))
+        .filter(|exe| !own.eq_ignore_ascii_case(exe) && crate::exe_running(exe))
         .map(|exe| pretty(exe.trim_end_matches(".exe").trim_end_matches(".EXE")))
         .collect();
     // Программы из магазина — именем пакета: «Издатель.Программа_код».

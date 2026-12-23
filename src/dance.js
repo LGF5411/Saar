@@ -3,18 +3,20 @@
    сообщает громкость («level»). Если уровень узнать нельзя (нет звукового устройства) — мягкий запасной ритм.
    Волну и полоски эквалайзера рисует один холст размером с капсулу, под содержимым (0.37). Раньше это были двенадцать капель
    под «жидким» размытием — в разы больше работы для видеокарты, а под музыку островок стоит часами. */
-const D = { on: false, level: 0, heardAt: 0, smooth: 0, avg: 0, kick: 0, at: 0 };
+const D = { on: false, song: false, level: 0, heardAt: 0, smooth: 0, avg: 0, kick: 0, at: 0 };
 const sea = document.getElementById('wave'), seaG = sea.getContext('2d');
 let seaBox = null, seaBars = null, seaBarsAt = 0, seaTurn = 0;
 
 function wantDance() {
-  return !!(S.media && S.media.playing && S.mode !== 'hidden' && !S.unseen && S.kind === 'media' && Motion.on());
+  return S.mode !== 'hidden' && !S.unseen && Motion.on() && (S.kind === 'media' ? !!(S.media && S.media.playing) : talkOn());
 }
+// Диктовка: волна идёт по голосу, громкость присылает сам микрофон (talk.rs).
+const talkOn = () => S.kind === 'talk' && !!S.talk && S.talk.state === 'on';
 function danceCheck() {
-  const want = wantDance();
+  const want = wantDance(), song = want && !talkOn();
+  if (song !== D.song) { D.song = song; invoke('dance', { on: song }); }
   if (want === D.on) return;
   D.on = want;
-  invoke('dance', { on: want });
   flow(want ? 200 : 600);
 }
 
@@ -22,7 +24,8 @@ function danceCheck() {
 function danceFrame(r, round, moved) {
   const t = performance.now() / 1000, k = Math.max(0.2, Math.min(4, (t - D.at) * 60)), ease = (part) => 1 - (1 - part) ** k;      // одинаково быстро на любом мониторе
   D.at = t;
-  if (D.on && performance.now() - D.heardAt > 600) {
+  if (D.on && !D.song && performance.now() - D.heardAt > 300) D.level = 0;      // молчат
+  else if (D.on && performance.now() - D.heardAt > 600) {
     // Запасной ритм ~110 ударов в минуту.
     const beat = (t * 1.83) % 1;
     D.level = 0.22 + 0.5 * Math.exp(-beat * 5) + 0.08 * Math.sin(t * 7.3);

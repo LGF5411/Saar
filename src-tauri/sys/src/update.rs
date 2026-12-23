@@ -6,6 +6,7 @@
 
 use crate::say;
 use serde::Serialize;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -103,7 +104,23 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
 /// SHA-256 строкой из строчных hex-цифр.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    hex(&Sha256::digest(bytes))
+}
+
+/// То же у файла, не читая его в память целиком: модель речи — полгигабайта.
+pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let (mut sum, mut file, mut piece) = (Sha256::new(), std::fs::File::open(path)?, vec![0u8; 1 << 20]);
+    loop {
+        match file.read(&mut piece)? {
+            0 => return Ok(hex(&sum.finalize())),
+            n => sum.update(&piece[..n]),
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Совпадает ли скачанный файл с тем, что обещал GitHub: размер и, если GitHub его дал, SHA-256.
@@ -145,6 +162,7 @@ fn curl_error(who: &str, code: Option<i32>, stderr: &[u8]) -> String {
     match code {
         Some(6) | Some(7) | Some(28) => say!("нет связи с {who} — проверь интернет", "no connection to {who}, check your internet"),
         Some(22) => say!("{who} ответил ошибкой ({line})", "{who} answered with an error ({line})"),
+        Some(23) => say!("файл не записался: хватает ли места на диске?", "the file could not be written: is there enough disk space?"),
         Some(code) => format!("curl {code}: {line}"),
         None => say!("curl остановлен", "curl was stopped"),
     }
@@ -196,7 +214,10 @@ pub fn download(release: &Release, dir: &Path, mut progress: impl FnMut(u64)) ->
     }
     let path = dir.join(&release.name);
     let part = dir.join(format!("{}.part", release.name));
-    save(&release.url, &part, "GitHub", &mut progress)?;
+    save(&release.url, &part, "GitHub", release.size, &mut |n| {
+        progress(n);
+        true
+    })?;
     let checked = std::fs::read(&part).map_err(|e| say!("не прочитать скачанное: {e}", "could not read the download: {e}")).and_then(|bytes| verify(release, &bytes));
     if let Err(error) = checked {
         let _ = std::fs::remove_file(&part);
@@ -206,12 +227,22 @@ pub fn download(release: &Release, dir: &Path, mut progress: impl FnMut(u64)) ->
     Ok(path)
 }
 
-/// Скачать файл по https в `part`. `who` — чей это сайт, для слов об ошибке; не вышло — недокачанного не остаётся.
-pub(crate) fn save(url: &str, part: &Path, who: &str, progress: &mut dyn FnMut(u64)) -> Result<(), String> {
-    let mut last = String::new();
-    for revoke_best_effort in [false, true] {
+/// Скачать файл по https в `part`. `who` — чей это сайт, для слов об ошибке; `size` — сколько в файле байт.
+/// `progress` получает, сколько уже есть, и отвечает, качать ли дальше.
+/// Оборвалось — скачанное остаётся: и новая попытка, и загрузка в другой день продолжат с этого места.
+pub(crate) fn save(url: &str, part: &Path, who: &str, size: u64, progress: &mut dyn FnMut(u64) -> bool) -> Result<(), String> {
+    let got = || std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    if got() > size {
+        let _ = std::fs::remove_file(part);
+    }
+    // Сколько попыток подряд не прибавили ни байта.
+    let mut idle = 0;
+    let mut revoke_best_effort = false;
+    while got() != size {
+        let before = got();
         let mut child = curl_command(revoke_best_effort)
-            .args(["--max-time", "900", "--retry", "2", "-o"])
+            // Медленная сеть — не повод бросать; тридцать секунд почти без единого байта — повод попробовать заново.
+            .args(["--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "30", "-C", "-", "-o"])
             .arg(part)
             .arg(url)
             .stdin(Stdio::null())
@@ -219,27 +250,29 @@ pub(crate) fn save(url: &str, part: &Path, who: &str, progress: &mut dyn FnMut(u
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| say!("не запустился curl: {e}", "curl did not start: {e}"))?;
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) => {}
-                Err(e) => return Err(format!("curl: {e}")),
+        while child.try_wait().map_err(|e| format!("curl: {e}"))?.is_none() {
+            if !progress(got()) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(say!("загрузка остановлена", "the download was stopped"));
             }
-            progress(std::fs::metadata(part).map(|m| m.len()).unwrap_or(0));
             std::thread::sleep(Duration::from_millis(250));
         }
         let out = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
         if out.status.success() {
-            progress(std::fs::metadata(part).map(|m| m.len()).unwrap_or(0));
-            return Ok(());
-        }
-        let _ = std::fs::remove_file(part);
-        last = curl_error(who, out.status.code(), &out.stderr);
-        if out.status.code() != Some(35) {
             break;
         }
+        idle = if got() > before { 0 } else { idle + 1 };
+        match out.status.code() {
+            Some(35) if !revoke_best_effort => revoke_best_effort = true,
+            Some(18 | 22 | 28 | 52 | 56 | 92) if idle < 3 => std::thread::sleep(Duration::from_secs(idle * 2)),
+            // Интернет пропал посреди загрузки: полминуты ждём, вдруг вернётся.
+            Some(6 | 7) if before > 0 && idle < 6 => std::thread::sleep(Duration::from_secs(idle * 2)),
+            code => return Err(curl_error(who, code, &out.stderr)),
+        }
     }
-    Err(last)
+    progress(got());
+    Ok(())
 }
 
 /// Запустить установщик так же, как официальное обновление Tauri: /P — без вопросов, с полоской;
@@ -320,6 +353,16 @@ mod tests {
         assert!(verify(&r, b"abcd").is_err());
         r.sha256 = None;
         assert!(verify(&r, b"abd").is_ok());
+    }
+
+    #[test]
+    fn big_files_are_summed_without_reading_them_whole() {
+        let path = std::env::temp_dir().join(format!("saar-sum-{}", std::process::id()));
+        let bytes: Vec<u8> = (0..300_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(sha256_file(&path).unwrap(), sha256_hex(&bytes));
+        let _ = std::fs::remove_file(&path);
+        assert!(sha256_file(&path).is_err());
     }
 
     #[test]

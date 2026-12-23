@@ -49,7 +49,7 @@ $heard = WaitLog '^toast new|claude call' 7 -quiet; Shot "302-other-app"
 Must "another app stays out" (-not $heard)
 
 # --- Программа Claude ответила: жучок машет, рядом первые слова и «Открыть» ---
-LogMark; Toast 'Островок Saar' 'Готово: проверил на двух Windows. Выпускать?' $id
+LogMark; $first = Get-Date; Toast 'Островок Saar' 'Готово: проверил на двух Windows. Выпускать?' $id
 WaitLog 'claude call from=app n=1' 12 | Out-Null
 WaitLog 'drop claude acts=open' 3 | Out-Null
 Start-Sleep 1; Shot "303-claude-app"; Say "ahead before: $([Ahead]::Name())"
@@ -93,6 +93,8 @@ LogMark; Tap "claude" 1; Start-Sleep 18
 Must "nothing to wait for in a quiet chat" (-not (WaitLog 'claude (writing|done)' 1 -quiet))
 # --- Убрал уведомление в «Центре уведомлений» — зов прочитан, хоть Claude и не открывал ---
 if ($stay) {
+  # Что уведомления этой программы лежат в «Центре», Saar понимает, когда хоть одно пролежало две минуты (ToastShelf).
+  while (((Get-Date) - $first).TotalSeconds -lt 128) { Start-Sleep 1 }
   Notepad; LogMark; Toast 'Сайт' 'Четвёртый ответ' $id; WaitLog 'claude call from=app n=1' 12 | Out-Null
   & $ps5 -NoProfile -ExecutionPolicy Bypass -File .github\toast.ps1 -Aumid $id -Clear 2>&1 | Out-File -Append shots\info.txt
   WaitLog 'claude seen left=0' 8 | Out-Null

@@ -53,7 +53,7 @@ fn own_token() -> Option<HANDLE> {
     }
 }
 
-fn elevated(token: HANDLE) -> bool {
+pub(crate) fn elevated(token: HANDLE) -> bool {
     unsafe {
         let mut info = TOKEN_ELEVATION::default();
         let mut len = 0u32;

@@ -1,10 +1,9 @@
-//! Переводчик на самом ПК: файлы модели Mozilla — той же, что переводит страницы в Firefox (лицензия MPL-2.0).
-//! Скачиваются один раз и только по нажатию, лежат в папке данных Saar; сам текст никуда не отправляется.
-//! Берём их из выпуска words-1 в репозитории Saar (его собирает .github/workflows/words.yml с официального склада Mozilla):
+//! Модели, которые работают на самом ПК: скачиваются один раз и только по нажатию, лежат в папке данных Saar; ни текст, ни звук
+//! никуда не отправляются. Берём их из своих выпусков в репозитории Saar (их собирают words.yml и voice.yml с официальных складов):
 //! сервер Mozilla — для Firefox, гонять с него чужие программы нехорошо.
 //! Размер и SHA-256 закреплены здесь: другой файл под тем же названием не подойдёт.
-use crate::update::{save, sha256_hex};
-use std::path::Path;
+use crate::update::{save, sha256_file, sha256_hex};
+use std::path::{Path, PathBuf};
 
 pub struct Piece {
     pub name: &'static str,
@@ -13,21 +12,20 @@ pub struct Piece {
 }
 
 pub struct Model {
-    /// С какого языка на какой: «enru».
-    pub pair: &'static str,
-    /// Сама модель и словарь к ней — сжатые, как их хранит Mozilla.
-    pub files: [Piece; 2],
+    /// Выпуск, в котором лежат файлы.
+    pub from: &'static str,
+    pub files: &'static [Piece],
 }
 
+/// Переводчик с английского: модель Mozilla, та же, что переводит страницы в Firefox (лицензия MPL-2.0), и словарь к ней — сжатые,
+/// как их хранит Mozilla.
 pub const EN_RU: Model = Model {
-    pair: "enru",
-    files: [
+    from: "https://github.com/LGF5411/Saar/releases/download/words-1/",
+    files: &[
         Piece { name: "model.enru.intgemm.alphas.bin.gz", size: 30_698_731, sha256: "3c6e3ffd275c96a220ae28ddb55b8c2b86b44ffecc1eeb6c8195c1536de4ac74" },
         Piece { name: "vocab.enru.spm.gz", size: 419_005, sha256: "07ed9055319f2adc50a16bc7e636fe1547ab745eb986e40b6384956dc1fc6cfd" },
     ],
 };
-
-const FROM: &str = "https://github.com/LGF5411/Saar/releases/download/words-1/";
 
 impl Model {
     pub fn size(&self) -> u64 {
@@ -39,24 +37,30 @@ impl Model {
         self.files.iter().all(|f| std::fs::metadata(dir.join(f.name)).is_ok_and(|m| m.len() == f.size))
     }
 
-    /// Скачать, чего не хватает. `progress` получает, сколько байт из общего размера уже есть.
-    pub fn download(&self, dir: &Path, progress: impl FnMut(u64)) -> Result<(), String> {
-        self.download_from(FROM, dir, progress)
+    /// Скачать, чего не хватает. `progress` получает, сколько байт из общего размера уже есть, и отвечает, качать ли дальше.
+    /// Прервали или пропал интернет — в следующий раз загрузка продолжится с того же места.
+    pub fn download(&self, dir: &Path, progress: impl FnMut(u64) -> bool) -> Result<(), String> {
+        self.download_from(self.from, dir, progress)
     }
 
-    fn download_from(&self, from: &str, dir: &Path, mut progress: impl FnMut(u64)) -> Result<(), String> {
-        std::fs::create_dir_all(dir).map_err(|e| crate::say!("не создать папку для словаря: {e}", "could not create a folder for the dictionary: {e}"))?;
+    fn download_from(&self, from: &str, dir: &Path, mut progress: impl FnMut(u64) -> bool) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| crate::say!("не создать папку: {e}", "could not create a folder: {e}"))?;
         let mut done = 0;
-        for f in &self.files {
+        for f in self.files {
             let path = dir.join(f.name);
-            if !matches!(read(&path, f), Ok(_)) {
+            if check(&path, f).is_err() {
                 let part = dir.join(format!("{}.part", f.name));
-                save(&format!("{from}{}", f.name), &part, "GitHub", &mut |n| progress(done + n.min(f.size)))?;
-                if let Err(error) = read(&part, f) {
+                // Начало могло остаться от прежней версии модели — тогда один раз качаем с нуля.
+                let mut old = part.exists();
+                loop {
+                    save(&format!("{from}{}", f.name), &part, "GitHub", f.size, &mut |n| progress(done + n))?;
+                    let Err(error) = check(&part, f) else { break };
                     let _ = std::fs::remove_file(&part);
-                    return Err(error);
+                    if !std::mem::take(&mut old) {
+                        return Err(error);
+                    }
                 }
-                std::fs::rename(&part, &path).map_err(|e| crate::say!("не переименовать словарь: {e}", "could not rename the dictionary: {e}"))?;
+                std::fs::rename(&part, &path).map_err(|e| crate::say!("не переименовать файл: {e}", "could not rename the file: {e}"))?;
             }
             done += f.size;
             progress(done);
@@ -64,30 +68,47 @@ impl Model {
         Ok(())
     }
 
-    /// Один из двух файлов целиком — для движка. Испорченный на диске не отдаём.
+    /// Один из файлов целиком — для движка. Испорченный на диске не отдаём.
     pub fn piece(&self, dir: &Path, index: usize) -> Result<Vec<u8>, String> {
         let f = self.files.get(index).ok_or_else(|| crate::say!("нет такого файла", "no such file"))?;
-        read(&dir.join(f.name), f)
+        let bytes = std::fs::read(dir.join(f.name)).map_err(unread)?;
+        fits(f, bytes.len() as u64, || Ok(sha256_hex(&bytes)))?;
+        Ok(bytes)
+    }
+
+    /// Где лежит файл — если он тот самый.
+    pub fn checked(&self, dir: &Path, index: usize) -> Result<PathBuf, String> {
+        let f = self.files.get(index).ok_or_else(|| crate::say!("нет такого файла", "no such file"))?;
+        let path = dir.join(f.name);
+        check(&path, f).map(|()| path)
     }
 
     /// Убрать скачанное.
     pub fn remove(&self, dir: &Path) {
-        for f in &self.files {
+        for f in self.files {
             let _ = std::fs::remove_file(dir.join(f.name));
             let _ = std::fs::remove_file(dir.join(format!("{}.part", f.name)));
         }
     }
 }
 
-fn read(path: &Path, f: &Piece) -> Result<Vec<u8>, String> {
-    let bytes = std::fs::read(path).map_err(|e| crate::say!("не прочитать словарь: {e}", "could not read the dictionary: {e}"))?;
-    if bytes.len() as u64 != f.size {
-        return Err(crate::say!("в словаре {} байт вместо {}", "the dictionary has {} bytes instead of {}", bytes.len(), f.size));
+fn unread(e: std::io::Error) -> String {
+    crate::say!("не прочитать файл: {e}", "could not read the file: {e}")
+}
+
+fn check(path: &Path, f: &Piece) -> Result<(), String> {
+    let size = std::fs::metadata(path).map_err(unread)?.len();
+    fits(f, size, || sha256_file(path).map_err(unread))
+}
+
+fn fits(f: &Piece, size: u64, sha256: impl FnOnce() -> Result<String, String>) -> Result<(), String> {
+    if size != f.size {
+        return Err(crate::say!("в файле {size} байт вместо {}", "the file has {size} bytes instead of {}", f.size));
     }
-    if sha256_hex(&bytes) != f.sha256 {
-        return Err(crate::say!("контрольная сумма словаря не совпала — файл повреждён", "the dictionary checksum does not match, the file is damaged"));
+    if sha256()? != f.sha256 {
+        return Err(crate::say!("контрольная сумма не совпала — файл повреждён", "the checksum does not match, the file is damaged"));
     }
-    Ok(bytes)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -95,8 +116,8 @@ mod tests {
     use super::*;
 
     const SMALL: Model = Model {
-        pair: "test",
-        files: [
+        from: "https://127.0.0.1:9/",
+        files: &[
             Piece { name: "a.gz", size: 5, sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824" }, // hello
             Piece { name: "b.gz", size: 5, sha256: "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7" }, // world
         ],
@@ -109,28 +130,32 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         assert!(!SMALL.ready(&dir));
         std::fs::write(dir.join("a.gz"), "hello").unwrap();
-        assert!(!SMALL.ready(&dir), "словаря ещё нет");
+        assert!(!SMALL.ready(&dir), "второго файла ещё нет");
         std::fs::write(dir.join("b.gz"), "wor1d").unwrap();
         assert!(SMALL.ready(&dir));
         assert_eq!(SMALL.piece(&dir, 0).unwrap(), b"hello");
         assert!(SMALL.piece(&dir, 1).unwrap_err().contains("контрольная сумма"), "размер тот же, а файл другой");
         assert!(SMALL.piece(&dir, 2).is_err());
+        assert_eq!(SMALL.checked(&dir, 0).unwrap(), dir.join("a.gz"));
+        assert!(SMALL.checked(&dir, 1).is_err());
         std::fs::write(dir.join("b.gz"), "world").unwrap();
         // Всё уже есть — качать нечего, даже если сервера нет.
         let mut seen = Vec::new();
-        SMALL.download_from("https://127.0.0.1:9/", &dir, |n| seen.push(n)).unwrap();
+        SMALL.download(&dir, |n| { seen.push(n); true }).unwrap();
         assert_eq!(seen, [5, 10]);
         SMALL.remove(&dir);
         assert!(!SMALL.ready(&dir));
-        assert!(SMALL.download_from("https://127.0.0.1:9/", &dir, |_| ()).is_err());
+        assert!(SMALL.download(&dir, |_| true).is_err());
         assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "недокачанного не остаётся");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn real_model_is_pinned() {
-        assert_eq!(EN_RU.pair, "enru");
+    fn real_models_are_pinned() {
         assert_eq!(EN_RU.size(), 31_117_736);
-        assert!(EN_RU.files.iter().all(|f| f.sha256.len() == 64 && f.name.contains(EN_RU.pair)));
+        assert!(crate::voice::EARS.size() > 490_000_000);
+        for f in EN_RU.files.iter().chain(crate::voice::EARS.files) {
+            assert!(f.sha256.len() == 64 && f.sha256.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "{}", f.name);
+        }
     }
 }

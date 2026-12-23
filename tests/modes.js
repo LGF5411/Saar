@@ -82,12 +82,12 @@ module.exports = ({ open, check }) => {
     },
     async home() {
       const p = await world('work'); await p.show('home'); const has = async (what, ...words) => { const t = await card(p); check(what, words.every((w) => t.includes(w)), t); };
-      await has('работа без ничего', 'Фокус', 'Записать дела', 'Пока пусто', 'Область экрана', 'Запомнить окна', 'Зову только по делу');
+      await has('работа без ничего', 'Фокус', 'Записать дела', 'Печатать голосом', 'Область экрана', 'Запомнить окна', 'Зову только по делу');
       await p.click('[data-a="focus-min"][data-v="50"]'); await wait(p, 150); await p.click('[data-a="focus-start"]'); await wait(p, 300); check('фокус в одно нажатие', await p.w(() => focusNow() && Math.round(focusNow().total / 60e3) === 50 && S.mode === 'compact'));
       await p.show('home'); await wait(p, 700); check('идёт — видно, сколько осталось', /Фокус идёт/.test(await card(p)) && /^49:5\d$/.test(await p.text('[data-b="mdfocus"]')), await p.text('[data-b="mdfocus"]'));
       await p.click('[data-a="md-list"]'); await wait(p, 300); check('дела: новый список', (await p.w(() => S.page)) === 'note' && (await p.w(() => S.notes.some((n) => n.kind === 'list' && n.id === S.noteCur))));
       await p.w(() => { S.notes = [{ id: 'n0', kind: 'text', title: '', text: 'а', items: [] }, { id: 'n1', kind: 'list', title: 'Сайт', text: '', items: [{ id: 1, text: 'Корзина', done: false }, { id: 2, text: 'Шапка', done: true }] }]; S.noteCur = 'n0'; const l = plDemo(); S.places = [{ id: 'p1', name: 'Дизайн', clear: false, spots: l.spots, screens: l.screens }]; S.clips = ['<b>текст</b>']; });
-      await p.show('home'); await has('работа со своим', 'Сайт', '1 из 2', 'Корзина', '<b>текст</b>', 'Дизайн', 'открыть');
+      await p.show('home'); await has('работа со своим', 'Сайт', '1 из 2', 'Корзина', 'Дизайн', 'открыть');
       await p.click('[data-a="md-list"]'); await wait(p, 200); check('дела открывают этот список', (await p.w(() => S.noteCur)) === 'n1');
       await p.show('home'); await p.click('[data-a="place-go"]'); await wait(p, 200); check('место — в одно нажатие', await p.w(() => W.calls.some((c) => c[0] === 'places_go' && c[1].name === 'Дизайн')));
       await p.show('home'); await p.click('[data-a="snip"]'); await wait(p, 200); check('снимок — в одно нажатие', await p.w(() => W.calls.some((c) => c[0] === 'snip_start' && c[1].mode === 'area')));
@@ -100,7 +100,8 @@ module.exports = ({ open, check }) => {
       await p.w(() => { S.media = { title: 'Песня', artist: 'Группа', playing: true, position_ms: 30e3, duration_ms: 120e3 }; }); await p.show('home'); await wait(p, 600);
       await has('с музыкой — плеер', 'Песня', 'Группа'); check('и место в песне', (await p.w(() => document.querySelector('[data-b="mdsong"]').style.width)) === '25%');
       await p.click('[data-a="live-move"]'); await wait(p, 250); check('субтитры — в одно нажатие', await p.w(() => W.calls.some((c) => c[0] === 'snip_start' && c[1].mode === 'live')));
-      check('карточка у всех трёх одной высоты с окном', await p.w(async () => { const h = [], now = () => document.querySelector('#card').getBoundingClientRect().height; for (const id of ['work', 'game', 'rest']) { mdSet(id, 'hand'); setMode('open'); go('home'); render(); let was = -1; for (let i = 0; i < 40 && was !== now(); i++) { was = now(); await new Promise((r) => setTimeout(r, 150)); } h.push(now()); } return Math.max(...h) - Math.min(...h) < 14 && Math.max(...h) <= CARD_MAX; }));
+      const tall = await p.w(async () => { const h = [], now = () => document.querySelector('#card').getBoundingClientRect().height; for (const id of ['work', 'game', 'rest']) { mdSet(id, 'hand'); setMode('open'); go('home'); render(); let was = -1; for (let i = 0, same = 0; i < 60 && same < 4; i++) { same = was === now() ? same + 1 : 0; was = now(); await new Promise((r) => setTimeout(r, 100)); } h.push(Math.round(now())); } return [...h, CARD_MAX]; });
+      check('карточка у всех трёх одной высоты с окном', Math.max(...tall.slice(0, 3)) - Math.min(...tall.slice(0, 3)) < 14 && Math.max(...tall) === tall[3], tall);
     },
     async together() {
       const p = await world('rest', { places: [{ id: 'p1', name: 'Дизайн', clear: false, spots: [{ exe: 'a.exe', name: 'A', at: { x: 0, y: 0, w: 1, h: 1 } }], screens: [] }] });

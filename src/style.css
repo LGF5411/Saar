@@ -74,7 +74,7 @@ img { display: block; -webkit-user-drag: none; }
 .body.swap .tile:nth-child(2), .body.swap .tool:nth-child(2) { animation-delay: 0.07s; }
 .body.swap .app, .body.swap .hour, .body.swap .round, .body.swap .presets .cap, .body.swap .sf, .body.swap .cimg { animation: drop 0.5s var(--spring) both; animation-delay: calc(0.12s + var(--i, 0) * 0.028s); }
 #island[data-kind="idle"][data-mode="open"] { --accent: var(--system); }
-#island[data-kind="timer"] { --accent: var(--timer); }
+#island[data-kind="timer"], #island[data-kind="talk"] { --accent: var(--timer); }
 #island[data-kind="media"] { --accent: var(--media); }
 #island[data-kind="system"] { --accent: var(--system); }
 #island[data-kind="alarm"] { --accent: var(--alarm); }
@@ -1248,9 +1248,7 @@ html.reduce-motion .in-scene *::before { animation: none; }
 .md-do { display: flex; align-items: center; gap: 9px; height: 27px; }
 .md-do span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .md-do .tick { width: 18px; height: 18px; background: none; box-shadow: inset 0 0 0 1.6px var(--muted); }
-.md-t .t-clip { -webkit-line-clamp: 2; }
 .md-t .t-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.35; }
-.md-t .t-img { height: 46px; margin: 0; }
 .md-t .m-row { height: 22px; }
 .md-play { flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px; padding: 14px; }
 .md-song { flex: 1; min-width: 0; display: flex; align-items: center; gap: 15px; text-align: left; }
@@ -1270,3 +1268,39 @@ html.reduce-motion .in-scene *::before { animation: none; }
 .set.md-apps { flex-wrap: wrap; row-gap: 4px; }
 .set.md-apps .chips { flex-basis: 100%; padding: 0 0 6px 30px; }
 .set .cap.small.on { background: color-mix(in srgb, var(--system) 20%, transparent); color: var(--system); }
+
+/* ---------- диктовка (talk.js) ---------- */
+/* Капсула: короткое стоит слева, у длинного виден конец, а начало уходит под мягкий край. */
+.tk-now { display: flex; justify-content: flex-end; overflow: hidden; }
+.c-label .tk-now b { flex: none; margin-right: auto; font-weight: 500; }
+.tk-now.long { -webkit-mask-image: linear-gradient(90deg, transparent, #000 30px); mask-image: linear-gradient(90deg, transparent, #000 30px); }
+.tk-write { color: var(--muted); font-weight: 500; }
+.tk-foot { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--muted); font-size: 13px; }
+.tk-foot svg { flex: none; color: var(--timer); }
+.tk-foot .tk-now { flex: 0 1 auto; min-width: 0; }
+.tk-foot .tk-now b { flex: none; margin-right: auto; white-space: nowrap; font-weight: 500; color: var(--text); }
+.tk-art { color: var(--timer); }
+.gbar .tk-bar { color: var(--timer); }
+/* Страница: большая кнопка, вокруг неё дышит голос (--lv ставит talkLevel). */
+.tk-hero { align-items: center; gap: 18px; min-height: 84px; }
+.tk-mic { flex: none; width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; color: var(--timer); background: color-mix(in srgb, var(--timer) 20%, transparent); transition: background 0.2s ease, color 0.2s ease, scale 0.2s ease, box-shadow 0.12s linear; }
+.tk-mic:hover { background: color-mix(in srgb, var(--timer) 30%, transparent); }
+.tk-mic:active { scale: 0.95; }
+.tk-mic.on { color: #1c1200; background: var(--timer); box-shadow: 0 0 0 calc(var(--lv, 0) * 14px) color-mix(in srgb, var(--timer) 28%, transparent); }
+.tk-text { max-height: 168px; overflow: auto; display: flex; flex-direction: column-reverse; font-size: 16px; line-height: 1.42; user-select: text; }
+.tk-text.wait { color: var(--muted); }
+.tk-list { max-height: 236px; margin: 12px 0 8px; display: flex; flex-direction: column; gap: 2px; }
+.tk-row { flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 4px 6px 14px; border-radius: 16px; }
+.tk-row:hover { background: var(--fill); }
+.tk-row b { font-weight: 500; line-height: 1.38; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tk-row small { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; }
+.tk-row .tab { flex: none; color: var(--muted); }
+.tk-row .tab:hover { color: var(--text); }
+.tk-fact { justify-content: flex-start; min-height: 112px; gap: 6px; }
+.tk-fact svg { color: var(--timer); }
+.tk-fact b { font-weight: 600; font-size: 14px; }
+.tk-fact small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.tk-get { display: flex; flex-direction: column; gap: 9px; margin: 14px 4px 2px; color: var(--muted); }
+.tk-get b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tk-get .track { flex: none; }
+.tk-get .track i { background: var(--timer); }

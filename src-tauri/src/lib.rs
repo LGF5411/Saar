@@ -18,6 +18,7 @@ mod coach;
 mod rest;
 mod places;
 mod seek;
+mod talk;
 
 /// Горячая клавиша «спрятать / показать».
 const HOTKEY: &str = "ctrl+shift+space";
@@ -1838,6 +1839,7 @@ fn words_get(app: AppHandle) {
                     shown = pct;
                     let _ = app.emit("words", serde_json::json!({ "state": "get", "pct": pct }));
                 }
+                true
             };
             EN_RU.download(&dir, tell)
         });
@@ -4164,7 +4166,8 @@ pub fn run() {
             coach::checkup, coach::checkup_set, coach::rate_try, coach::rate_keep, coach::own_size, coach::about,
             places::places_look,
             places::places_go, places::places_back,
-            seek::files_find, seek::files_close
+            seek::files_find, seek::files_close,
+            talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -4205,7 +4208,12 @@ pub fn run() {
             // остальные работают, а островок всё равно запускается.
             let plugin = tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
-                    if event.state != ShortcutState::Pressed {
+                    let down = event.state == ShortcutState::Pressed;
+                    // Диктовка: важно и нажать, и отпустить.
+                    if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyD) || shortcut.matches(Modifiers::empty(), Code::F8) {
+                        return talk::key(app, down);
+                    }
+                    if !down {
                         return;
                     }
                     if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {

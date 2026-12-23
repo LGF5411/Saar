@@ -131,7 +131,7 @@ const mdBox = (act, head, body, big) => `<button class="tile ${big ? 'md-big' : 
 const mdTile = (act, ic, name, main, sub, side) => mdBox(act, mdHead(ic, name, side), `<div class="t-name">${main}</div><div class="t-sub">${sub}</div>`);
 const mdNone = (main, sub) => `<div class="md-none"><b>${main}</b><small>${sub}</small></div>`;
 
-// Работа: фокус, дела, буфер, снимок, рабочее место.
+// Работа: фокус, дела, диктовка (mdTalk в talk.js), снимок, рабочее место.
 function mdFocus() {
   const t = focusNow(), side = S.sc.focus ? 'сообщения подождут' : '';
   if (t) {
@@ -148,12 +148,6 @@ function mdTodo() {
   const open = left(list), all = list.items.length, head = mdHead('todo', esc(noteTitle(list)), `${all - open.length} из ${all}`);
   return mdBox(['md-list', list.id], head, open.length ? open.slice(0, 2).map((i) => `<div class="md-do"><span class="tick"></span><span>${esc(i.text)}</span></div>`).join('')
     : '<div class="t-name">Всё сделано</div><div class="t-sub">можно записать новое</div>');
-}
-function mdClip() {
-  const img = S.clipLast === 'image' && S.clipImgs[0], n = S.clips.length + S.clipImgs.length;
-  return mdBox(['page', 'clip'], mdHead('clip', 'Буфер', n ? String(n) : ''), img ? `<div class="t-img"><img src="${img.url}" alt=""></div>`
-    : S.clips.length ? `<div class="t-clip">${esc(S.clips[0].slice(0, 110))}</div>`
-    : '<div class="t-name">Пока пусто</div><div class="t-sub">скопированное будет здесь</div>');
 }
 function mdPlace() {
   const list = S.places, p = list[0];
@@ -223,7 +217,7 @@ function mdEve() {
 }
 
 const MD_HOME = {
-  work: () => [mdFocus, mdTodo, mdClip, () => mdTile(['snip', 'area'], 'crop', 'Снимок', 'Область экрана', 'текст, перевод, пометки'), mdPlace],
+  work: () => [mdFocus, mdTodo, mdTalk, () => mdTile(['snip', 'area'], 'crop', 'Снимок', 'Область экрана', 'текст, перевод, пометки'), mdPlace],
   game: () => [mdPlay, mdPc, mdBarTile, mdClose, mdFree],
   rest: () => [S.media ? mdPlayer : mdWeather, mdSubs, mdFree, mdDay, mdEve],
 };
