@@ -1,0 +1,386 @@
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=Some(0.0)
+probe mic=[] muted=Some(false) clip_seq=0
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(512,384) rect=(132,0,0,0)
+ui: mood=calm
+bar on=false side=right room=60x20
+ui: started kind=timer stack=2
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=Some(Audio { volume: 100, muted: false, device: "CABLE Input (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{4ef262df-6f94-475f-9b4c-66ec4ff7b33e}", name: "CABLE Input (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+ui: lyrics probe ok lines=21
+probe media=None
+probe fullscreen=false cursor=Some((512, 384))
+ui: mood=happy
+ui: rates ok 166
+ui: weather ok city=Утрехт t=7.5 code=3 hours=8 days=7 rainIn=null
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"","game":0,"idle":113,"last":"","music":0,"off":false,"pc":0,"streak":113}
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe mic=[] muted=Some(false) clip_seq=0
+probe meter=Some(0.0)
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,600) rect=(132,0,0,0)
+ui: mood=calm
+bar on=false side=right room=60x20
+ui: started kind=idle stack=0
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: rates ok 166
+ui: weather ok city=Утрехт t=7.5 code=3 hours=8 days=7 rainIn=null
+ui: lyrics probe ok lines=21
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=Some(Audio { volume: 100, muted: false, device: "CABLE Input (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{4ef262df-6f94-475f-9b4c-66ec4ff7b33e}", name: "CABLE Input (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 600))
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"","game":0,"idle":118,"last":"","music":0,"off":false,"pc":0,"streak":118}
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: hello why=start key=2026-12-23
+probe stats=Stats { cpu: 5, core: 6, ram: 19, ram_used_gb: 3.026989, ram_total_gb: 15.994869, gpu: None, down: 24954, up: 12773 }
+ui: mood=hello
+ui: hello shown weather=true reminders=0 mouse=false days=0
+ui: map {"open":[404,26],"claude":[217,26]}
+toasts error error 0x80070005
+hit: inside=true cursor=(536,26) rect=(324,0,375,50)
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:weather":[642,142],"page:day":[543,245],"claude-plan:n1798033529618":[303,333],"dismiss:n1798033529618":[627,333],"tab:n1798033529618":[82,394],"page:new":[132,394],"collapse":[600,394],"hide":[678,394]}
+ui: update checking 
+update: latest 0.44.0 newer=false size=5155936 sha256=true
+ui: update latest 0.44.0
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:weather":[642,142],"page:day":[543,245],"claude-plan:n1798033529618":[303,333],"dismiss:n1798033529618":[627,333],"tab:n1798033529618":[82,394],"page:new":[132,394],"collapse":[600,394],"hide":[678,394]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(759,333) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: mood=calm
+--- quick ---
+quick open
+ui: mode=open kind=idle
+ui: page=home
+hit: inside=true cursor=(200,600) rect=(172,0,680,613)
+start apps 126: Firefox, Firefox Private Browsing, Anaconda Prompt, Anaconda PowerShell Prompt, Blend for Visual Studio, Python 3.11 (64-bit), Python 3.12 (64-bit), Python 3.13 (64-bit), Python 3.14 (64-bit), Python 3.15 (64-bit), Rtools45 Bash, CPAN Client
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"page:play":[272,340],"page:game":[163,463],"page:free":[597,463],"claude":[82,575],"page:add":[132,575],"page:new":[82,635],"collapse":[600,635],"hide":[678,635]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: quick timer 1
+ui: mode=compact kind=timer
+foreground=Some(("Notepad", false, true, false))
+ui: mood=think
+hit: inside=false cursor=(200,600) rect=(346,0,331,50)
+ui: map {"open":[404,26],"claude":[239,26]}
+--- quick: after enter ---
+quick open
+ui: mode=open kind=timer
+ui: page=home
+hit: inside=true cursor=(200,600) rect=(172,0,680,613)
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"tab:t1798033548671":[82,583],"page:new":[132,583],"collapse":[600,583],"hide":[678,583]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"page:play":[272,340],"page:game":[163,463],"page:free":[597,463],"claude":[82,575],"page:add":[132,575],"tab:t1798033548671":[82,635],"page:new":[132,635],"collapse":[600,635],"hide":[678,635]}
+ui: mode=compact kind=timer
+foreground=Some(("Notepad", false, true, false))
+hit: inside=false cursor=(200,600) rect=(346,0,331,50)
+ui: map {"open":[404,26],"claude":[239,26]}
+quick open
+ui: mode=open kind=timer
+ui: page=home
+hit: inside=true cursor=(200,600) rect=(172,0,680,613)
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"tab:t1798033548671":[82,583],"page:new":[132,583],"collapse":[600,583],"hide":[678,583]}
+files found 0 of 0 letters=7 ms=0 done=false
+files found 0 of 107 letters=7 ms=1 done=false
+files found 0 of 789 letters=7 ms=0 done=false
+files found 0 of 1531 letters=7 ms=0 done=false
+files found 0 of 5268 letters=7 ms=1 done=false
+files found 0 of 7230 letters=7 ms=1 done=false
+files found 0 of 8088 letters=7 ms=2 done=false
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"page:play":[272,340],"page:game":[163,463],"page:free":[597,463],"claude":[82,575],"page:add":[132,575],"tab:t1798033548671":[82,635],"page:new":[132,635],"collapse":[600,635],"hide":[678,635]}
+files found 0 of 10691 letters=7 ms=2 done=false
+files found 0 of 11730 letters=7 ms=3 done=false
+files found 0 of 12870 letters=7 ms=3 done=false
+ui: quick app Notepad
+files forgotten half read
+ui: mode=compact kind=timer
+foreground=Some(("Notepad", false, true, false))
+hit: inside=false cursor=(200,600) rect=(346,0,331,50)
+ui: map {"open":[404,26],"claude":[239,26]}
+clip len=6 own=false
+ui: drop clip acts=copy
+ui: map {"open":[380,26],"drop:copy":[555,26],"claude":[205,26]}
+hit: inside=true cursor=(687,26) rect=(313,0,398,50)
+ui: map {"open":[380,26],"drop:copy":[555,26],"claude":[205,26]}
+ui: drop tap clip copy
+hit: inside=false cursor=(687,26) rect=(336,0,351,50)
+clip len=5 own=false
+ui: map {"open":[404,26],"claude":[229,26]}
+clip len=7 own=false
+ui: drop clip acts=hex,rgb,hsl
+hit: inside=true cursor=(687,26) rect=(266,0,491,50)
+ui: map {"open":[334,26],"drop:hex":[513,26],"drop:rgb":[556,26],"drop:hsl":[598,26],"claude":[159,26]}
+ui: map {"open":[334,26],"drop:hex":[513,26],"drop:rgb":[556,26],"drop:hsl":[598,26],"claude":[159,26]}
+ui: drop tap clip hsl
+hit: inside=false cursor=(730,26) rect=(336,0,351,50)
+clip len=18 own=false
+ui: map {"open":[404,26],"claude":[229,26]}
+clip len=43 own=false
+ui: drop clip acts=tr,claude,note
+hit: inside=true cursor=(730,26) rect=(279,0,466,50)
+ui: map {"open":[346,26],"drop:tr":[521,26],"drop:claude":[555,26],"drop:note":[589,26],"claude":[171,26]}
+ui: map {"open":[346,26],"drop:tr":[521,26],"drop:claude":[555,26],"drop:note":[589,26],"claude":[171,26]}
+ui: drop tap clip tr
+ui: mode=open kind=notice
+ui: mood=surprised
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"tip-tr":[332,199],"dismiss:n1798033584087":[656,199],"tab:n1798033584087":[82,260],"tab:t1798033548671":[132,260],"page:new":[182,260],"collapse":[600,260],"hide":[678,260]}
+ui: tip translated true
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"tip-copy:out":[332,245],"dismiss:n1798033584087":[656,245],"tab:n1798033584087":[82,306],"tab:t1798033548671":[132,306],"page:new":[182,306],"collapse":[600,306],"hide":[678,306]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"tip-copy:out":[332,245],"dismiss:n1798033584087":[656,245],"tab:n1798033584087":[82,306],"tab:t1798033548671":[132,306],"page:new":[182,306],"collapse":[600,306],"hide":[678,306]}
+clip len=58 own=false
+ui: mood=think
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"tip-copy:out":[332,245],"dismiss:n1798033584087":[656,245],"tab:n1798033584087":[82,306],"tab:t1798033548671":[132,306],"page:new":[182,306],"collapse":[600,306],"hide":[678,306]}
+ui: card tall settings 1283>534
+ui: page=settings
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-check":[633,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[640,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"page:talk":[640,574],"tab:n1798033584087":[82,678],"tab:t1798033548671":[132,678],"page:new":[182,678],"collapse":[600,678],"hide":[678,678]}
+ui: mode=compact kind=timer
+hit: inside=false cursor=(732,678) rect=(346,0,331,50)
+ui: map {"open":[404,26],"claude":[239,26]}
+--- hear ---
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=1 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+probe meter=Some(0.0)
+probe mic=[] muted=Some(false) clip_seq=30
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,600) rect=(132,0,0,0)
+ui: mood=think
+bar on=false side=right room=60x20
+ui: started kind=timer stack=1
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+perf access=ok tool=true
+hotkey tr ok
+hotkey live ok
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=Some(Audio { volume: 100, muted: false, device: "CABLE Input (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{4ef262df-6f94-475f-9b4c-66ec4ff7b33e}", name: "CABLE Input (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+ui: lyrics probe ok lines=21
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 600))
+ui: map {"open":[404,26],"claude":[239,26]}
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"13:45","game":0,"idle":4,"last":"13:46","music":0,"off":false,"pc":55,"streak":4}
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[404,26],"claude":[239,26]}
+hit: inside=true cursor=(536,26) rect=(346,0,331,50)
+probe stats=Stats { cpu: 27, core: 37, ram: 19, ram_used_gb: 3.0271645, ram_total_gb: 15.994869, gpu: None, down: 2442, up: 613 }
+ui: mode=open kind=timer
+ui: open how=click page=act why=timer
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"pause:t1798033548671":[83,138],"more:t1798033548671":[143,138],"remove:t1798033548671":[203,138],"tab:t1798033548671":[82,227],"page:new":[132,227],"collapse":[600,227],"hide":[678,227]}
+toasts error error 0x80070005
+ui: mood=surprised
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"remove:t1798033548671":[315,199],"again:t1798033548671":[639,199],"tab:t1798033548671":[82,260],"page:new":[132,260],"collapse":[600,260],"hide":[678,260]}
+ui: page=screen
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"snip:area":[110,185],"snip:full":[218,185],"snip:text":[326,185],"snip:tr":[434,185],"snip:qr":[542,185],"snip:color":[650,185],"claude-shot":[630,267],"rec-audio":[538,339],"rec-start":[633,339],"tab:t1798033548671":[82,474],"page:new":[132,474],"collapse":[600,474],"hide":[678,474]}
+ui: update checking 
+update: latest 0.44.0 newer=false size=5155936 sha256=true
+ui: update latest 0.44.0
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"snip:area":[110,185],"snip:full":[218,185],"snip:text":[326,185],"snip:tr":[434,185],"snip:qr":[542,185],"snip:color":[650,185],"claude-shot":[630,267],"rec-audio":[538,339],"rec-start":[633,339],"tab:t1798033548671":[82,474],"page:new":[132,474],"collapse":[600,474],"hide":[678,474]}
+ui: page=subs
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"hear-get":[218,293],"live-move":[543,293],"hear-top":[590,363],"hear-top:1":[665,363],"tab:t1798033548671":[82,532],"page:new":[132,532],"collapse":[600,532],"hide":[678,532]}
+words get ready
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"hear-hold":[218,293],"live-move":[543,293],"hear-top":[590,408],"hear-top:1":[665,408],"tab:t1798033548671":[82,577],"page:new":[132,577],"collapse":[600,577],"hide":[678,577]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"hear-hold":[218,293],"live-move":[543,293],"hear-top":[590,408],"hear-top:1":[665,408],"tab:t1798033548671":[82,577],"page:new":[132,577],"collapse":[600,577],"hide":[678,577]}
+ears get ready
+hotkey talk ctrl+alt+d ok
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"hear-go":[218,293],"live-move":[543,293],"hear-top":[590,363],"hear-top:1":[665,363],"tab:t1798033548671":[82,532],"page:new":[132,532],"collapse":[600,532],"hide":[678,532]}
+ui: weather error TypeError: Failed to fetch
+ui: mode=compact kind=alarm
+hear place ear 195,476 635x230
+hear on
+ui: live island on app=ear
+hit: inside=false cursor=(350,293) rect=(307,0,410,50)
+ears ready ms=512
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+ui: words loaded ms=1195
+ui: weather ok city=Утрехт t=7.5 code=3 hours=8 days=7 rainIn=null
+words let go processes=9/9 memory=564 MB
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=1 ms=8295: Many people don't think about them as dinosaurs because they have feathers and can fly.
+ui: hear shown n=1 ms=104 at=49632357: Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=2 ms=14402: Through the night, between 150 and 200 copies were made now known as Dunlap broadsides.
+ui: hear shown n=2 ms=107 at=49638468: В течение ночи от 150 до 200 экземпляров были сделаны теперь известными как Dunlap Broadsides.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=3 ms=19658: The Internet combines elements of both mass and interpersonal communication.
+ui: hear shown n=3 ms=78 at=49643695: Интернет сочетает в себе элементы как массовой, так и межличностной коммуникации.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=4 ms=23649: But there are a lot of things about birds that still look like a dinosaur.
+ui: hear shown n=4 ms=62 at=49647669: Но есть много вещей о птицах, которые все еще выглядят как динозавр.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=5 ms=29890: In some areas, boiling water for a minute is enough in others several minutes are needed.
+ui: hear shown n=5 ms=77 at=49653926: В некоторых районах кипятка на минуту достаточно в других нескольких минут.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=6 ms=37390: Blogs can also help improve student writing.
+ui: hear shown n=6 ms=48 at=49661396: Блоги также могут помочь улучшить письмо студентов.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=7 ms=39535: While students often begin their blog experience with sloppy grammar and spelling, the presence of an audience generally changes that.
+ui: hear shown n=7 ms=104 at=49663598: В то время как студенты часто начинают свой опыт блога с небрежной грамматики и правописания, присутствие аудитории обычно меняет это.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=8 ms=44383: In some areas, boiling water for a minute is enough.
+ui: hear shown n=8 ms=47 at=49668388: В некоторых районах кипятка достаточно на минуту.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=9 ms=46720: and other several minutes are needed.
+ui: hear shown n=9 ms=30 at=49670709: И нужны другие несколько минут.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hit: inside=true cursor=(512,26) rect=(307,0,410,50)
+ui: mode=open kind=alarm
+ui: open how=click page=act why=alarm
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"remove:t1798033548671":[315,199],"again:t1798033548671":[639,199],"tab:live":[82,260],"tab:t1798033548671":[132,260],"page:new":[182,260],"collapse":[600,260],"hide":[678,260]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:9":[375,202],"live-copy:8":[375,260],"live-copy:7":[375,334],"live-copy:6":[375,408],"live-copy:5":[375,464],"live-copy:4":[375,520],"live-copy:3":[375,586],"live-copy:2":[375,661],"live-copy:1":[375,736],"live-stop":[267,477],"hear-top:1":[530,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"tab:t1798033548671":[132,538],"page:new":[182,538],"collapse":[600,538],"hide":[678,538]}
+hear place ear-top 195,64 635x230
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:9":[375,202],"live-copy:8":[375,260],"live-copy:7":[375,334],"live-copy:6":[375,408],"live-copy:5":[375,464],"live-copy:4":[375,520],"live-copy:3":[375,586],"live-copy:2":[375,661],"live-copy:1":[375,736],"live-stop":[271,477],"hear-top":[533,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"tab:t1798033548671":[132,538],"page:new":[182,538],"collapse":[600,538],"hide":[678,538]}
+ui: mode=compact kind=live
+hit: inside=false cursor=(732,538) rect=(341,0,342,50)
+ui: map {"open":[380,26],"next":[527,26],"claude":[233,26]}
+hear text n=10 ms=63702: Through the night, between 150 and 200 copies were made now known as Dunlap broadsides.
+ui: hear shown n=10 ms=5 at=49687665: В течение ночи от 150 до 200 экземпляров были сделаны теперь известными как Dunlap Broadsides.
+ui: map {"open":[380,26],"next":[527,26],"claude":[233,26]}
+hit: inside=true cursor=(512,26) rect=(341,0,342,50)
+ui: mode=open kind=live
+ui: open how=click page=act why=live
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:10":[375,213],"live-copy:9":[375,282],"live-copy:8":[375,338],"live-copy:7":[375,412],"live-copy:6":[375,486],"live-copy:5":[375,542],"live-copy:4":[375,598],"live-copy:3":[375,664],"live-copy:1":[375,739],"live-stop":[271,477],"hear-top":[533,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"tab:t1798033548671":[132,538],"page:new":[182,538],"collapse":[600,538],"hide":[678,538]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:10":[375,213],"live-copy:9":[375,282],"live-copy:8":[375,338],"live-copy:7":[375,412],"live-copy:6":[375,486],"live-copy:5":[375,542],"live-copy:4":[375,598],"live-copy:3":[375,664],"live-copy:1":[375,739],"live-stop":[271,477],"hear-top":[533,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"tab:t1798033548671":[132,538],"page:new":[182,538],"collapse":[600,538],"hide":[678,538]}
+hear place ear 195,476 635x230
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:10":[375,213],"live-copy:9":[375,282],"live-copy:8":[375,338],"live-copy:7":[375,412],"live-copy:6":[375,486],"live-copy:5":[375,542],"live-copy:4":[375,598],"live-copy:3":[375,664],"live-copy:1":[375,739],"live-stop":[267,477],"hear-top:1":[530,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"tab:t1798033548671":[132,538],"page:new":[182,538],"collapse":[600,538],"hide":[678,538]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[647,134],"live-copy:10":[375,213],"live-copy:9":[375,282],"live-copy:8":[375,338],"live-copy:7":[375,412],"live-copy:6":[375,486],"live-copy:5":[375,542],"live-copy:4":[375,598],"live-copy:3":[375,664],"live-copy:1":[375,739],"live-stop":[267,477],"hear-top:1":[530,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"tab:t1798033548671":[132,538],"page:new":[182,538],"collapse":[600,538],"hide":[678,538]}
+hear speakers ok
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:10":[375,213],"live-copy:9":[375,282],"live-copy:8":[375,338],"live-copy:7":[375,412],"live-copy:6":[375,486],"live-copy:5":[375,542],"live-copy:4":[375,598],"live-copy:3":[375,664],"live-copy:1":[375,739],"live-stop":[267,477],"hear-top:1":[530,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"tab:t1798033548671":[132,538],"page:new":[182,538],"collapse":[600,538],"hide":[678,538]}
+hear text n=12 ms=90195: Many people don't think about them as dinosaurs because they have feathers and can fly.
+ui: hear shown n=12 ms=5 at=49714159: Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать.
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:12":[375,213],"live-copy:10":[375,291],"live-copy:9":[375,357],"live-copy:8":[375,413],"live-copy:7":[375,487],"live-copy:6":[375,561],"live-copy:5":[375,617],"live-copy:4":[375,673],"live-copy:3":[375,739],"live-stop":[267,477],"hear-top:1":[530,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"tab:t1798033548671":[132,538],"page:new":[182,538],"collapse":[600,538],"hide":[678,538]}
+ui: mode=compact kind=live
+hit: inside=false cursor=(732,538) rect=(341,0,342,50)
+ui: map {"open":[380,26],"next":[527,26],"claude":[233,26]}
+live key ear on=true paused=false
+hear off lines=11 secs=93
+ui: map {"open":[404,26],"claude":[223,26]}
+live key ear on=false paused=false
+hear place ear 195,476 635x230
+hear on
+ui: live island on app=ear
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+day now {"date":"2026-12-23","film":false,"first":"13:45","game":0,"idle":5,"last":"13:48","music":0,"off":false,"pc":175,"streak":124}
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+foreground=Some(("Chrome_WidgetWin_1", false, true, false))
+foreground=Some(("Chrome_WidgetWin_1", true, false, false))
+fullscreen=true
+fullscreen exe=msedge.exe game=false
+ui: unseen=true
+media playing=true pos=699 dur=5360
+media track=("Saar hear film 1", "") app="MSEdge" art_bytes=None
+ui: lyrics 0 lines
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+media none
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=1 ms=41651: But there are a lot of things about birds that still look like a dinosaur.
+ui: hear shown n=1 ms=6 at=49760650: Но есть много вещей о птицах, которые все еще выглядят как динозавр.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=2 ms=47384: Many people don't think about them as dinosaurs because they have feathers and can fly.
+ui: hear shown n=2 ms=5 at=49766383: Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+hear text n=3 ms=52829: Through the night, between 150 and 200 copies were made now known as Dunlap broadsides.
+ui: hear shown n=3 ms=5 at=49771826: В течение ночи от 150 до 200 экземпляров были сделаны теперь известными как Dunlap Broadsides.
+ui: map {"open":[380,26],"next":[561,26],"claude":[199,26]}
+foreground=Some(("Notepad", false, true, false))
+fullscreen=false
+ui: unseen=false
+ui: game=false
+hit: inside=true cursor=(512,26) rect=(307,0,410,50)
+ui: mode=open kind=alarm
+ui: open how=click page=act why=alarm
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"remove:t1798033548671":[315,199],"again:t1798033548671":[639,199],"tab:live":[82,260],"tab:t1798033548671":[132,260],"page:new":[182,260],"collapse":[600,260],"hide":[678,260]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:3":[380,213],"live-copy:2":[380,291],"live-copy:1":[380,357],"live-stop":[267,421],"hear-top:1":[530,421],"live-zoom:-1":[612,421],"live-zoom:1":[673,421],"tab:live":[82,482],"tab:t1798033548671":[132,482],"page:new":[182,482],"collapse":[600,482],"hide":[678,482]}
+ui: mode=compact kind=live
+hear off lines=3 secs=62
+hit: inside=false cursor=(399,421) rect=(330,0,363,50)
+ui: map {"open":[404,26],"claude":[223,26]}
+ui: map {"open":[404,26],"claude":[223,26]}
+ears closed
+ui: words rest
+ui: map {"open":[404,26],"claude":[223,26]}
+hit: inside=true cursor=(536,26) rect=(330,0,363,50)
+ui: mode=open kind=alarm
+ui: open how=click page=act why=alarm
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"remove:t1798033548671":[315,199],"again:t1798033548671":[639,199],"tab:t1798033548671":[82,260],"page:new":[132,260],"collapse":[600,260],"hide":[678,260]}
+ui: page=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"tab:t1798033548671":[82,583],"page:new":[132,583],"collapse":[600,583],"hide":[678,583]}
+ui: mode rest how=hand was=game
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[217,129],"mode:rest":[317,129],"mode-self":[390,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"hear-go":[597,288],"page:free":[163,411],"page:scenes":[597,411],"claude":[82,523],"page:add":[132,523],"tab:t1798033548671":[82,583],"page:new":[132,583],"collapse":[600,583],"hide":[678,583]}
+ui: mode=compact kind=alarm
+hit: inside=false cursor=(732,583) rect=(330,0,363,50)
+ui: map {"open":[404,26],"claude":[223,26]}

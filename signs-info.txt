@@ -1,0 +1,33 @@
+screen 1024x768
+warm: ready=True in 13 s
+os: Microsoft Windows Server 2025 Datacenter 10.0.26100.0
+languages: en-US, uk
+consent HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener : Value=Allow LastSetTime=134413240231345414 sub=[]
+consent HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener : Value=Deny LastSetTime=134425071090014325 sub=[]
+consent HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener\NonPackaged : none sub=[]
+consent HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy : none sub=[]
+consent HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications : DatabaseMigrationCompleted=1 sub=[Applications,Backup,wpnidm]
+tap open ok
+tap dismiss:n1798033518366 ok
+language to Ukrainian: asked=True seen=True
+language back to English: keys=True seen=True
+downloads dir: C:\Users\runneradmin\Downloads
+tap open ok
+tap collapse ok
+tap open ok
+tap dl-shelf:n1798033555293 ok
+toast sent: Saar test; in history: 1
+tap open ok
+tap msg-read:n1798033580183 ok
+tap open ok
+tap page:pc ok
+tap page:control ok
+tap page:settings ok
+tap collapse ok
+tap open ok
+tap tab:n1798033568470 ok
+tap tab:n1798033576318 ok
+tap rest-go:n1798033576318 ok
+indicators: dl dir=C:\Users\runneradmin\Downloads | dl watch=true | toasts access=denied | toasts watch=true | kbd lang=0409 ENG caps=false show= | probe screens=[] | dl dir=C:\Users\runneradmin\Downloads | dl watch=true | toasts access=allowed | toasts watch=true | kbd lang=0409 ENG caps=false show= | probe screens=[] | toasts first count=0 | kbd lang=0409 ENG caps=true show=caps | kbd lang=0409 ENG caps=false show=caps | kbd lang=0422 UKR caps=false show=lang | kbd lang=0409 ENG caps=false show=lang | dl start name=saar-test.zip size=524288 | dl going name=saar-test.zip size=1572864 speed=1041256 | ui: dl shown saar-test.zip | dl going name=saar-test.zip size=2621440 speed=1043888 | dl going name=saar-test.zip size=3670016 speed=1045432 | dl going name=saar-test.zip size=3670016 speed=627259 | dl going name=saar-test.zip size=3670016 speed=376356 | dl going name=saar-test.zip size=3670016 speed=225813 | dl going name=saar-test.zip size=3670016 speed=135488 | dl going name=saar-test.zip size=4194304 speed=290843 | dl going name=saar-test.zip size=5242880 speed=593570 | dl going name=saar-test.zip size=6291456 speed=775141 | dl going name=saar-test.zip size=7340032 speed=884158 | dl going name=saar-test.zip size=8388608 speed=949511 | dl going name=saar-test.zip size=9437184 speed=988739 | dl done name=saar-test.zip size=9437184 secs=14.0 | ui: dl done ui name=saar-test.zip | ui: shelf add 1/1 from=download | dl start name=Unconfirmed 419642 size=1686643 | dl done name=Saar-main.zip size=1686643 secs=1.0 | ui: dl done ui name=Saar-main.zip | ui: rest shown streak=162 every=150 | toast new app=Windows PowerShell 5.1 title="Saar test" body_len=27 logo=false | ui: msg shown app=Windows PowerShell 5.1 count=1 | screens [] | ui: quick vol 30
+alive18=True
+time: signs 120 s

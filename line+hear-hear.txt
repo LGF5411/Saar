@@ -1,0 +1,46 @@
+words get ready
+ears get ready
+hear place ear 195,476 635x230
+hear on
+ears ready ms=512
+ui: words loaded ms=1195
+words let go processes=9/9 memory=564 MB
+hear text n=1 ms=8295: Many people don't think about them as dinosaurs because they have feathers and can fly.
+ui: hear shown n=1 ms=104 at=49632357: Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать.
+hear text n=2 ms=14402: Through the night, between 150 and 200 copies were made now known as Dunlap broadsides.
+ui: hear shown n=2 ms=107 at=49638468: В течение ночи от 150 до 200 экземпляров были сделаны теперь известными как Dunlap Broadsides.
+hear text n=3 ms=19658: The Internet combines elements of both mass and interpersonal communication.
+ui: hear shown n=3 ms=78 at=49643695: Интернет сочетает в себе элементы как массовой, так и межличностной коммуникации.
+hear text n=4 ms=23649: But there are a lot of things about birds that still look like a dinosaur.
+ui: hear shown n=4 ms=62 at=49647669: Но есть много вещей о птицах, которые все еще выглядят как динозавр.
+hear text n=5 ms=29890: In some areas, boiling water for a minute is enough in others several minutes are needed.
+ui: hear shown n=5 ms=77 at=49653926: В некоторых районах кипятка на минуту достаточно в других нескольких минут.
+hear text n=6 ms=37390: Blogs can also help improve student writing.
+ui: hear shown n=6 ms=48 at=49661396: Блоги также могут помочь улучшить письмо студентов.
+hear text n=7 ms=39535: While students often begin their blog experience with sloppy grammar and spelling, the presence of an audience generally changes that.
+ui: hear shown n=7 ms=104 at=49663598: В то время как студенты часто начинают свой опыт блога с небрежной грамматики и правописания, присутствие аудитории обычно меняет это.
+hear text n=8 ms=44383: In some areas, boiling water for a minute is enough.
+ui: hear shown n=8 ms=47 at=49668388: В некоторых районах кипятка достаточно на минуту.
+hear text n=9 ms=46720: and other several minutes are needed.
+ui: hear shown n=9 ms=30 at=49670709: И нужны другие несколько минут.
+hear place ear-top 195,64 635x230
+hear text n=10 ms=63702: Through the night, between 150 and 200 copies were made now known as Dunlap broadsides.
+ui: hear shown n=10 ms=5 at=49687665: В течение ночи от 150 до 200 экземпляров были сделаны теперь известными как Dunlap Broadsides.
+hear place ear 195,476 635x230
+hear speakers ok
+hear text n=12 ms=90195: Many people don't think about them as dinosaurs because they have feathers and can fly.
+ui: hear shown n=12 ms=5 at=49714159: Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать.
+live key ear on=true paused=false
+hear off lines=11 secs=93
+live key ear on=false paused=false
+hear place ear 195,476 635x230
+hear on
+hear text n=1 ms=41651: But there are a lot of things about birds that still look like a dinosaur.
+ui: hear shown n=1 ms=6 at=49760650: Но есть много вещей о птицах, которые все еще выглядят как динозавр.
+hear text n=2 ms=47384: Many people don't think about them as dinosaurs because they have feathers and can fly.
+ui: hear shown n=2 ms=5 at=49766383: Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать.
+hear text n=3 ms=52829: Through the night, between 150 and 200 copies were made now known as Dunlap broadsides.
+ui: hear shown n=3 ms=5 at=49771826: В течение ночи от 150 до 200 экземпляров были сделаны теперь известными как Dunlap Broadsides.
+hear off lines=3 secs=62
+ears closed
+ui: words rest

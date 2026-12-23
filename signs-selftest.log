@@ -1,0 +1,228 @@
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+probe meter=None
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe mic=[] muted=None clip_seq=0
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(512,384) rect=(132,0,0,0)
+ui: mood=calm
+bar on=false side=right room=60x20
+mini open=None full=false
+ui: started kind=timer stack=2
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+ui: ui peripherals 0 Приёмник Logitech не найден
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((512, 384))
+ui: lyrics probe ok lines=21
+ui: mood=happy
+ui: rates ok 166
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"","game":0,"idle":96,"last":"","music":0,"off":false,"pc":0,"streak":96}
+ui: weather ok city=Утрехт t=7.5 code=3 hours=8 days=7 rainIn=null
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: translate probe ok to=ru len=22
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+--- indicators ---
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+probe mic=[] muted=None clip_seq=0
+probe meter=None
+toasts access=allowed
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,600) rect=(132,0,0,0)
+ui: mood=calm
+bar on=false side=right room=60x20
+ui: started kind=idle stack=0
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: rates ok 166
+ui: weather ok city=Утрехт t=7.5 code=3 hours=8 days=7 rainIn=null
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 600))
+ui: lyrics probe ok lines=21
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"","game":0,"idle":102,"last":"","music":0,"off":false,"pc":0,"streak":102}
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: hello why=start key=2026-12-23
+probe stats=Stats { cpu: 7, core: 9, ram: 19, ram_used_gb: 3.033104, ram_total_gb: 15.994869, gpu: None, down: 11231, up: 2805 }
+ui: mood=hello
+ui: hello shown weather=true reminders=0 mouse=false days=0
+ui: map {"open":[404,26],"claude":[217,26]}
+toasts first count=0
+hit: inside=true cursor=(536,26) rect=(324,0,375,50)
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:weather":[642,142],"page:day":[543,245],"claude-plan:n1798033518366":[303,333],"dismiss:n1798033518366":[627,333],"tab:n1798033518366":[82,394],"page:new":[132,394],"collapse":[600,394],"hide":[678,394]}
+ui: update checking 
+update: latest 0.44.0 newer=false size=5155936 sha256=true
+ui: update latest 0.44.0
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:weather":[642,142],"page:day":[543,245],"claude-plan:n1798033518366":[303,333],"dismiss:n1798033518366":[627,333],"tab:n1798033518366":[82,394],"page:new":[132,394],"collapse":[600,394],"hide":[678,394]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(759,333) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: mood=calm
+kbd lang=0409 ENG caps=true show=caps
+ui: map {"open":[404,26],"claude":[229,26]}
+kbd lang=0409 ENG caps=false show=caps
+ui: map {"open":[404,26],"claude":[229,26]}
+kbd lang=0422 UKR caps=false show=lang
+ui: map {"open":[404,26],"claude":[229,26]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: map {"open":[404,26],"claude":[262,26]}
+kbd lang=0409 ENG caps=false show=lang
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"open":[404,26],"claude":[262,26]}
+dl start name=saar-test.zip size=524288
+dl going name=saar-test.zip size=1572864 speed=1041256
+ui: dl shown saar-test.zip
+ui: map {"open":[404,26],"claude":[217,26]}
+dl going name=saar-test.zip size=2621440 speed=1043888
+dl going name=saar-test.zip size=3670016 speed=1045432
+hit: inside=true cursor=(536,26) rect=(324,0,375,50)
+dl going name=saar-test.zip size=3670016 speed=627259
+ui: mode=open kind=dl
+ui: open how=click page=act why=dl
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"dl-folder:C:\\Users\\runneradmin\\Downloads\\saar-test.zip.crdownload":[652,216],"tab:dl2":[82,277],"page:new":[132,277],"collapse":[600,277],"hide":[678,277]}
+dl going name=saar-test.zip size=3670016 speed=376356
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"dl-folder:C:\\Users\\runneradmin\\Downloads\\saar-test.zip.crdownload":[652,216],"tab:dl2":[82,277],"page:new":[132,277],"collapse":[600,277],"hide":[678,277]}
+dl going name=saar-test.zip size=3670016 speed=225813
+ui: mode=compact kind=dl
+dl going name=saar-test.zip size=3670016 speed=135488
+hit: inside=false cursor=(732,277) rect=(324,0,375,50)
+ui: map {"open":[404,26],"claude":[217,26]}
+dl going name=saar-test.zip size=4194304 speed=290843
+dl going name=saar-test.zip size=5242880 speed=593570
+dl going name=saar-test.zip size=6291456 speed=775141
+dl going name=saar-test.zip size=7340032 speed=884158
+dl going name=saar-test.zip size=8388608 speed=949511
+dl going name=saar-test.zip size=9437184 speed=988739
+dl done name=saar-test.zip size=9437184 secs=14.0
+ui: dl done ui name=saar-test.zip
+ui: drop dl2 acts=open,folder,shelf
+ui: mood=surprised
+hit: inside=true cursor=(536,26) rect=(267,0,490,50)
+ui: map {"open":[346,26],"drop:open":[533,26],"drop:folder":[567,26],"drop:shelf":[601,26],"claude":[159,26]}
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"dl-open:n1798033555293":[233,199],"dl-folder:C:\\Users\\runneradmin\\Downloads\\saar-test.zip":[496,199],"dl-shelf:n1798033555293":[643,199],"tab:n1798033555293":[82,260],"page:new":[132,260],"collapse":[600,260],"hide":[678,260]}
+ui: mode=compact kind=idle
+ui: shelf add 1/1 from=download
+hit: inside=false cursor=(775,199) rect=(336,0,351,50)
+ui: mood=calm
+ui: map {"open":[404,26],"claude":[229,26]}
+foreground=Some(("Chrome_WidgetWin_1", false, true, false))
+ui: map {"open":[404,26],"claude":[262,26]}
+dl start name=Unconfirmed 419642 size=1686643
+dl done name=Saar-main.zip size=1686643 secs=1.0
+ui: dl done ui name=Saar-main.zip
+ui: drop dl3 acts=open,folder,shelf
+ui: map {"open":[346,26],"drop:open":[533,26],"drop:folder":[567,26],"drop:shelf":[601,26],"claude":[159,26]}
+ui: mood=surprised
+ui: map {"open":[346,26],"drop:open":[533,26],"drop:folder":[567,26],"drop:shelf":[601,26],"claude":[159,26]}
+foreground=Some(("Notepad", false, true, false))
+ui: drop gone dl3
+ui: map {"open":[404,26],"claude":[217,26]}
+ui: mood=stretch
+ui: rest shown streak=162 every=150
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+toast new app=Windows PowerShell 5.1 title="Saar test" body_len=27 logo=false
+ui: msg shown app=Windows PowerShell 5.1 count=1
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+hit: inside=true cursor=(512,26) rect=(301,0,422,50)
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"msg-open:2":[380,137],"msg-read:n1798033580183":[210,204],"msg-mute:{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe":[508,204],"tab:n1798033568470":[82,265],"tab:n1798033576318":[132,265],"tab:n1798033580183":[182,265],"page:new":[232,265],"collapse":[600,265],"hide":[678,265]}
+ui: mood=surprised
+ui: mode=compact kind=notice
+ui: mood=calm
+hit: inside=false cursor=(342,204) rect=(301,0,422,50)
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+hit: inside=true cursor=(512,26) rect=(301,0,422,50)
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"dl-open:n1798033568470":[233,199],"dl-folder:C:\\Users\\runneradmin\\Downloads\\Saar-main.zip":[496,199],"dl-shelf:n1798033568470":[643,199],"tab:n1798033568470":[82,260],"tab:n1798033576318":[132,260],"page:new":[182,260],"collapse":[600,260],"hide":[678,260]}
+ui: page=pc
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:control":[190,118],"page:game":[294,118],"page:scenes":[392,118],"open-uri:ms-settings:storagesense":[581,378],"clean-scan":[682,378],"tab:n1798033568470":[82,483],"tab:n1798033576318":[132,483],"page:new":[182,483],"collapse":[600,483],"hide":[678,483]}
+clean scan disks=2 temp=343569349B/42 bin=Some((0, 0))
+screens []
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: card tall control 562>492
+ui: page=control
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: card tall control 598>492
+ui: card tall control 646>492
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:control":[190,118],"page:game":[294,118],"page:scenes":[392,118],"#vol":[237,205],"periph-refresh":[672,165],"open-uri:ms-availablenetworks:":[233,625],"open-uri:ms-settings:bluetooth":[553,625],"tab:n1798033568470":[82,678],"tab:n1798033576318":[132,678],"page:new":[182,678],"collapse":[600,678],"hide":[678,678]}
+ui: card tall settings 1283>534
+ui: page=settings
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-check":[633,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[640,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"page:talk":[640,574],"tab:n1798033568470":[82,678],"tab:n1798033576318":[132,678],"page:new":[182,678],"collapse":[600,678],"hide":[678,678]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-check":[633,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[640,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"page:talk":[640,574],"tab:n1798033568470":[82,678],"tab:n1798033576318":[132,678],"page:new":[182,678],"collapse":[600,678],"hide":[678,678]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"words-get":[621,163],"home-cur":[600,215],"tips":[665,215],"hello-on":[665,266],"eve-at":[592,311],"eve-on":[665,311],"break-every":[598,356],"break-on":[665,356],"page:free":[582,401],"free-on":[665,401],"ny-on":[665,445],"msg-on":[665,497],"page:checkup":[582,549],"coach-on":[665,549],"mode-on":[665,593],"tab:n1798033568470":[82,678],"tab:n1798033576318":[132,678],"page:new":[182,678],"collapse":[600,678],"hide":[678,678]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"words-get":[621,163],"home-cur":[600,215],"tips":[665,215],"hello-on":[665,266],"eve-at":[592,311],"eve-on":[665,311],"break-every":[598,356],"break-on":[665,356],"page:free":[582,401],"free-on":[665,401],"ny-on":[665,445],"msg-on":[665,497],"page:checkup":[582,549],"coach-on":[665,549],"mode-on":[665,593],"tab:n1798033568470":[82,678],"tab:n1798033576318":[132,678],"page:new":[182,678],"collapse":[600,678],"hide":[678,678]}
+ui: mode=compact kind=notice
+hit: inside=false cursor=(732,678) rect=(301,0,422,50)
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+quick open
+ui: mode=open kind=notice
+ui: page=home
+hit: inside=true cursor=(200,600) rect=(172,0,680,667)
+start apps 126: Firefox, Firefox Private Browsing, Anaconda Prompt, Anaconda PowerShell Prompt, Blend for Visual Studio, Python 3.11 (64-bit), Python 3.12 (64-bit), Python 3.13 (64-bit), Python 3.14 (64-bit), Python 3.15 (64-bit), Rtools45 Bash, CPAN Client
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"page:shelf":[380,493],"claude":[82,577],"page:add":[132,577],"tab:n1798033568470":[82,637],"tab:n1798033576318":[132,637],"page:new":[182,637],"collapse":[600,637],"hide":[678,637]}
+ui: card tall home 481>470
+ui: card tall home 481>470
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[257,191],"ask-google":[479,191],"ask-ai":[588,191],"ask-next":[668,191],"calc-copy":[375,243],"page:play":[268,340],"page:game":[162,463],"page:free":[588,463],"page:shelf":[375,545],"claude":[82,629],"page:add":[132,629],"tab:n1798033568470":[82,678],"tab:n1798033576318":[132,678],"page:new":[182,678],"collapse":[600,678],"hide":[678,678]}
+ui: quick vol 30
+ui: mode=compact kind=notice
+foreground=Some(("Notepad", false, true, false))
+hit: inside=false cursor=(200,600) rect=(301,0,422,50)
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+hit: inside=true cursor=(512,26) rect=(301,0,422,50)
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"dl-open:n1798033568470":[233,199],"dl-folder:C:\\Users\\runneradmin\\Downloads\\Saar-main.zip":[496,199],"dl-shelf:n1798033568470":[643,199],"tab:n1798033568470":[82,260],"tab:n1798033576318":[132,260],"page:new":[182,260],"collapse":[600,260],"hide":[678,260]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"rest-go:n1798033576318":[220,199],"rest-later:n1798033576318":[463,199],"rest-skip:n1798033576318":[597,199],"tab:n1798033568470":[82,260],"tab:n1798033576318":[132,260],"page:new":[182,260],"collapse":[600,260],"hide":[678,260]}
+ui: mood=proud
+ui: mode=compact kind=timer
+ui: mood=stretch
+hit: inside=false cursor=(352,199) rect=(323,0,378,50)
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}

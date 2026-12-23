@@ -1,0 +1,35 @@
+screen 1024x768
+warm: ready=True in 9 s
+quick: live → True ui: quick live
+quick: timer 5 → True ui: quick timer 5
+quick: notepad → True ui: quick app Notepad
+quick: программы с live в имени: Live captions, Live Support (chat)
+quick: layout: kbd lang=0419 RUS caps=false show= alive=True
+time: quick 52 s
+mark: in front before: notepad
+tap open ok
+tap page:screen ok
+tap snip:area ok
+mark: plain shot: 636x316 reads: Account settings Login: winter forest Password: ORANGE TIGER Press the blue button
+tap drop:mark ok
+mark: in front while marking: saar
+mark: marked shot: 636x316 reads: Account settings Login: winter forest Password: Press the blue button look here
+mark: clipboard picture: 636x316
+mark: in front after: notepad
+tap drop:pin ok
+mark: in front with a pin: notepad
+mark: pin: pin-1 shown pos=Some(PhysicalPosition { x: 132, y: 132 }) size=Some(PhysicalSize { width: 676, height: 356 }) -> pin-1 zoom 0.80 at 362,346 size 507x252
+mark: busy while copying: held=True waits=True | clip own ok=true ms=183 | snip done mode=area ok=true copied=true size=300x160 path=C:\Users\runneradmin\Pictures\Saar\Saar 2026-12-23 13-47-21.png text_len=0 lang= black=false
+mark: second pin: pin-2 new [40.0, 60.0, 300.0, 160.0] | pin-2 shown pos=Some(PhysicalPosition { x: 20, y: 40 }) size=Some(PhysicalSize { width: 340, height: 200 })
+tap open ok
+tap page:screen ok
+tap pins-close ok
+mark: pins closed: pins closed 2
+tap snip:full ok
+tap drop:mark ok
+mark: second Esc closes: True
+mark: in front at the end: notepad
+mark: busy while reading: held=True waits=True read=True | clip busy 1
+mark: log: snip done mode=area ok=true copied=true size=636x316 path=C:\Users\runneradmin\Pictures\Saar\Saar 2026-12-23 13-46-29.png text_len=0 lang= black=false | ui: drop img5181699495732898614 acts=mark,claude,shelf | ui: drop img5181699495732898614 text letters=69 foreign=true | ui: drop img5181699495732898614 more=tr,mark,text | mark open 636x316 at=Some((152, 152)) | mark shown Some(PhysicalSize { width: 1024, height: 768 }) | ui: mark open 636x316 zoom=1.00 own=true | ui: mark add blur n=1 | ui: mark add box n=2 | ui: mark add arrow n=3 | ui: mark add num n=4 | ui: mark add text n=5 | ui: mark done n=5 png=38261 | mark done 636x316 copied=true path=C:\Users\runneradmin\Pictures\Saar\Saar 2026-12-23 13-46-55 с пометками.png | ui: drop img14675726818118406210 acts=pin,shelf,claude | pin-1 new [152.0, 152.0, 636.0, 316.0] | pin-1 shown pos=Some(PhysicalPosition { x: 132, y: 132 }) size=Some(PhysicalSize { width: 676, height: 356 }) | pin-1 zoom 0.89 at 348,321 size 568x282 | pin-1 zoom 0.80 at 362,346 size 507x252 | snip done mode=area ok=true copied=true size=300x160 path=C:\Users\runneradmin\Pictures\Saar\Saar 2026-12-23 13-47-21.png text_len=0 lang= black=false | mark open 300x160 at=Some((40, 60)) | mark shown Some(PhysicalSize { width: 1024, height: 768 }) | ui: mark open 300x160 zoom=1.00 own=true | ui: mark add arrow n=1 | ui: mark pin n=1 png=7325 | pin-2 new [40.0, 60.0, 300.0, 160.0] | pin-2 shown pos=Some(PhysicalPosition { x: 20, y: 40 }) size=Some(PhysicalSize { width: 340, height: 200 }) | pins closed 2 | snip done mode=full ok=true copied=true size=1024x768 path=C:\Users\runneradmin\Pictures\Saar\Saar 2026-12-23 13-47-41.png text_len=0 lang= black=false | ui: drop img11266261231558903010 acts=mark,claude,shelf | ui: drop img11266261231558903010 text letters=68 foreign=true | ui: drop img11266261231558903010 more=tr,mark,text | mark open 1024x768 at=Some((0, 0)) | mark shown Some(PhysicalSize { width: 1024, height: 768 }) | ui: mark open 1024x768 zoom=1.00 own=true | ui: mark add box n=1 | ui: mark cancel n=1 | mark cancel
+mark: alive23=True
+time: mark 113 s

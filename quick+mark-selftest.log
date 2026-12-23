@@ -1,0 +1,344 @@
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=None
+probe mic=[] muted=None clip_seq=0
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(512,384) rect=(132,0,0,0)
+ui: mood=calm
+bar on=false side=right room=60x20
+ui: started kind=timer stack=2
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+perf access=ok tool=true
+ui: ui peripherals 0 Приёмник Logitech не найден
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((512, 384))
+ui: lyrics probe ok lines=21
+ui: mood=happy
+ui: rates ok 166
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"","game":0,"idle":123,"last":"","music":0,"off":false,"pc":0,"streak":123}
+ui: weather ok city=Утрехт t=7.5 code=3 hours=8 days=7 rainIn=null
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=Noneprobe mic=[] muted=None clip_seq=0
+
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+toasts access=denied
+toasts watch=true
+kbd lang=0419 RUS caps=false show=
+hit: inside=false cursor=(512,384) rect=(132,0,0,0)
+ui: mood=calm
+bar on=false side=right room=60x20
+ui: started kind=idle stack=0
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+perf access=ok tool=true
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: rates ok 166
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((512, 384))
+ui: lyrics probe ok lines=21
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"","game":0,"idle":133,"last":"","music":0,"off":false,"pc":0,"streak":133}
+ui: translate probe ok to=ru len=22
+ui: weather ok city=Утрехт t=7.5 code=3 hours=8 days=7 rainIn=null
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: hello why=start key=2026-12-23
+probe stats=Stats { cpu: 3, core: 4, ram: 18, ram_used_gb: 2.9265366, ram_total_gb: 15.994869, gpu: None, down: 23921, up: 8792 }
+ui: mood=hello
+ui: hello shown weather=true reminders=0 mouse=false days=0
+ui: map {"open":[404,26],"claude":[217,26]}
+toasts error error 0x80070005
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: update checking 
+update: latest 0.44.0 newer=false size=5155936 sha256=true
+ui: update latest 0.44.0
+ui: map {"open":[404,26],"claude":[217,26]}
+quick open
+ui: mode=open kind=notice
+ui: page=home
+hit: inside=true cursor=(200,500) rect=(172,0,680,613)
+start apps 126: Firefox, Firefox Private Browsing, Anaconda Prompt, Anaconda PowerShell Prompt, Blend for Visual Studio, Python 3.11 (64-bit), Python 3.12 (64-bit), Python 3.13 (64-bit), Python 3.14 (64-bit), Python 3.15 (64-bit), Rtools45 Bash, CPAN Client
+ui: mood=calm
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"tab:n1798033516600":[82,583],"page:new":[132,583],"collapse":[600,583],"hide":[678,583]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"page:play":[272,340],"page:game":[163,463],"page:free":[597,463],"claude":[82,575],"page:add":[132,575],"tab:n1798033516600":[82,635],"page:new":[132,635],"collapse":[600,635],"hide":[678,635]}
+ui: quick live
+ui: mode=compact kind=notice
+snip start mode=live
+foreground=Some(("Notepad", false, true, false))
+hit: inside=false cursor=(200,500) rect=(324,0,375,50)
+foreground=Some(("Tauri Window", true, true, true))
+ui: map {"open":[404,26],"claude":[217,26]}
+snip cancel
+foreground=Some(("Notepad", false, true, false))
+quick open
+ui: mode=open kind=notice
+ui: page=home
+hit: inside=true cursor=(200,500) rect=(172,0,680,613)
+foreground=Some(("Tauri Window", false, true, true))
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"tab:n1798033516600":[82,583],"page:new":[132,583],"collapse":[600,583],"hide":[678,583]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"page:play":[272,340],"page:game":[163,463],"page:free":[597,463],"claude":[82,575],"page:add":[132,575],"tab:n1798033516600":[82,635],"page:new":[132,635],"collapse":[600,635],"hide":[678,635]}
+ui: quick timer 5
+ui: mode=compact kind=timer
+foreground=Some(("Notepad", false, true, false))
+ui: mood=think
+hit: inside=false cursor=(200,500) rect=(323,0,378,50)
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+quick open
+ui: mode=open kind=timer
+ui: page=home
+foreground=Some(("Tauri Window", false, true, true))
+hit: inside=true cursor=(200,500) rect=(172,0,680,613)
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"tab:n1798033516600":[82,583],"tab:t1798033540189":[132,583],"page:new":[182,583],"collapse":[600,583],"hide":[678,583]}
+files found 0 of 0 letters=7 ms=0 done=false
+files found 0 of 221 letters=7 ms=0 done=false
+files found 0 of 1048 letters=7 ms=0 done=false
+files found 0 of 2035 letters=7 ms=0 done=false
+files found 0 of 5265 letters=7 ms=0 done=false
+files found 0 of 7725 letters=7 ms=1 done=false
+files found 0 of 9730 letters=7 ms=1 done=false
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"page:play":[272,340],"page:game":[163,463],"page:free":[597,463],"claude":[82,575],"page:add":[132,575],"tab:n1798033516600":[82,635],"tab:t1798033540189":[132,635],"page:new":[182,635],"collapse":[600,635],"hide":[678,635]}
+files found 0 of 11185 letters=7 ms=1 done=false
+ui: quick app Notepad
+files forgotten half read
+ui: mode=compact kind=timer
+hit: inside=false cursor=(200,500) rect=(323,0,378,50)
+foreground=Some(("Notepad", false, true, false))
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+quick open
+ui: mode=open kind=timer
+ui: page=home
+foreground=Some(("Tauri Window", false, true, true))
+hit: inside=true cursor=(200,500) rect=(172,0,680,613)
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"tab:n1798033516600":[82,583],"tab:t1798033540189":[132,583],"page:new":[182,583],"collapse":[600,583],"hide":[678,583]}
+files found 0 of 0 letters=8 ms=0 done=false
+files found 0 of 12831 letters=8 ms=2 done=false
+files found 0 of 13396 letters=8 ms=3 done=false
+files found 0 of 13701 letters=8 ms=2 done=false
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"page:play":[272,340],"page:game":[163,463],"page:free":[597,463],"claude":[82,575],"page:add":[132,575],"tab:n1798033516600":[82,635],"tab:t1798033540189":[132,635],"page:new":[182,635],"collapse":[600,635],"hide":[678,635]}
+ui: mode=compact kind=timer
+files forgotten half read
+foreground=Some(("Notepad", false, true, false))
+hit: inside=false cursor=(200,500) rect=(323,0,378,50)
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+--- mark ---
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+probe meter=None
+probe mic=[] muted=None clip_seq=0
+toasts access=denied
+toasts watch=true
+ui: mood=think
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,700) rect=(132,0,0,0)
+ui: started kind=timer stack=1
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+bar on=false side=right room=60x20
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+probe apps=[("Windows Terminal Host", Some(3344)), ("Notepad", Some(7666))]
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 700))
+ui: weather ok city=Утрехт t=7.5 code=3 hours=8 days=7 rainIn=null
+ui: lyrics probe ok lines=21
+foreground=Some(("CASCADIA_HOSTING_WINDOW_CLASS", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"","game":0,"idle":5,"last":"","music":0,"off":false,"pc":0,"streak":5}
+ui: translate probe ok to=ru len=22
+foreground=Some(("WindowsForms10.Window.8.app.0.1551545_r10_ad1", false, false, false))
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[404,26],"claude":[239,26]}
+probe stats=Stats { cpu: 20, core: 26, ram: 20, ram_used_gb: 3.1251793, ram_total_gb: 15.994869, gpu: None, down: 28096, up: 13418 }
+toasts error error 0x80070005
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: update checking 
+update: latest 0.44.0 newer=false size=5155936 sha256=true
+ui: update latest 0.44.0
+ui: map {"open":[404,26],"claude":[239,26]}
+foreground=Some(("Notepad", false, true, false))
+hit: inside=true cursor=(536,26) rect=(346,0,331,50)
+ui: mode=open kind=timer
+ui: open how=click page=act why=timer
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"pause:t1798033540189":[83,138],"more:t1798033540189":[143,138],"remove:t1798033540189":[203,138],"tab:t1798033540189":[82,227],"page:new":[132,227],"collapse":[600,227],"hide":[678,227]}
+ui: page=screen
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"snip:area":[110,185],"snip:full":[218,185],"snip:text":[326,185],"snip:tr":[434,185],"snip:qr":[542,185],"snip:color":[650,185],"claude-shot":[630,267],"rec-audio":[538,339],"rec-start":[633,339],"tab:t1798033540189":[82,474],"page:new":[132,474],"collapse":[600,474],"hide":[678,474]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: mode=compact kind=timer
+snip start mode=area
+foreground=Some(("Tauri Window", true, true, true))
+hit: inside=false cursor=(242,185) rect=(346,0,331,50)
+ui: map {"open":[404,26],"claude":[239,26]}
+clip own ok=true ms=3
+clip image 636x316 thumb=15948 kept=31180 own=true
+foreground=Some(("Notepad", false, true, false))
+ui: ui clip-image 636x316 own
+ocr probe chars=Some(82) qr=false
+snip done mode=area ok=true copied=true size=636x316 path=C:\Users\runneradmin\Pictures\Saar\Saar 2026-12-23 13-46-29.png text_len=0 lang= black=false
+ui: drop img5181699495732898614 acts=mark,claude,shelf
+clip image text lang=en-US chars=82
+ui: drop img5181699495732898614 text letters=69 foreign=true
+ui: drop img5181699495732898614 more=tr,mark,text
+ui: map {"open":[346,26],"drop:tr":[521,26],"drop:mark":[555,26],"drop:text":[589,26],"claude":[171,26]}
+hit: inside=true cursor=(687,26) rect=(279,0,466,50)
+ui: map {"open":[346,26],"drop:tr":[521,26],"drop:mark":[555,26],"drop:text":[589,26],"claude":[171,26]}
+ui: drop tap img5181699495732898614 mark
+mark open 636x316 at=Some((152, 152))
+mark shown Some(PhysicalSize { width: 1024, height: 768 })
+ui: mark map {"arrow":[86,512],"box":[130,512],"pen":[174,512],"text":[218,512],"num":[262,512],"blur":[306,512],"#ff453a":[364,512],"#ffd60a":[400,512],"#32d74b":[436,512],"#0a84ff":[472,512],"#ffffff":[508,512],"size":[549,512],"undo":[595,512],"pin":[658,512],"done":[756,512],"close":[853,512]}
+ui: mark open 636x316 zoom=1.00 own=true
+foreground=Some(("Tauri Window", true, true, true))
+hit: inside=false cursor=(687,26) rect=(346,0,331,50)
+ui: map {"open":[404,26],"claude":[239,26]}
+ui: mark add blur n=1
+ui: mark add box n=2
+ui: mark add arrow n=3
+ui: mark add num n=4
+ui: mark add text n=5
+ui: mark done n=5 png=38261
+clip own ok=true ms=2
+mark done 636x316 copied=true path=C:\Users\runneradmin\Pictures\Saar\Saar 2026-12-23 13-46-55 с пометками.png
+clip image 636x316 thumb=26420 kept=58285 own=true
+foreground=Some(("Notepad", false, true, false))
+ui: ui clip-image 636x316 own
+ui: drop img14675726818118406210 acts=pin,shelf,claude
+ui: map {"open":[346,26],"drop:pin":[521,26],"drop:shelf":[555,26],"drop:claude":[589,26],"claude":[171,26]}
+hit: inside=true cursor=(653,26) rect=(279,0,466,50)
+ui: map {"open":[346,26],"drop:pin":[521,26],"drop:shelf":[555,26],"drop:claude":[589,26],"claude":[171,26]}
+ui: drop tap img14675726818118406210 pin
+pin-1 new [152.0, 152.0, 636.0, 316.0]
+pin-1 shown pos=Some(PhysicalPosition { x: 132, y: 132 }) size=Some(PhysicalSize { width: 676, height: 356 })
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"open":[404,26],"claude":[239,26]}
+hit: inside=false cursor=(60,700) rect=(346,0,331,50)
+foreground=Some(("Tauri Window", false, true, true))
+pin-1 zoom 0.89 at 348,321 size 568x282
+pin-1 zoom 0.80 at 362,346 size 507x252
+foreground=Some(("Notepad", false, true, false))
+quick open
+ui: mode=open kind=idle
+ui: page=home
+start apps 126: Firefox, Firefox Private Browsing, Anaconda Prompt, Anaconda PowerShell Prompt, Blend for Visual Studio, Python 3.11 (64-bit), Python 3.12 (64-bit), Python 3.13 (64-bit), Python 3.14 (64-bit), Python 3.15 (64-bit), Rtools45 Bash, CPAN Client
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"tab:t1798033540189":[82,583],"page:new":[132,583],"collapse":[600,583],"hide":[678,583]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"page:play":[272,340],"page:game":[163,463],"page:free":[597,463],"claude":[82,575],"page:add":[132,575],"tab:t1798033540189":[82,635],"page:new":[132,635],"collapse":[600,635],"hide":[678,635]}
+ui: quick mark
+ui: mode=compact kind=timer
+foreground=Some(("Notepad", false, true, false))
+snip start mode=area
+foreground=Some(("Tauri Window", true, true, true))
+ui: map {"open":[404,26],"claude":[239,26]}
+clip busy 1
+clip busy 2
+clip busy 3
+foreground=Some(("Notepad", false, true, false))
+clip own waits
+clip own ok=true ms=183
+ocr probe chars=Some(0) qr=false
+snip done mode=area ok=true copied=true size=300x160 path=C:\Users\runneradmin\Pictures\Saar\Saar 2026-12-23 13-47-21.png text_len=0 lang= black=false
+clip image 300x160 thumb=1657 kept=1657 own=true
+ui: ui clip-image 300x160 own
+mark open 300x160 at=Some((40, 60))
+mark shown Some(PhysicalSize { width: 1024, height: 768 })
+ui: mark map {"arrow":[42,265],"box":[86,265],"pen":[130,265],"text":[174,265],"num":[218,265],"blur":[262,265],"#ff453a":[320,265],"#ffd60a":[356,265],"#32d74b":[392,265],"#0a84ff":[428,265],"#ffffff":[464,265],"size":[505,265],"undo":[551,265],"pin":[614,265],"done":[712,265],"close":[809,265]}
+ui: mark open 300x160 zoom=1.00 own=true
+foreground=Some(("Tauri Window", true, true, true))
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"open":[404,26],"claude":[239,26]}
+ui: mark add arrow n=1
+ui: mark pin n=1 png=7325
+pin-2 new [40.0, 60.0, 300.0, 160.0]
+pin-2 shown pos=Some(PhysicalPosition { x: 20, y: 40 }) size=Some(PhysicalSize { width: 340, height: 200 })
+foreground=Some(("Notepad", false, true, false))
+ui: map {"open":[404,26],"claude":[239,26]}
+hit: inside=true cursor=(536,26) rect=(346,0,331,50)
+ui: mode=open kind=idle
+ui: open how=click page=screen why=timer
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"snip:area":[110,185],"snip:full":[218,185],"snip:text":[326,185],"snip:tr":[434,185],"snip:qr":[542,185],"snip:color":[650,185],"pins-close":[628,267],"claude-shot":[630,339],"rec-audio":[538,411],"rec-start":[633,411],"cimg-mark:14466238893373200746":[126,534],"cimg-pin:14466238893373200746":[239,534],"snip-open":[348,534],"snip-folder":[446,534],"tab:t1798033540189":[82,603],"page:new":[132,603],"collapse":[600,603],"hide":[678,603]}
+ui: page=screen
+pins closed 2
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"snip:area":[110,185],"snip:full":[218,185],"snip:text":[326,185],"snip:tr":[434,185],"snip:qr":[542,185],"snip:color":[650,185],"claude-shot":[630,267],"rec-audio":[538,339],"rec-start":[633,339],"cimg-mark:14466238893373200746":[126,462],"cimg-pin:14466238893373200746":[239,462],"snip-open":[348,462],"snip-folder":[446,462],"tab:t1798033540189":[82,531],"page:new":[132,531],"collapse":[600,531],"hide":[678,531]}
+ui: mode=compact kind=timer
+snip start mode=full
+clip own ok=true ms=2
+ocr probe chars=Some(108) qr=false
+snip done mode=full ok=true copied=true size=1024x768 path=C:\Users\runneradmin\Pictures\Saar\Saar 2026-12-23 13-47-41.png text_len=0 lang= black=false
+hit: inside=false cursor=(350,185) rect=(336,0,351,50)
+clip image 1024x768 thumb=8908 kept=52097 own=true
+ui: ui clip-image 1024x768 own
+ui: drop img11266261231558903010 acts=mark,claude,shelf
+clip image text lang=en-US chars=113
+ui: drop img11266261231558903010 text letters=68 foreign=true
+ui: drop img11266261231558903010 more=tr,mark,text
+ui: map {"open":[346,26],"drop:tr":[521,26],"drop:mark":[555,26],"drop:text":[589,26],"claude":[171,26]}
+hit: inside=true cursor=(687,26) rect=(279,0,466,50)
+ui: map {"open":[346,26],"drop:tr":[521,26],"drop:mark":[555,26],"drop:text":[589,26],"claude":[171,26]}
+ui: drop tap img11266261231558903010 mark
+mark open 1024x768 at=Some((0, 0))
+mark shown Some(PhysicalSize { width: 1024, height: 768 })
+ui: mark map {"arrow":[129,718],"box":[173,718],"pen":[217,718],"text":[261,718],"num":[305,718],"blur":[349,718],"#ff453a":[407,718],"#ffd60a":[443,718],"#32d74b":[479,718],"#0a84ff":[515,718],"#ffffff":[551,718],"size":[592,718],"undo":[638,718],"pin":[701,718],"done":[799,718],"close":[896,718]}
+ui: mark open 1024x768 zoom=1.00 own=true
+foreground=Some(("Tauri Window", true, true, true))
+hit: inside=false cursor=(687,26) rect=(346,0,331,50)
+ui: map {"open":[404,26],"claude":[239,26]}
+ui: mark add box n=1
+ui: mark cancel n=1
+mark cancel
+foreground=Some(("Notepad", false, true, false))
+clip busy 1
+clip len=26 own=false
+ui: drop clip acts=tr,claude,note

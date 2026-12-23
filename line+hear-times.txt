@@ -1,0 +1,27 @@
+   14  warm
+   17  --- line
+   37  60-quick-open
+   40  61-quick-timer
+   43  62-quick-timer-started
+   48  63-quick-calc
+   56  64-quick-app
+   61  65-quick-app-launched
+   64  66-drop-money
+   69  68-drop-color
+   74  69-drop-translate
+   83  70-tip-translated
+   90  71-settings
+   93  --- hear
+  107  360-hear-page
+  109  361-hear-get
+  114  362-hear-ready
+  116  363-hear-hello
+  126  364-hear-grow
+  143  364b-hear-grow
+  169  365-hear-card
+  177  366-hear-top
+  197  367-hear-paused
+  238  368-hear-foreign
+  254  369-hear-film
+  322  370-hear-tile
+  324  end
