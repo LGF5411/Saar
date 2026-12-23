@@ -241,7 +241,7 @@ impl Ears {
         }
         #[cfg(not(windows))]
         let _ = gently;
-        let mut child = cmd.spawn().map_err(|e| say!("слух не запустился: {e}", "the listening program did not start: {e}"))?;
+        let mut child = cmd.spawn().map_err(|e| say!("программа не запустилась: {e}", "the program did not start: {e}"))?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else { return Err("pipe".into()) };
         Ok(Self { child: Arc::new(Mutex::new(child)), input, output: BufReader::new(output) })
     }
@@ -253,7 +253,7 @@ impl Ears {
 
     /// Превратить кусок звука в текст.
     pub fn hear(&mut self, sound: &[f32]) -> Result<Heard, String> {
-        ask(&mut self.input, sound).map_err(|e| say!("слух закрылся: {e}", "the listening program closed: {e}"))?;
+        ask(&mut self.input, sound).map_err(|e| say!("программа закрылась: {e}", "the program closed: {e}"))?;
         serde_json::from_value(answer(&mut self.output)?).map_err(|e| e.to_string())
     }
 
@@ -282,11 +282,11 @@ fn answer(output: &mut impl BufRead) -> Result<serde_json::Value, String> {
     let mut line = String::new();
     let read = output.read_line(&mut line).map_err(|e| e.to_string())?;
     if read == 0 {
-        return Err(say!("слух закрылся сам", "the listening program closed by itself"));
+        return Err(say!("программа закрылась сама", "the program closed by itself"));
     }
     let said: serde_json::Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
     match said["error"].as_str() {
-        Some("cpu") => Err(say!("этот процессор слишком старый для слуха на самом ПК: нужен AVX2", "this processor is too old to recognize speech on the PC: AVX2 is needed")),
+        Some("cpu") => Err(say!("процессору не хватает команд AVX2", "the processor has no AVX2")),
         Some(error) => Err(error.to_string()),
         None => Ok(said),
     }

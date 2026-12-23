@@ -13,7 +13,6 @@ const talkSize = () => mbOf((S.ears && S.ears.size) || TALK_SIZE);
 const talkKeyName = () => (TALK_KEYS.find(([id]) => id === S.talkKey) || TALK_KEYS[0])[1];
 const talkKeys = () => (S.talkKey ? talkKeyName().split(' + ').map((k) => `<kbd>${k}</kbd>`).join('') : '');
 const talkReady = () => !!(S.ears && S.ears.ready);
-const talkWhy = (p) => (p.error === 'cpu' ? 'процессору не хватает команд AVX2' : p.error || '');
 
 /* ---------- распознавание: скачано ли; клавиша ---------- */
 function earsLoad() {
@@ -83,7 +82,7 @@ function talkTell(p, typed) {
   if (fix) return offer('talk', [{ id: 'fix', text: fix[1], label: fix[1], run: fix[2] }], { ic: 'micoff', html: fix[0] }, 9000) || talkSay('micoff', fix[0], 5000);
   talkSay(p.why === 'silence' ? 'mic' : 'micoff', talkOff(p), p.why === 'silence' ? 1800 : 5000);
 }
-const talkOff = (p) => TALK_OFF[p.why] || (p.why === 'error' ? `Распознавание не ответило${talkWhy(p) ? ': ' + talkWhy(p) : ''}` : `Микрофон не открылся (${p.why})`);
+const talkOff = (p) => TALK_OFF[p.why] || (p.why === 'error' ? `Распознавание не ответило${p.error ? ': ' + p.error : ''}` : `Микрофон не открылся (${p.why})`);
 // Что поправить одним нажатием: [что не так, кнопка, действие].
 function talkFix(why) {
   return why === 'muted' ? ['Микрофон выключен', 'Включить', () => invoke('mic_toggle').then((muted) => { if (muted != null) S.mic = { ...S.mic, muted }; talkSay(muted ? 'micoff' : 'mic', muted ? 'Микрофон выключен' : 'Микрофон включён', 1800); render(); })]
@@ -140,7 +139,7 @@ function pageTalk() {
   const t = S.talk, bad = S.talkBad, fix = bad && talkFix(bad.why);
   const now = t ? `<div class="tk-text ${t.text ? '' : 'wait'}">${t.text ? '<span data-b="talkfull"></span>' : t.state === 'write' ? 'Разбираю слова…' : 'Слушаю, говори…'}</div>
         <div class="sub wrap">${t.page ? 'Нажми кнопку, когда договоришь: текст останется здесь' : t.free ? 'Печатаю там, где курсор. Нажми кнопку, и закончу' : 'Отпустишь клавиши, и напечатаю там, где курсор'}</div>`
-    : bad && bad.state === 'done' ? `<div class="title">${TALK_WHY[bad.why] || 'Напечатать не вышло'}</div><div class="sub wrap">${bad.why === 'admin' ? 'Эта программа запущена от администратора, и Windows не даёт в неё печатать. Т' : 'Т'}екст уже в буфере обмена: вставь его Ctrl+V там, где нужно</div>`
+    : bad && bad.state === 'done' ? `<div class="title">${TALK_WHY[bad.why] || 'Напечатать не вышло'}</div><div class="sub wrap">${bad.why === 'admin' ? 'Эта программа запущена от администратора, и Windows не даёт в неё печатать. ' : ''}Текст уже в буфере обмена: вставь его Ctrl+V там, где нужно</div>`
     : bad ? `<div class="title">${esc(fix ? fix[0] : talkOff(bad))}</div><div class="sub wrap">${bad.why === 'silence' ? 'Скажи ещё раз, чуть громче или ближе к микрофону' : fix ? 'Включи, и можно говорить' : bad.why === 'error' ? 'Попробуй ещё раз; не поможет — удали и скачай распознавание заново' : 'Проверь микрофон и попробуй ещё раз'}</div>`
     : `<div class="title">${S.talkKey ? `Держи ${talkKeyName()} и говори` : 'Нажми и говори'}</div>
         <div class="sub wrap">${S.talkKey ? 'Отпустишь, и текст встанет там, где курсор. Нажмёшь коротко, и слушаю без рук, пока не замолчишь' : 'Текст останется здесь: его можно скопировать, отдать Claude или положить в заметку'}</div>`;

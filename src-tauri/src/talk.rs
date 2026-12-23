@@ -105,7 +105,7 @@ fn wait(answer: &Receiver<Answer>) -> Answer {
         if let Some(switch) = ENGINE.lock().unwrap().as_ref().and_then(|engine| engine.off.lock().unwrap().take()) {
             switch.off();
         }
-        Err(say!("слух не ответил", "the listening program did not answer"))
+        Err(say!("программа молчит", "no answer from the program"))
     })
 }
 
@@ -179,7 +179,8 @@ fn begin(app: &AppHandle, now: &mut Option<Arc<Talk>>, free: bool, page: bool) {
         saar_sys::init_thread();
         run(&app, &talk);
         // Следующая печатает после всех, кто начал раньше, даже если эта закончила вперёд них.
-        *my_turn(talk.id) = talk.id + 1;
+        let mut turn = my_turn(talk.id);
+        *turn = (*turn).max(talk.id + 1);
         TURN.1.notify_all();
     });
 }
@@ -255,10 +256,10 @@ fn joined_long(phrases: &[String]) -> String {
 
 /// Слушать, пока держат клавишу (или пока не скажут «хватит»), и по дороге превращать фразы в текст.
 fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
-    give(app, Job::Wake);
     if saar_sys::mic_muted() == Some(true) {
         return Err("muted".into());
     }
+    give(app, Job::Wake);
     let mic = saar_sys::Mic::open().map_err(|deaf| deaf.name())?;
     tell(app, talk.id, "on", serde_json::json!({ "free": talk.free.load(Ordering::Relaxed), "page": talk.page }));
     let in_game = app.state::<Shared>().game.lock().unwrap().is_some();
