@@ -138,6 +138,14 @@ $shell = New-Object -ComObject Shell.Application; NoDialog; $shell.MinimizeAll()
 Set-Clipboard 'old'; $line = Hold 'ru-3'; Start-Sleep -Milliseconds 700; Shot "351-talk-desktop"; Say "рабочий стол: $line"; Must 'некуда печатать' ($line -match 'put=desktop'); Must 'текст в буфере' ((Get-Clipboard -Raw) -eq (LogText $line))
 LogMark; Hover "drop:note"; Tap "drop:note" 1; WaitLog 'drop note kind=text' 4 | Out-Null; $shell.UndoMinimizeAll(); Start-Sleep 2
 
+# --- Впереди вопрос с кнопками: буква из фразы нажала бы «No» и выбросила несохранённое ---
+$ask = Start-Process $ps5 -PassThru -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', '.github\talkask.ps1'
+for ($i = 0; $i -lt 40 -and -not [M]::Shown('Saar talk ask'); $i++) { Start-Sleep -Milliseconds 500 }
+$box = [M]::Shown('Saar talk ask'); $ask.Refresh(); [M]::Front($ask.MainWindowHandle); Start-Sleep 1
+Set-Clipboard 'old'; $line = Hold 'en-5'; Start-Sleep -Milliseconds 700; Shot "351b-talk-ask"; Say "вопрос с кнопками: окно=$box $line"
+Must 'на кнопку не печатает' ($line -match 'put=button'); Must 'вопрос не закрылся' (-not $ask.HasExited); Must 'слова в буфере' ((Get-Clipboard -Raw) -eq (LogText $line))
+Stop-Process -Id $ask.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+
 # --- Микрофон выключен: «Включить» рядом с капсулой ---
 InField; [Snd]::Mute($true); LogMark; Press $ctrlAltD; Start-Sleep -Milliseconds 700; Release $ctrlAltD; WaitLog '^talk off muted' 10 200 | Out-Null; Start-Sleep -Milliseconds 700; Shot "352-talk-muted"
 Hover "drop:fix"; Tap "drop:fix" 1; Must 'микрофон включился' (-not [Snd]::Muted()); [Snd]::Mute($false)

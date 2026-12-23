@@ -9,19 +9,39 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
     VK_CONTROL, VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT,
 };
+use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO};
 
 /// Можно ли печатать в окно, которое сейчас впереди: "" — можно, "desktop" — впереди рабочий стол или панель задач,
-/// "admin" — программа запущена от администратора, и Windows не пускает к ней чужие нажатия.
+/// "button" — выделена кнопка, "admin" — программа запущена от администратора, и Windows не пускает к ней чужие нажатия.
 pub fn typing_blocked() -> &'static str {
     let (_, class) = crate::foreground_look();
     if class.is_empty() || matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
         return "desktop";
+    }
+    if on_button() {
+        return "button";
     }
     let same = unsafe { is_elevated(GetCurrentProcess()) } == Some(true);
     if !same && crate::foreground_pid().is_some_and(|pid| over_us(pid)) {
         return "admin";
     }
     ""
+}
+
+/// Выделена кнопка — чаще всего это вопрос «Сохранить изменения?». Слова печатать некуда, а одна буква нажала бы в нём «Да» или «Нет».
+fn on_button() -> bool {
+    let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    let mut class = [0u16; 64];
+    let len = unsafe {
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        if GetGUIThreadInfo(thread, &mut info).is_err() || info.hwndFocus.is_invalid() {
+            return false;
+        }
+        GetClassNameW(info.hwndFocus, &mut class).max(0) as usize
+    };
+    // У Windows Forms своё имя: «WindowsForms10.BUTTON.app.0.…».
+    let class = String::from_utf16_lossy(&class[..len]).to_lowercase();
+    class == "button" || class.starts_with("windowsforms10.button.")
 }
 
 /// Программа с правами администратора. Не дают даже спросить — тоже она.
