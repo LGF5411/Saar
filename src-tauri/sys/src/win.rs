@@ -364,10 +364,18 @@ pub fn focus_app(aumid: &str) {
         return;
     }
     let exe = crate::notifier_exe(aumid);
-    match app_windows().into_iter().find(|(_, path)| exe_name(path) == exe) {
-        Some((hwnd, _)) => bring_forward(hwnd),
-        // Программа из магазина: открыть её через список приложений Windows.
-        None => shell_open(&format!("shell:AppsFolder\\{aumid}")),
+    let window = || app_windows().into_iter().find(|(_, path)| exe_name(path) == exe);
+    if let Some((hwnd, _)) = window() {
+        return bring_forward(hwnd);
+    }
+    // Программа из магазина или спрятавшаяся к часам (так закрывается Claude): открыть её через список приложений Windows.
+    // Окно она покажет сама, а вот вперёд его Windows пускает не всегда.
+    shell_open(&format!("shell:AppsFolder\\{aumid}"));
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if let Some((hwnd, _)) = window() {
+            return bring_forward(hwnd);
+        }
     }
 }
 

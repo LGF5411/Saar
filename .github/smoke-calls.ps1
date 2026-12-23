@@ -64,6 +64,13 @@ Tap "open" 3; Shot "306-calls-card"; Tap "collapse" 2
 LogMark; Start-Process "$app\claude.exe"; WaitLog 'claude seen left=0' 8 | Out-Null
 Start-Sleep 1; Shot "307-seen"
 
+# --- Программа закрыта крестиком и сидит у часов: «Открыть» возвращает её окно ---
+$claude.Refresh(); $claude.CloseMainWindow() | Out-Null; Start-Sleep 1; Say "stand-in hidden: $(-not [M]::Shown('Claude'))"
+Notepad; LogMark; Toast 'Сайт' 'Третий ответ' $id; WaitLog 'claude call from=app n=1' 12 | Out-Null
+Hover "drop:open"; Tap "drop:open" 4
+$name = [Ahead]::Name(); Say "ahead after «Открыть» from the tray: $name"; Must "«Открыть» brings back a hidden Claude" ($name -eq 'claude')
+Shot "307b-from-tray"
+
 # --- Окно Claude в островке: закрыл, пока пишет, — позовёт, когда допишет ---
 Notepad; LogMark
 Tap "claude" 1; Say "own window: $(WaitLog 'mini open=Some\("claude"\)' 8)"

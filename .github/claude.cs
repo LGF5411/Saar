@@ -1,5 +1,6 @@
 // «Программа Claude» для проверки: окно claude.exe и ярлык в «Пуске» с именем для уведомлений — как у настоящей.
-// Второй запуск (так Saar открывает программу по имени) не создаёт второго окна, а выводит вперёд первое.
+// Второй запуск (так Saar открывает программу по имени) не создаёт второго окна, а показывает первое. Крестик прячет окно
+// к часам, программа живёт дальше.
 using System;
 using System.Drawing;
 using System.IO;
@@ -52,7 +53,8 @@ static class ClaudeApp {
     var form = new Form { Text = "Claude", StartPosition = FormStartPosition.Manual, Location = new Point(40, 300), Size = new Size(420, 260), BackColor = Color.FromArgb(38, 38, 36) };
     form.Controls.Add(new Label { Text = "Claude (test window)", ForeColor = Color.White, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter });
     var timer = new System.Windows.Forms.Timer { Interval = 100 };
-    timer.Tick += delegate { if (again.WaitOne(0)) { form.WindowState = FormWindowState.Normal; form.Activate(); } };
+    timer.Tick += delegate { if (again.WaitOne(0)) { form.Show(); form.WindowState = FormWindowState.Normal; form.Activate(); } };
+    form.FormClosing += (sender, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; form.Hide(); } };
     timer.Start();
     Application.Run(form);
     GC.KeepAlive(one);
