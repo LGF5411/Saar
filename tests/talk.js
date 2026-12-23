@@ -8,6 +8,8 @@ module.exports = ({ open, check }) => {
   const say = (p, state, more) => p.w(([id, s, m]) => W.emit('talk', { id, state: s, ...m }), [n, state, more || {}]);
   // Новая диктовка: на странице (page), без рук (free) или пока держат клавишу.
   const start = async (p, more) => { n++; await say(p, 'on', { free: false, page: false, ...more }); await wait(p, 250); };
+  // Микрофон не открылся: talk.rs не говорит «слушаю», сразу «не вышло».
+  const deaf = async (p, why) => { n++; await say(p, 'off', { why }); await wait(p, 350); };
   const end = async (p, state, more) => { await say(p, 'write'); await say(p, state, more); await wait(p, 350); };
   const drop = (p) => p.w(() => (S.drop ? S.drop.acts.map((a) => a.label || a.text).join() : ''));
   const said = (p) => p.w(() => S.said.map((s) => s.text + '|' + s.why).join('; '));
@@ -62,13 +64,16 @@ module.exports = ({ open, check }) => {
       const plain = await world({}, { tips: false }); await start(plain); await end(plain, 'done', { text: 'Да', why: 'moved' }); check('капля выключена — просто скажет', /вставь Ctrl\+V/.test(await cap(plain)) && !(await drop(plain)), await cap(plain));
     },
     async mic() {
-      const p = await world(), off = async (why, more) => { await p.w(() => { dropOff(); S.toast = null; }); await start(p); await say(p, 'off', { why, ...more }); await wait(p, 350); return cap(p); };
+      const p = await world(), off = async (why, more) => { await p.w(() => { dropOff(); S.toast = null; }); if (/lost|silence|error/.test(why)) { await start(p); await say(p, 'off', { why, ...more }); await wait(p, 350); } else await deaf(p, why); return cap(p); };
       check('выключен', /Микрофон выключен/.test(await off('muted')) && (await drop(p)) === 'Включить', await drop(p)); await p.shot('talk-muted', [130, 0, 560, 70]);
       await p.click('#drop button'); await p.mouse.move(740, 700); await wait(p, 300); check('включает по нажатию', (await calls(p, 'mic_toggle')).length === 1 && !/выключен/.test(await cap(p)), await cap(p));
       check('Windows не даёт', /Windows не даёт микрофон/.test(await off('denied')) && (await drop(p)) === 'Параметры'); await p.click('#drop button'); await wait(p, 100);
       check('открывает нужные «Параметры»', (await calls(p, 'launch_app')).pop().path === 'ms-settings:privacy-microphone');
       for (const [why, text] of [['none', 'Микрофон не найден'], ['busy', 'Микрофон занят другой программой'], ['lost', 'Микрофон отключился'], ['0x88890008', 'Микрофон не открылся (0x88890008)'], ['silence', 'Не расслышал']]) check(why, (await off(why)).includes(text), await cap(p));
       check('почему не ответило', /Распознавание не ответило: программа закрылась/.test(await off('error', { error: 'программа закрылась' })), await cap(p)); check('ничего не сказано — в списке пусто', (await said(p)) === '');
+      const q = await world(); await q.w(() => setMode('hidden')); await wait(q, 400); await deaf(q, 'denied'); check('спрятан — покажется и скажет', (await q.w(() => S.mode)) === 'compact' && /Windows не даёт микрофон/.test(await cap(q)), await cap(q));
+      await q.w(() => { dropOff(); S.toast = null; }); await wait(q, 1300); check('и спрячется снова', (await q.w(() => S.mode)) === 'hidden', await q.w(() => S.mode));
+      await start(q); await say(q, 'write'); await start(q); n--; await say(q, 'off', { why: 'silence' }); n++; await wait(q, 200); check('прошлая фраза не перебивает новую', !!(await q.w(() => S.talk)) && !/Не расслышал/.test(await cap(q)), await cap(q));
     },
     async page() {
       const p = await world(); await p.show('talk'); check('клавиша и подсказка', /Держи Ctrl \+ Alt \+ D и говори/.test(await card(p)) && /только в памяти/.test(await card(p)), await card(p));
@@ -81,7 +86,7 @@ module.exports = ({ open, check }) => {
       await p.click('[data-a="talk-copy"]'); check('копирует', (await calls(p, 'copy_text')).pop().text === 'Купить молоко, хлеб <b>и</b> батарейки');
       await p.click('[data-a="talk-note"]'); await wait(p, 500); check('кладёт в заметку и показывает её', (await p.w(() => S.page)) === 'note' && (await p.w(() => S.notes[0].text)) === 'Купить молоко, хлеб <b>и</b> батарейки');
       await p.show('talk'); await start(p); await end(p, 'done', { text: 'Перезапусти', why: 'admin' }); check('администратор: объясняет подробно', /запущена от администратора/.test(await card(p)) && /Ctrl\+V/.test(await card(p)), await card(p));
-      await start(p); await say(p, 'off', { why: 'muted' }); await wait(p, 300); check('микрофон выключен — кнопка тут же', !!(await p.$('.tk-hero [data-a="talk-fix"]')) && /Микрофон выключен/.test(await card(p)));
+      await deaf(p, 'muted'); check('микрофон выключен — кнопка тут же', !!(await p.$('.tk-hero [data-a="talk-fix"]')) && /Микрофон выключен/.test(await card(p)));
       for (let i = 0; i < 24; i++) { n++; await say(p, 'done', { text: 'Фраза ' + i, why: '' }); } await wait(p, 300); check('помнит двадцать, список прокручивается', (await p.w(() => S.said.length)) === 20 && await p.w(() => $('.tk-list').scrollHeight > $('.tk-list').clientHeight));
       check('карточка не выше окна', await p.w(() => $('#card').getBoundingClientRect().bottom < 720)); check('на диск не пишет', !(await p.w(() => JSON.stringify(localStorage))).includes('Фраза'));
       await p.click('[data-a="talk-remove"]'); check('сначала переспрашивает', !(await calls(p, 'talk_remove')).length && /Точно удалить/.test(await card(p)));
@@ -98,12 +103,13 @@ module.exports = ({ open, check }) => {
       await start(p); check('на другой странице — внизу', (await foot()) === 'Слушаю…' && (await p.w(() => S.page)) === 'note', await foot());
       await say(p, 'text', { text: 'Добрый день! Высылаю договор' }); await wait(p, 200); check('слова там же', (await foot()) === 'Добрый день! Высылаю договор', await foot());
       await end(p, 'done', { text: 'Добрый день! Высылаю договор', why: '' }); check('напечатано — внизу пусто', (await foot()) === null);
-      await start(p); await say(p, 'off', { why: 'muted' }); await wait(p, 300); check('не вышло — почему и кнопка', /Микрофон выключен/.test(await foot()) && !!(await p.$('.tk-foot [data-a="talk-fix"]')), await foot()); await p.click('.tk-foot [data-a="talk-fix"]'); await wait(p, 200); check('кнопка работает', (await calls(p, 'mic_toggle')).length === 1 && (await foot()) === null);
+      await deaf(p, 'muted'); check('не вышло — почему и кнопка', /Микрофон выключен/.test(await foot()) && !!(await p.$('.tk-foot [data-a="talk-fix"]')), await foot()); await p.click('.tk-foot [data-a="talk-fix"]'); await wait(p, 200); check('кнопка работает', (await calls(p, 'mic_toggle')).length === 1 && (await foot()) === null);
       await start(p); await end(p, 'done', { text: 'Да', why: 'admin' }); check('в буфере', /Сюда печатать нельзя · вставь Ctrl\+V/.test(await foot()), await foot()); await p.w(() => { S.talkBad.until = 0; }); await wait(p, 1300); check('потом уходит сама', (await foot()) === null, await foot());
     },
     async game() {
       const p = await world({}, { gameOn: true }); await p.w(() => { S.game = { exe: 'cs2.exe' }; talkEvent({ id: 900, state: 'on' }); }); check('в игре говорит строка', /слушаю/.test(await p.w(() => talkBar())), await p.w(() => talkBar()));
       await p.w(() => talkEvent({ id: 900, state: 'done', text: 'Я на B', why: 'game' })); check('и где текст', /в буфере, Ctrl\+V/.test(await p.w(() => talkBar())) && !(await drop(p)), await p.w(() => talkBar()));
+      await p.w(() => talkEvent({ id: 901, state: 'off', why: 'denied' })); check('микрофон не открылся — тоже в строке', /микрофона нет/.test(await p.w(() => talkBar())), await p.w(() => talkBar()));
     },
     async ask() {
       const p = await world(), type = async (t) => { await p.w((x) => quickFill(x), t); await wait(p, 300); return p.w(() => (S.quick ? S.quick.kind + ':' + S.quick.text : '')); };

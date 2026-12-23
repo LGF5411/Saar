@@ -210,9 +210,14 @@ pub struct Heard {
 }
 
 impl Heard {
+    /// Когда кончилось последнее слово, мс. Его конец модель тянет в тишину, иногда на секунду, — поэтому не дольше, чем такое слово говорят.
+    pub fn end(&self) -> i64 {
+        self.words.last().map_or(0, |(from, to, word)| (*to).min(from + 120 + 70 * word.chars().count() as i64))
+    }
+
     /// Последнее слово договорено: после него в этом куске звука ещё что-то есть. Иначе модель могла услышать его обрывок.
     pub fn full(&self, samples: usize) -> bool {
-        self.words.last().is_none_or(|w| w.1 + 240 <= (samples * 1000 / RATE) as i64)
+        self.words.is_empty() || self.end() + 240 <= (samples * 1000 / RATE) as i64
     }
 }
 
@@ -419,9 +424,10 @@ mod tests {
 
     #[test]
     fn the_last_word_may_be_cut_off() {
-        let heard = |end: i64| Heard { text: "да".into(), words: vec![(0, end, "да".into())], ms: 0 };
-        assert!(heard(700).full(RATE), "после слова ещё 0,3 с звука");
-        assert!(!heard(900).full(RATE));
+        let heard = |from: i64, to: i64| Heard { text: "да".into(), words: vec![(from, to, "да".into())], ms: 0 };
+        assert!(heard(400, 700).full(RATE), "после слова ещё 0,3 с звука");
+        assert!(!heard(700, 900).full(RATE));
+        assert!(heard(200, 1000).full(RATE), "«да» не говорят 0,8 секунды: это уже тишина");
         assert!(Heard::default().full(RATE));
     }
 
