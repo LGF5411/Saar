@@ -17,6 +17,7 @@
 - **Рабочие места.** Расставь окна, назови это место «учёба» — и потом одно это слово в строке откроет те же программы и поставит их окна так же.
 - **Перевод с экрана** (Ctrl+Alt+T): выдели текст, и перевод появится рядом. **Живой перевод** (Ctrl+Alt+Shift+T) следит за субтитрами и репликами в играх и сам переводит каждую новую.
 - **В игре** вместо капсулы — строка с FPS, задержкой и температурой; сам островок в это время отдаёт лишнюю память. Игра закрылась — «Разбор» говорит, во что она упиралась. Бесплатные раздачи Epic и Steam — в карточке.
+- **Матчи CS2.** Свернул игру между раундами: в капсуле счёт, а к началу раунда Saar зовёт обратно. Сыгранные матчи остаются с раундами, убийствами и лучшей картой. Рассказывает это сама игра, в неё ничего не внедряется.
 - **«Проверка ПК»** находит, что мешает играм (частота монитора, скорость памяти, запись в фоне), и исправляет в одно нажатие. Любую перемену можно вернуть.
 - **Экран.** Снимки с пометками и размытием, текст и QR с картинки, запись в MP4 со звуком.
 - **Claude всегда рядом.** Значок слева от капсулы или Ctrl+Alt+Пробел открывает мини-окно с claude.ai (твоя подписка). Ответил или ждёт тебя — значок помашет, рядом первые слова и «Открыть» (включается в «Настройках»).
@@ -53,6 +54,7 @@ Saar has no paid digital signature, so Windows shows a blue window, “Windows p
 - **Workspaces.** Arrange your windows and name the place “study”. Later that one word opens the same apps and puts their windows back.
 - **Screen translation** (Ctrl+Alt+T): outline foreign text anywhere on the screen, and the translation appears right there. Live translation of subtitles (Ctrl+Alt+Shift+T) works from English to Russian.
 - **In a game** the capsule turns into a line with FPS, latency and temperature. “PC check” finds what slows games down, and everything it changes can be undone.
+- **CS2 matches.** Minimize the game between rounds: the capsule shows the score, and Saar calls you back when the next round starts. Your matches stay with rounds, kills and your best map. The game itself reports all this, nothing is injected into it.
 - **Claude nearby.** The little bug to the left of the capsule, or Ctrl+Alt+Space, opens claude.ai in a small window with your own account. When Claude replies or needs you, the bug waves and shows the first words (turn it on in Settings).
 - **Phone and PC** exchange files and text over home Wi-Fi, with no app and no cloud.
 
