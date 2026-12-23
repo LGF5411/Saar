@@ -16,14 +16,14 @@
 - **В игре** вместо капсулы — строка с FPS, задержкой и температурой; сам островок в это время отдаёт лишнюю память. Игра закрылась — «Разбор» говорит, во что она упиралась. Бесплатные раздачи Epic и Steam — в карточке.
 - **«Проверка ПК»** находит, что мешает играм (частота монитора, скорость памяти, запись в фоне), и исправляет в одно нажатие. Любую перемену можно вернуть.
 - **Экран.** Снимки с пометками и размытием, текст и QR с картинки, запись в MP4 со звуком.
-- **Claude всегда рядом.** Значок слева от капсулы или Ctrl+Alt+Пробел открывает мини-окно с claude.ai (твоя подписка).
+- **Claude всегда рядом.** Значок слева от капсулы или Ctrl+Alt+Пробел открывает мини-окно с claude.ai (твоя подписка). Ответил или ждёт тебя — значок помашет, рядом первые слова и «Открыть» (включается в «Настройках»).
 - **Телефон и ПК** обмениваются файлами и текстом по домашнему Wi-Fi, без приложения и облака.
 
 Колесо вверх или Ctrl+Shift+Пробел — спрятать островок, колесо вниз — показать.
 
 ## Что уходит в интернет
 
-Буфер обмена, имена файлов, рабочие места, сообщения мессенджеров, «День в цифрах» и снимки остаются на компьютере. Наружу уходит только запрос по делу: город — в Open-Meteo, исполнитель и название песни — в LRCLIB, курсы валют — из open.er-api.com, раздачи — из Epic и Steam, новые версии — из GitHub. Английский текст переводится на самом компьютере, если скачан переводчик (31 МБ, по кнопке); всё остальное переводит MyMemory, ему уходит переводимый текст.
+Буфер обмена, имена файлов, рабочие места, сообщения мессенджеров, слова ответов Claude, «День в цифрах» и снимки остаются на компьютере. Наружу уходит только запрос по делу: город — в Open-Meteo, исполнитель и название песни — в LRCLIB, курсы валют — из open.er-api.com, раздачи — из Epic и Steam, новые версии — из GitHub. Английский текст переводится на самом компьютере, если скачан переводчик (31 МБ, по кнопке); всё остальное переводит MyMemory, ему уходит переводимый текст.
 
 ## Из чего сделано
 
@@ -47,9 +47,9 @@ Saar has no paid digital signature, so Windows shows a blue window, “Windows p
 - **Workspaces.** Arrange your windows and name the place “study”. Later that one word opens the same apps and puts their windows back.
 - **Screen translation** (Ctrl+Alt+T): outline foreign text anywhere on the screen, and the translation appears right there. Live translation of subtitles (Ctrl+Alt+Shift+T) works from English to Russian.
 - **In a game** the capsule turns into a line with FPS, latency and temperature. “PC check” finds what slows games down, and everything it changes can be undone.
-- **Claude nearby.** The little bug to the left of the capsule, or Ctrl+Alt+Space, opens claude.ai in a small window with your own account.
+- **Claude nearby.** The little bug to the left of the capsule, or Ctrl+Alt+Space, opens claude.ai in a small window with your own account. When Claude replies or needs you, the bug waves and shows the first words (turn it on in Settings).
 - **Phone and PC** exchange files and text over home Wi-Fi, with no app and no cloud.
 
 Scroll up over the capsule or press Ctrl+Shift+Space to hide the island, scroll down to bring it back.
 
-What you copy, your messages, file names, workspaces, screenshots and “Your day in numbers” stay on the computer. Only requests that need the internet leave it: the city’s coordinates go to Open-Meteo, a song’s title and artist to LRCLIB, the text you ask to translate to MyMemory; exchange rates come from open.er-api.com, free games from Epic and Steam, new versions from GitHub.
+What you copy, your messages, Claude’s replies, file names, workspaces, screenshots and “Your day in numbers” stay on the computer. Only requests that need the internet leave it: the city’s coordinates go to Open-Meteo, a song’s title and artist to LRCLIB, the text you ask to translate to MyMemory; exchange rates come from open.er-api.com, free games from Epic and Steam, new versions from GitHub.
