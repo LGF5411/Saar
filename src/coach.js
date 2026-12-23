@@ -288,6 +288,7 @@ function pagePlay() {
     <div class="pl-load">${bar('gpu', 'Видеокарта', p.gpu)}${bar('cpu', 'Процессор', p.cpu)}${bar('gpu', 'Память видеокарты', p.vram)}${bar('ram', 'Память ПК', p.ram)}${bar('temp', 'Температура', p.temp, 90, '°')}</div>
     <div class="ck-list">${tips.length ? tips.map((t) => ckRow(t)).join('') : `<div class="set ck ${calm ? 'done' : ''}">${icon(calm ? 'check' : 'info', 18)}<span class="grow">${calm ? 'Убавлять нечего<small>игра шла ровно, и ничто её не тормозило' : p.fps ? 'Что мешало, не видно<small>кадры временами падали, но ни видеокарта, ни процессор, ни память до предела не доходили' : 'Явного тормоза не видно<small>ни видеокарта, ни процессор, ни память до предела не доходили'}</small></span></div>`}</div>
     ${p.fps ? '' : playPerf()}
+    ${csPlayed(p)}
     ${others.length ? `<div class="sect">${icon('clock', 13)}Раньше</div><div class="chips">${others.map((x) => `<button class="cap small" data-a="play-open" data-v="${x.at}">${esc(cut(x.name, 22))}${x.fps ? ` · ${x.fps}` : ''}<small>${playDay(x.at)}</small></button>`).join('')}</div>` : ''}`;
 }
 // Без разрешения Windows FPS не видно — здесь это важнее всего.
@@ -302,7 +303,7 @@ function coachTop() {
   return `<div class="duo">
     <button class="devrow ${n ? 'has' : ''}" data-a="page" data-v="checkup">${icon(S.ck && !n ? 'check' : 'gauge', 16)}<span class="grow">Проверка ПК</span><small>${!S.ck ? '…' : n ? `${n} ${plural(n, ['совет', 'совета', 'советов'])}` : 'всё хорошо'}</small>${icon('chev', 14)}</button>
     <button class="devrow" data-a="page" data-v="play">${icon('chart', 16)}<span class="grow">Разбор игры</span><small>${p ? esc(cut(p.name, 16)) : 'после игры'}</small>${icon('chev', 14)}</button>
-  </div>`;
+  </div>${csRow()}`;
 }
 // Строка в карточке «Игра закрыта · вернуть программы?».
 function playLine() {

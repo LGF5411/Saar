@@ -53,6 +53,12 @@ function pretend([world, saved, base]) {
     talk_state: () => ({ ready: false, busy: false, size: 490944928, have: 0, able: true, ...W.ears }),
     talk_key: (a) => !!a.key && !W.taken,
     mic_toggle: () => false,
+    // матчи CS2: W.cs — что знает cs.rs, W.csBad — почему не подключилось, W.csRuns — игра уже запущена, W.csLost — её окна нет
+    cs_state: () => JSON.parse(JSON.stringify({ found: false, on: false, restart: false, play: { on: false }, matches: [], ...W.cs })),
+    cs_connect: () => { if (W.csBad) return W.csBad; W.cs = { ...W.cs, on: true, restart: !!W.csRuns }; return ''; },
+    cs_off: () => { W.cs = { ...W.cs, on: false, restart: false, play: { on: false } }; },
+    cs_forget: () => { W.cs = { ...W.cs, matches: [] }; },
+    cs_open: () => !W.csLost,
     words_piece: async (a) => (await fetch(base + 'model/' + ['model.enru.intgemm.alphas.bin.gz', 'vocab.enru.spm.gz'][a.index])).arrayBuffer(),
     read_state: () => W.read || null,
     live_again: () => W.again || null,
@@ -60,7 +66,7 @@ function pretend([world, saved, base]) {
   };
   W.invoke = async (cmd, a = {}) => {
     W.all.push([cmd, a]);
-    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove)|talk_(start|stop|get|hold|remove)|hear_start|mic_toggle)/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
+    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove)|talk_(start|stop|get|hold|remove)|hear_start|mic_toggle|cs_(connect|off|open|forget)|peek)/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
     const said = answers[cmd] ? await answers[cmd](a) : null;
     return said === undefined ? null : said;
   };
