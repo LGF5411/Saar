@@ -204,7 +204,8 @@ const CS_ACTS = {
     invoke('cs_connect').then((bad) => { S.csErr = bad || ''; if (!bad) used('cs'); }).catch((e) => { S.csErr = String(e); }).then(() => { S.csBusy = false; csLoad(); render(); });
   },
   'cs-look': () => { S.csErr = ''; csLoad(); },
-  'cs-off': () => csSure('cs-off', () => invoke('cs_off').then(csLoad)),
+  // Кнопка внизу длинной страницы, а «Подключить» — вверху: вернуть туда.
+  'cs-off': () => csSure('cs-off', () => invoke('cs_off').then(csLoad).then(() => { const body = card.querySelector('.body'); if (body) body.scrollTop = 0; })),
   'cs-clear': () => csSure('cs-clear', () => invoke('cs_forget').then(csLoad)),
   'cs-open': () => csOpen(),
   'cs-pick': (v) => { S.csCur = Number(v); render(); },

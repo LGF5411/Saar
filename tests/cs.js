@@ -134,6 +134,11 @@ module.exports = ({ open, check }) => {
       await p.click('[data-a="cs-off"]'); await wait(p, 200); check('отключить — тоже спросит', /Убрать файл из игры\?/.test(await card(p)) && !(await calls(p, 'cs_off')).length, await card(p));
       await wait(p, 4200); check('не подтвердил — вопрос ушёл', !/Убрать файл из игры\?/.test(await card(p)));
       await p.click('[data-a="cs-off"]'); await p.click('[data-a="cs-off"]'); await wait(p, 300); check('отключено', (await calls(p, 'cs_off')).length === 1 && !!(await p.$('[data-a="cs-on"]')), await card(p));
+      // Матчей много, страница длинная: «Отключить» внизу, а «Подключить» снова вверху.
+      const long = await world({ ...ON, matches: PAST }); await long.show('cs');
+      const down = await long.w(() => { const body = $('#card .body'); body.scrollTop = 9999; return body.scrollTop; });
+      await long.click('[data-a="cs-off"]'); await long.click('[data-a="cs-off"]'); await wait(long, 300);
+      const top = await long.w(() => $('#card .body').scrollTop); check('отключил — видно начало страницы', down > 40 && top === 0 && !!(await long.$('[data-a="cs-on"]')), [down, top]); await long.shot('cs-off');
     },
     async home() {
       const p = await world({ ...ON, matches: PAST }); await p.show('home');

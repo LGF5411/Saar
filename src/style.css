@@ -1073,6 +1073,7 @@ button.telrow:active { scale: 0.98; }
 /* ---------- советы для игр: «Проверка ПК», «Разбор игры», «Отчёт для Claude» ---------- */
 .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .duo .devrow { margin-top: 8px; }
+.duo + .set, .devrow + .set { margin-top: 6px; }      /* подпись не липнет к кнопке над ней */
 .duo .devrow small { color: var(--muted); white-space: nowrap; }
 .duo .devrow.has svg:first-child, .duo .devrow.has small { color: var(--timer); }
 .set.ck { min-height: 52px; padding: 7px 2px; --tone: var(--system); }
