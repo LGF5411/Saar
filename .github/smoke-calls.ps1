@@ -13,6 +13,11 @@ using System; using System.Diagnostics; using System.Runtime.InteropServices;
 public class Ahead {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(IntPtr kind, string title);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, int d, UIntPtr e);
+  // Открыть программу самому, без Saar: Windows пускает окно вперёд после ввода — хватает и пустого движения мыши.
+  public static void Bring(string title) { mouse_event(1, 0, 0, 0, UIntPtr.Zero); SetForegroundWindow(FindWindowW(IntPtr.Zero, title)); }
   public static string Name() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); try { return Process.GetProcessById((int)pid).ProcessName; } catch { return "none"; } }
 }
 "@
@@ -21,6 +26,8 @@ function Toast($title, $text, $from) {
   $more = if ($from) { @('-Aumid', $from) } else { @() }
   & $ps5 -NoProfile -ExecutionPolicy Bypass -File .github\toast.ps1 -Title $title -Text $text @more 2>&1 | Out-File -Append shots\info.txt
 }
+# В Windows 10 уведомление такой программы пропадает, едва погаснет окошко, а в 11 лежит в «Центре уведомлений», пока не уберут.
+$stay = [Environment]::OSVersion.Version.Build -ge 22000
 function Notepad { [M]::SetCursorPos(700, 640) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1 }      # «Блокнот» впереди, как обычная работа
 
 AllowToasts
@@ -61,7 +68,8 @@ Toast 'Островок Saar' 'Первый ответ' $id; WaitLog 'claude cal
 Toast 'Сайт' 'Второй ответ: страница открывается за секунду' $id; WaitLog 'claude call from=app n=2' 12 | Out-Null
 Start-Sleep 14; Shot "305-two-calls"
 Tap "open" 3; Shot "306-calls-card"; Tap "collapse" 2
-LogMark; Start-Process "$app\claude.exe"; WaitLog 'claude seen left=0' 8 | Out-Null
+Must "both calls are still there" ("$(LastLog 'claude (call|seen)')" -match 'call from=app n=2')
+LogMark; [Ahead]::Bring('Claude'); WaitLog 'claude seen left=0' 8 | Out-Null
 Start-Sleep 1; Shot "307-seen"
 
 # --- Программа закрыта крестиком и сидит у часов: «Открыть» возвращает её окно ---
@@ -84,6 +92,12 @@ Start-Sleep 3; Shot "311-own-opened"
 # Открыл — страница снова видна и живёт; закрыл тихую — наблюдение кончилось само.
 LogMark; Tap "claude" 1; Start-Sleep 18
 Must "nothing to wait for in a quiet chat" (-not (WaitLog 'claude (writing|done)' 1 -quiet))
+# --- Убрал уведомление в «Центре уведомлений» — зов прочитан, хоть Claude и не открывал ---
+if ($stay) {
+  Notepad; LogMark; Toast 'Сайт' 'Четвёртый ответ' $id; WaitLog 'claude call from=app n=1' 12 | Out-Null
+  & $ps5 -NoProfile -ExecutionPolicy Bypass -File .github\toast.ps1 -Aumid $id -Clear 2>&1 | Out-File -Append shots\info.txt
+  WaitLog 'claude seen left=0' 8 | Out-Null
+}
 
 $log = Get-Content shots\selftest.log -Encoding utf8
 $from = [array]::LastIndexOf($log, '--- calls ---')

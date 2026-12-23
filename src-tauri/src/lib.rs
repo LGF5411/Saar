@@ -3518,7 +3518,7 @@ fn toast_loop(app: AppHandle) {
     }
     let watch = saar_sys::ToastWatch::new();
     selftest(format!("toasts watch={}", watch.is_some()));
-    let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let mut shelf = saar_sys::ToastShelf::default();
     let mut first = true;
     let mut logos: std::collections::HashMap<String, Option<String>> = std::collections::HashMap::new();
     let mut last_err = String::new();
@@ -3534,7 +3534,7 @@ fn toast_loop(app: AppHandle) {
         if !(all || claude) {
             first = true;
             waiting = false;
-            seen.clear();
+            shelf.forget();
             BELL.wait(&mut heard, Duration::from_secs(60));
             continue;
         }
@@ -3595,7 +3595,7 @@ fn toast_loop(app: AppHandle) {
         }
         let now = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         for t in &list {
-            if !seen.insert(t.id) || first || now - t.at > 5 * 60_000 {
+            if !shelf.is_new(t, now) || first || now - t.at > 5 * 60_000 {
                 continue;     // уже видели или старое — не новость
             }
             // Включён только Claude — остальных уведомлений Saar не касается.
@@ -3618,11 +3618,9 @@ fn toast_loop(app: AppHandle) {
             let _ = app.emit("toast", serde_json::json!({ "id": t.id, "app": t.app, "aumid": t.aumid, "title": t.title, "body": t.body, "at": t.at, "logo": logo, "claude": from }));
         }
         // Убрал уведомление в «Центре уведомлений» — убрать и в островке.
-        let gone: Vec<u32> = seen.iter().filter(|id| !list.iter().any(|t| t.id == **id)).copied().collect();
+        let gone = shelf.removed(&list);
         if !gone.is_empty() {
-            gone.iter().for_each(|id| {
-                seen.remove(id);
-            });
+            selftest(format!("toast gone={}", gone.len()));
             let _ = app.emit("toast-gone", &gone);
         }
         first = false;

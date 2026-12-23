@@ -400,6 +400,7 @@ html.demo body { background: linear-gradient(160deg, #6d8fb3, #c9a5b8 60%, #e8c9
 
 /* ---------- жучок: моргание и настроение ---------- */
 .bug { display: block; overflow: visible; }
+.set > .bug { margin: 0 -1px; }      /* жучок на 2 px шире иконки — подпись остаётся в одном столбце с соседними */
 /* Позы без конца (моргание, прыжки под музыку, дрёма, лапка) меняет Beat в motion.js: data-shut, data-hop, data-paw. */
 .bug .bc { opacity: 0; }
 .bug[data-shut="1"] .bc { opacity: 1; }
