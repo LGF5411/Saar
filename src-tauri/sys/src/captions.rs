@@ -16,6 +16,8 @@ const DOT: i64 = 340;
 const THOUGHT: i64 = 700;
 /// Точки всё нет — резать по запятой или по самому широкому промежутку, мс.
 const TIRED: i64 = 9000;
+/// Столько секунд звука ждёт очереди — слух не успевает.
+const BEHIND: usize = 20;
 /// Столько звука оставляем перед словом, с которого начнётся следующий кусок, мс.
 const LEAD: i64 = 120;
 
@@ -63,6 +65,12 @@ impl Captions {
 
     /// Что послушать сейчас. Ответ вернуть в `answer`; пока его нет, новой работы не будет.
     pub fn ask(&mut self) -> Option<Vec<f32>> {
+        // Слух не успевает (медленный ПК, долгая диктовка) — догнать: старое уже не нужно.
+        if self.asked.is_none() && self.sound.open().is_some_and(|s| s.len() > BEHIND * RATE) {
+            self.sound.skip((BEHIND - 8) * RATE);
+            (self.heard, self.full) = (0, false);
+            self.open.clear();
+        }
         let open = self.sound.open()?;
         let hushed = self.sound.hushed();
         let wait = match self.heard {
@@ -110,6 +118,11 @@ impl Captions {
         out
     }
 
+    /// Ответа не будет: спросить потом ещё раз.
+    pub fn again(&mut self) {
+        self.asked = None;
+    }
+
     fn drop_until(&mut self, ms: i64) {
         self.heard -= self.sound.skip(ms.max(0) as usize * RATE / 1000).min(self.heard);
     }
@@ -148,6 +161,12 @@ fn ends(word: &str, next: &str) -> bool {
     let low = start.trim_start_matches(['"', '“', '‘', '\'', '(']).to_lowercase();
     let short = core.ends_with('.') && (TITLES.contains(&format!(" {low} ")) || low.contains('.') || low.chars().count() == 1 && low != "i");
     !short && !next.starts_with(char::is_lowercase)
+}
+
+/// По-английски ли это: хотя бы половина букв — в знакомых английских словах.
+pub fn english(text: &str) -> bool {
+    let [known, twins, other] = crate::lexicon::shared().english(text);
+    known > 0 && known >= twins + other
 }
 
 /// Слова ли это. Из музыки и вздохов модель иногда слышит одно «Mm» или «Uh».
@@ -248,6 +267,29 @@ mod tests {
         for (word, next, yes) in [("done.", "Then", true), ("you?", "No", true), ("Mr.", "Smith", false), ("U.S.", "Army", false), ("J.", "Smith", false), ("dr.", "House", false), ("up.", "and", false), ("go!”", "He", true), ("so,", "Then", false), ("I.", "You", true)] {
             assert_eq!(ends(word, next), yes, "{word} {next}");
         }
+    }
+
+    #[test]
+    fn only_english_is_shown() {
+        for text in ["Many people don't think about them as dinosaurs", "Welcome back to Stormwind, guys.", "Dunlap broadsides were made", "No."] {
+            assert!(english(text), "{text}");
+        }
+        for text in ["Многие люди не думают об этом", "Ich habe das nicht gewusst, aber es ist schön", "Je ne sais pas ce que vous voulez dire", "No creo que podamos hacerlo hoy", "Ma ei tea, mida sa mõtled"] {
+            assert!(!english(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_slow_pc_catches_up() {
+        let mut c = Captions::default();
+        feed(&mut c, 1.5, 0.2);
+        assert!(c.ask().is_some());
+        feed(&mut c, 40.0, 0.2);
+        c.again();
+        assert!(c.ask().unwrap().len() <= 30 * RATE);
+        feed(&mut c, 1.0, 0.2);
+        c.again();
+        assert!(c.ask().unwrap().len() <= 22 * RATE);
     }
 
     #[test]

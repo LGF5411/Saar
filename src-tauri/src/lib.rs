@@ -15,8 +15,9 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 
 mod calls;
 mod coach;
-mod rest;
+mod hear;
 mod places;
+mod rest;
 mod seek;
 mod talk;
 
@@ -1487,6 +1488,7 @@ struct LiveText {
 /// Следить за местом на экране (в пикселях основного монитора): сменился текст — показать его перевод рядом.
 fn live_start(app: &AppHandle, r: [f64; 4]) {
     let job = LIVE_JOB.fetch_add(1, Ordering::Relaxed) + 1;
+    hear::LAST.store(false, Ordering::Relaxed);
     LIVE_ON.store(true, Ordering::Relaxed);
     LIVE_PAUSED.store(false, Ordering::Relaxed);
     LIVE_GUESS.store(false, Ordering::Relaxed);
@@ -1744,8 +1746,13 @@ fn live_here(app: AppHandle, x: f64, y: f64, w: f64, h: f64) {
 }
 
 /// Ctrl+Alt+Shift+T, не уходя из игры: идёт — выключить, не идёт — следить там же, где в прошлый раз. Места в таком окне ещё
-/// нет, переводчик не скачан или после смены окна текст не нашёлся — сначала выделить.
+/// нет, переводчик не скачан или после смены окна текст не нашёлся — сначала выделить. В прошлый раз слушали — снова слушать.
 fn live_key(app: &AppHandle) {
+    if hear::LAST.load(Ordering::Relaxed) && (LIVE_ON.load(Ordering::Relaxed) || hear::ready(app)) {
+        let (on, paused) = (LIVE_ON.load(Ordering::Relaxed), LIVE_PAUSED.load(Ordering::Relaxed));
+        selftest(format!("live key ear on={on} paused={paused}"));
+        return if !on { hear::hear_start(app.clone()) } else if paused { live_pause(app.clone(), false) } else { live_stop(app.clone()) };
+    }
     snip_front(app);
     let app = app.clone();
     std::thread::spawn(move || {
@@ -4167,7 +4174,8 @@ pub fn run() {
             places::places_look,
             places::places_go, places::places_back,
             seek::files_find, seek::files_close,
-            talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop
+            talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop,
+            hear::hear_set, hear::hear_start
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {

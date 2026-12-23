@@ -1083,6 +1083,8 @@ mod stub {
     pub struct Mic;
     impl Mic {
         pub fn open() -> Result<Self, voice::Deaf> { Err(voice::Deaf::None) }
+        pub fn speakers() -> Result<Self, voice::Deaf> { Err(voice::Deaf::None) }
+        pub fn moved(&self) -> bool { false }
         pub fn read(&self, _out: &mut Vec<f32>) -> Result<(), voice::Deaf> { Ok(()) }
     }
     pub fn typing_blocked() -> &'static str { "desktop" }
