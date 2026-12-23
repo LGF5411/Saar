@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: "Что проверить: full — полная проверка, 20 машин (раскладка — .github/plan.sh). Правка одной функции — только её часть, на обеих Windows: tr. Несколько подряд на одной машине: tr+line. Списком, каждая на своей: [\"tr\",\"line\"]. Части: base — островок, музыка, «Главная»; tools — буфер, заметки, таймер; screen — снимки экрана; shelf — полка; rec — запись экрана; line — строка и капля; find — файлы в строке; seats — рабочие места; tr — перевод с экрана; game — игровая строка; day — утро и вечер; signs — индикаторы, загрузки, сообщения; update — обновление; drop — капля с действиями; scenes — сценарии; free — раздачи игр; ny — Новый год; phone — телефон; mark — пометки; live — живой перевод; coach — советы для игр; modes — режимы; lang — первый запуск, знакомство и английский язык; quick — строка в другой раскладке. Только отдельно: light и lightgame — память и процессор; mix — звук по программам; video — живой перевод в браузере; ru — Windows на русском; read — чтение снимков; rehearsal — репетиция выпуска"
+        description: "Что проверить: full — полная проверка, 20 машин (раскладка — .github/plan.sh). Правка одной функции — только её часть, на обеих Windows: tr. Несколько подряд на одной машине: tr+line. Списком, каждая на своей: [\"tr\",\"line\"]. Части: base — островок, музыка, «Главная»; tools — буфер, заметки, таймер; screen — снимки экрана; shelf — полка; rec — запись экрана; line — строка и капля; find — файлы в строке; seats — рабочие места; tr — перевод с экрана; game — игровая строка; day — утро и вечер; talk — диктовка живой речью (со звуковой картой); signs — индикаторы, загрузки, сообщения; update — обновление; drop — капля с действиями; scenes — сценарии; free — раздачи игр; ny — Новый год; phone — телефон; mark — пометки; live — живой перевод; coach — советы для игр; modes — режимы; lang — первый запуск, знакомство и английский язык; quick — строка в другой раскладке. Только отдельно: light и lightgame — память и процессор; mix — звук по программам; video — живой перевод в браузере; ru — Windows на русском; read — чтение снимков; rehearsal — репетиция выпуска"
         default: full
       os:
         description: "both — обе Windows сразу; windows-2022 — та же база, что у Windows 10; windows-latest — Windows 11. Для full не нужно"
@@ -56,6 +56,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Опечатка в скрипте проверки видна здесь за секунды, а не на машине с Windows через пять минут.
+      - name: Скрипты проверки читаются
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($file in Get-ChildItem .github/*.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors) | Out-Null
+            foreach ($e in $errors) { "::error file=.github/$($file.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"; $bad++ }
+          }
+          exit $bad
       - run: |
           npm install --no-save --no-package-lock --no-audit --no-fund playwright-core@1.63.0 acorn@8.15.0
           node lang/build.js --check
@@ -110,7 +121,7 @@ jobs:
           github-token: ${{ github.token }}
       # Звук по программам и созвон: на машине GitHub звуковой карты нет — ставим виртуальную (сторонний драйвер; прав на запись у частей нет).
       - name: Звуковая карта
-        if: contains(matrix.part, 'mix')
+        if: contains(matrix.part, 'mix') || contains(matrix.part, 'talk')
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force shots | Out-Null
