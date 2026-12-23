@@ -127,12 +127,20 @@ if ([Snd]::Open() -ne '00000000') { Must 'микрофон открылся' $fa
 $line = Hold 'ru-1' -shot "343-talk-listen"; Start-Sleep -Milliseconds 400; Shot "344-talk-typed"; Checked 'ru-1' $line (Field)
 $v = Get-Process saar-voice -ErrorAction SilentlyContinue | Select-Object -First 1
 Say "$(LastLog '^ears ready') memory=$([int]($v.PrivateMemorySize64 / 1MB)) MB working=$([int]($v.WorkingSet64 / 1MB)) MB"
-# Продолжение начинается с пробела; следующую можно говорить, пока прошлая ещё пишется, — лягут по порядку.
-$before = Field; LogMark; Press $ctrlAltD; Start-Sleep -Milliseconds 600; [Snd]::Play("$speech\ru-2.wav") | Out-Null; Release $ctrlAltD; Start-Sleep -Milliseconds 120
+# Палец соскользнул с клавиши и тут же вернулся: диктовка одна, пропасть ничего не должно. Продолжение начинается с пробела.
+function Ends($count) {
+  for ($i = 0; $i -lt 90; $i++) { $all = @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match '^talk (done|off)' }); if ($all.Count -ge $count) { break }; Start-Sleep -Milliseconds 500 }
+  Start-Sleep -Milliseconds 400; return $all
+}
+$before = Field; LogMark; Press $ctrlAltD; Start-Sleep -Milliseconds 600; [Snd]::Play("$speech\ru-1.wav") | Out-Null; Release $ctrlAltD; Start-Sleep -Milliseconds 90
+Press $ctrlAltD; Start-Sleep -Milliseconds 300; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep -Milliseconds 100; Release $ctrlAltD
+$one = @(Ends 1); $new = (Field).Substring($before.Length); $right = Right "$($said['ru-1']) $($said['ru-3'])" $new
+Say "соскользнул: $($one[0] -replace ' text=.*', '') right=$right% |$new"; Must 'продолжение с пробела' ($new -match '^ \S'); Must 'соскользнул — сказано всё' ($right -ge 80)
+# Следующую можно говорить, пока прошлая ещё пишется: лягут по порядку.
+$before = Field; LogMark; Press $ctrlAltD; Start-Sleep -Milliseconds 600; [Snd]::Play("$speech\ru-2.wav") | Out-Null; Release $ctrlAltD; Start-Sleep -Milliseconds 450
 Press $ctrlAltD; Start-Sleep -Milliseconds 600; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep -Milliseconds 100; Release $ctrlAltD
-for ($i = 0; $i -lt 90; $i++) { $two = @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match '^talk (done|off)' }); if ($two.Count -ge 2) { break }; Start-Sleep -Milliseconds 500 }
-$two | ForEach-Object { Say "подряд: $($_ -replace ' text=.*', '')" }
-$new = (Field).Substring($before.Length); Must 'продолжение с пробела' ($new -match '^ \S'); Must 'по порядку' ($new.Trim() -eq "$(LogText $two[0]) $(LogText $two[1])"); Say "подряд: right=$(Right "$($said['ru-2']) $($said['ru-3'])" $new)% |$new"
+$two = @(Ends 2); $two | ForEach-Object { Say "подряд: $($_ -replace ' text=.*', '')" }
+$new = (Field).Substring($before.Length); Must 'по порядку' ($two.Count -eq 2 -and $new.Trim() -eq "$(LogText $two[0]) $(LogText $two[1])"); Say "подряд: right=$(Right "$($said['ru-2']) $($said['ru-3'])" $new)% |$new"
 
 # --- Тишина и шум: ничего не печатается ---
 $before = Field; LogMark; Press $ctrlAltD; Start-Sleep 2; Release $ctrlAltD; WaitLog '^talk off silence' 20 200 | Out-Null; Start-Sleep -Milliseconds 400; Shot "345-talk-silence"; Say "тишина: $(LastLog '^talk (done|off)')"

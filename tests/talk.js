@@ -73,6 +73,11 @@ module.exports = ({ open, check }) => {
       check('почему не ответило', /Распознавание не ответило: программа закрылась/.test(await off('error', { error: 'программа закрылась' })), await cap(p)); check('ничего не сказано — в списке пусто', (await said(p)) === '');
       const q = await world(); await q.w(() => setMode('hidden')); await wait(q, 400); await deaf(q, 'denied'); check('спрятан — покажется и скажет', (await q.w(() => S.mode)) === 'compact' && /Windows не даёт микрофон/.test(await cap(q)), await cap(q));
       await q.w(() => { dropOff(); S.toast = null; }); await wait(q, 1300); check('и спрячется снова', (await q.w(() => S.mode)) === 'hidden', await q.w(() => S.mode));
+      // Каплю закрыли нажатием, курсор ушёл в другое окно, а страница об этом не узнала: новая капля говорит своё, а не имя кнопки под прежним местом курсора.
+      const r = await world(); await deaf(r, 'muted'); const b = await r.w(() => { const e = $('#drop button').getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2]; }); await r.w(() => W.emit('hit', true)); await r.mouse.move(b[0] - 3, b[1]); await r.mouse.move(...b); await wait(r, 200);
+      check('навёл — капсула называет кнопку', /^Включить$/.test((await r.text('#compact')).trim()), await r.text('#compact')); await r.w(() => { W.emit('hit', false); dropOff(); S.toast = null; render(); }); await wait(r, 200);
+      await deaf(r, 'muted'); check('курсора там уже нет — говорит, что случилось', /Микрофон выключен/.test(await cap(r)), await cap(r));
+      await r.w(() => W.emit('hit', true)); await wait(r, 200); check('курсор и правда на кнопке — называет', /^Включить$/.test((await r.text('#compact')).trim()), await r.text('#compact'));
       await start(q); await say(q, 'write'); await start(q); n--; await say(q, 'off', { why: 'silence' }); n++; await wait(q, 200); check('прошлая фраза не перебивает новую', !!(await q.w(() => S.talk)) && !/Не расслышал/.test(await cap(q)), await cap(q));
     },
     async page() {
