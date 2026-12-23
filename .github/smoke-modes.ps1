@@ -54,6 +54,7 @@ Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAct
 # --- Снова рабочая программа: теперь сам, без вопроса ---
 LogMark; Work-In 'code'
 WaitLog 'mode work how=auto was=rest' 70 | Out-Null
+Start-Sleep -Milliseconds 500      # капсула меняет ширину
 Shot "326-work-again"
 Must "no second question about work" (-not (WaitLog 'drop mode' 1 -quiet))
 
@@ -71,10 +72,10 @@ Answer "329-ask-new" 60 'work'
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2
 StartSaar
 [M]::SetCursorPos(110, 330) | Out-Null; Start-Sleep -Milliseconds 300; Click
-$known = WaitLog 'doing Now .*Work.*lightburn' 40; $again = WaitLog 'doing New|drop mode' 1 -quiet
+$known = WaitLog 'doing Now .*Work.*lightburn' 40; $silent = -not (WaitLog 'doing New|drop mode' 1 -quiet)
 Tap "open" 2; $back = [bool](Pos "focus-start:25"); Shot "330-remembered"
-Say "after restart: known=$known again=$again work-home=$back"
-Must "the answer is remembered" ($known -and -not $again); Must "the mode is remembered" $back
+Say "after restart: known=$known silent=$silent work-home=$back"
+Must "the answer is remembered" ($known -and $silent); Must "the mode is remembered" $back
 Tap "page:settings" 2; [M]::SetCursorPos($cx, 420) | Out-Null; Start-Sleep -Milliseconds 400
 1..14 | ForEach-Object { Wheel -120; Start-Sleep -Milliseconds 120 }; Start-Sleep 1; Shot "331-settings"
 Tap "collapse" 1; Work-Over

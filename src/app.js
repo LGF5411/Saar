@@ -3446,7 +3446,7 @@ function pageHome() {
     : `<div class="t-top">${icon('clip', 26)}</div><div class="t-name">Буфер обмена</div><div class="t-sub">${icon('info', 13)}пока пусто</div>`;
   const ai = aiNow();
   return `
-    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" role="combobox" aria-autocomplete="list" aria-controls="qfiles" aria-expanded="false" placeholder="${S.filesOn ? 'Файл, программа' : 'Программа'}, «таймер 25» · «?» — всё, что умею" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
+    <div class="ask">${icon('search', 17)}<input class="field grow" id="ask" type="text" role="combobox" aria-autocomplete="list" aria-controls="qfiles" aria-expanded="false" placeholder="${S.filesOn ? 'Файл, программа' : 'Программа'}, «таймер 25» · «?» — что умею" autocomplete="off" spellcheck="false" aria-label="Поиск, расчёт, таймер или программа">
       <button class="cap" data-a="ask-google" title="Enter">${icon('globe', 15)}Google</button>
       <button class="cap" data-a="ask-ai" title="Ctrl+Enter">${icon('spark', 15)}${ai[1]}</button>
       <button class="tab" data-a="ask-next" aria-label="Сменить ИИ" title="Сменить ИИ: ChatGPT, Gemini, Claude, Duck.ai, Perplexity, Copilot">${icon('restart')}</button></div>
