@@ -77,7 +77,7 @@ function talkTell(p, typed) {
       { id: 'claude', ic: 'spark', label: 'Ask Claude', run: () => talkClaude(p.text) },
       { id: 'note', ic: 'edit', label: 'To note', run: () => noteAdd(p.text) },
     ];
-    return offer('talk', acts, { ic: 'clip', html: `${TALK_WHY[p.why] || 'Copied'} <span>· press Ctrl+V</span>` }, 9000) || talkSay('clip', 'Copied, press Ctrl+V', 5000);
+    return offer('talk', acts, { ic: 'clip', html: `${TALK_WHY[p.why] || 'Copied'} <span>· press Ctrl+V</span>`, w: 326 }, 9000) || talkSay('clip', 'Copied, press Ctrl+V', 5000);
   }
   const fix = talkFix(p.why);
   if (fix) return offer('talk', [{ id: 'fix', text: fix[1], label: fix[1], run: fix[2] }], { ic: 'micoff', html: fix[0] }, 9000) || talkSay('micoff', fix[0], 5000);

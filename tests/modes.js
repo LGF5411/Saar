@@ -100,7 +100,8 @@ module.exports = ({ open, check }) => {
       await p.w(() => { S.media = { title: 'Песня', artist: 'Группа', playing: true, position_ms: 30e3, duration_ms: 120e3 }; }); await p.show('home'); await wait(p, 600);
       await has('с музыкой — плеер', 'Песня', 'Группа'); check('и место в песне', (await p.w(() => document.querySelector('[data-b="mdsong"]').style.width)) === '25%');
       await p.click('[data-a="live-move"]'); await wait(p, 250); check('субтитры — в одно нажатие', await p.w(() => W.calls.some((c) => c[0] === 'snip_start' && c[1].mode === 'live')));
-      check('карточка у всех трёх одной высоты с окном', await p.w(async () => { const h = [], now = () => document.querySelector('#card').getBoundingClientRect().height; for (const id of ['work', 'game', 'rest']) { mdSet(id, 'hand'); setMode('open'); go('home'); render(); let was = -1; for (let i = 0; i < 40 && was !== now(); i++) { was = now(); await new Promise((r) => setTimeout(r, 150)); } h.push(now()); } return Math.max(...h) - Math.min(...h) < 14 && Math.max(...h) <= CARD_MAX; }));
+      const tall = await p.w(async () => { const h = [], now = () => document.querySelector('#card').getBoundingClientRect().height; for (const id of ['work', 'game', 'rest']) { mdSet(id, 'hand'); setMode('open'); go('home'); render(); let was = -1; for (let i = 0, same = 0; i < 60 && same < 4; i++) { same = was === now() ? same + 1 : 0; was = now(); await new Promise((r) => setTimeout(r, 100)); } h.push(Math.round(now())); } return [...h, CARD_MAX]; });
+      check('карточка у всех трёх одной высоты с окном', Math.max(...tall.slice(0, 3)) - Math.min(...tall.slice(0, 3)) < 14 && Math.max(...tall) === tall[3], tall);
     },
     async together() {
       const p = await world('rest', { places: [{ id: 'p1', name: 'Дизайн', clear: false, spots: [{ exe: 'a.exe', name: 'A', at: { x: 0, y: 0, w: 1, h: 1 } }], screens: [] }] });

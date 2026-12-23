@@ -5,7 +5,7 @@ const TALK_KEYS = [['ctrl+alt+d', 'Ctrl + Alt + D'], ['f8', 'F8'], ['', 'Без 
 const TALK_KEEP = 20;            // столько фраз помнит страница: только в памяти
 const TALK_SIZE = 490944928;     // сколько занимает распознавание, пока talk.rs не ответил сам
 // Почему напечатать не вышло: текст тогда ждёт в буфере обмена.
-const TALK_WHY = { game: 'В игре не печатаю', desktop: 'Некуда печатать', admin: 'Сюда печатать нельзя', moved: 'Окно сменилось', keys: 'Клавиши ещё зажаты' };
+const TALK_WHY = { game: 'В игре не печатаю', desktop: 'Некуда печатать', admin: 'Сюда печатать нельзя', moved: 'Окно сменилось', keys: 'Клавиши зажаты' };
 const TALK_OFF = { none: 'Микрофон не найден', busy: 'Микрофон занят другой программой', lost: 'Микрофон отключился', silence: 'Не расслышал' };
 
 const mbOf = (n) => Math.round(n / 1e6);
@@ -76,7 +76,7 @@ function talkTell(p, typed) {
       { id: 'claude', ic: 'spark', label: 'Спросить Claude', run: () => talkClaude(p.text) },
       { id: 'note', ic: 'edit', label: 'В заметку', run: () => noteAdd(p.text) },
     ];
-    return offer('talk', acts, { ic: 'clip', html: `${TALK_WHY[p.why] || 'Скопировано'} <span>· вставь Ctrl+V</span>` }, 9000) || talkSay('clip', 'Скопировано, вставь Ctrl+V', 5000);
+    return offer('talk', acts, { ic: 'clip', html: `${TALK_WHY[p.why] || 'Скопировано'} <span>· вставь Ctrl+V</span>`, w: 326 }, 9000) || talkSay('clip', 'Скопировано, вставь Ctrl+V', 5000);
   }
   const fix = talkFix(p.why);
   if (fix) return offer('talk', [{ id: 'fix', text: fix[1], label: fix[1], run: fix[2] }], { ic: 'micoff', html: fix[0] }, 9000) || talkSay('micoff', fix[0], 5000);

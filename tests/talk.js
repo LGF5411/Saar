@@ -52,11 +52,11 @@ module.exports = ({ open, check }) => {
     },
     async why() {
       const p = await world(), at = async (why) => { await start(p); await end(p, 'done', { text: 'Перезапусти сервер', why }); return [await cap(p), await drop(p)]; };
-      for (const [why, text] of [['moved', 'Окно сменилось'], ['admin', 'Сюда печатать нельзя'], ['desktop', 'Некуда печатать'], ['keys', 'Клавиши ещё зажаты']]) {
+      for (const [why, text] of [['moved', 'Окно сменилось'], ['admin', 'Сюда печатать нельзя'], ['desktop', 'Некуда печатать'], ['keys', 'Клавиши зажаты']]) {
         const [face, acts] = await at(why); check(`${why}: почему и что делать`, face.includes(text) && /вставь Ctrl\+V/.test(face) && acts === 'Спросить Claude,В заметку', [face, acts]);
+        const fits = await p.w(() => { const t = $('#compact .c-label'); return [t.scrollWidth, t.clientWidth]; }); check(`${why}: слова помещаются`, fits[0] <= fits[1] + 1, fits);
       }
       await p.shot('talk-why', [130, 0, 560, 70]);
-      check('слова помещаются', await p.w(() => { const t = $('#compact .c-label') || $('#compact .c-main'); return t.scrollWidth <= t.clientWidth + 1; }));
       await p.click('#drop button:nth-child(2)'); await wait(p, 300); check('в заметку', (await p.w(() => S.notes.map((x) => x.text).join())) === 'Перезапусти сервер' && /В заметке/.test(await cap(p)), await cap(p));
       await at('moved'); await p.click('#drop button'); await wait(p, 200); check('Claude получает сказанное', JSON.stringify(await p.w(() => W.calls.filter((x) => /^mini_/.test(x[0])).pop())).includes(encodeURIComponent('Перезапусти сервер')) || /Перезапусти сервер/.test(JSON.stringify(await p.w(() => W.calls.filter((x) => /^mini_/.test(x[0])).pop()))), await p.w(() => W.calls.slice(-3)));
       const plain = await world({}, { tips: false }); await start(plain); await end(plain, 'done', { text: 'Да', why: 'moved' }); check('капля выключена — просто скажет', /вставь Ctrl\+V/.test(await cap(plain)) && !(await drop(plain)), await cap(plain));
