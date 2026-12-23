@@ -157,12 +157,19 @@ jobs:
               find "$dir" -type f ! -name '*.png' | while read -r f; do cp "$f" "$os/$part-$(basename "$f")"; done
             done
             cd "$os"
-            { grep -nE "not found|no map|: not in |alive[0-9a-z]*=False|нет части" ./*-info.txt || echo "всё нашлось"; } | tee check.txt
+            { grep -HnE "not found|no map|: not in |False|нет части" ./*-info.txt || echo "всё нашлось"; } | tee check.txt
             git init -q -b smoke && git add -A
             git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "smoke ${GITHUB_SHA}"
             git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "smoke:$to"
             cd ..
           done
+          # Зелёный запуск — значит, прошло всё: 0.38 и 0.42 были зелёными с поломкой в check.txt. Красный не помечает сборку
+          # проверенной, и main её не выпустит.
+          bad=$(grep -H . windows-*/check.txt | grep -v ':всё нашлось$' || true)
+          if [ -n "$bad" ]; then
+            while IFS= read -r line; do echo "::error title=Не прошло::${line:0:300}"; done <<< "$bad"
+            exit 1
+          fi
       # Пометка «эта сборка проверена»: без неё main её не выпустит (.github/plan.sh).
       - uses: actions/upload-artifact@v4
         if: needs.pages.result == 'success' && needs.parts.result == 'success' && github.ref != 'refs/heads/main'

@@ -8,7 +8,7 @@
 $script:shotH = 420
 $env:SAAR_UPDATE_TEST = "1"
 $installed = "$env:LOCALAPPDATA\Saar\saar.exe"
-"update: installed before = $(Test-Path $installed)" | Out-File -Append shots\info.txt
+"update: clean before = $(-not (Test-Path $installed))" | Out-File -Append shots\info.txt
 [M]::SetCursorPos(200, 600) | Out-Null
 $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 Start-Sleep 18
