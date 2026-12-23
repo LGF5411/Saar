@@ -1,0 +1,57 @@
+screen 1024x768
+warm: ready=True in 11 s
+os: Microsoft Windows Server 2022 Datacenter 10.0.20348.0
+languages: 
+consent HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener : Value=Allow sub=[]
+consent HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener : Value=Deny sub=[]
+consent HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener\NonPackaged : none sub=[]
+consent HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy : none sub=[]
+consent HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications : DatabaseMigrationCompleted=1 sub=[Applications,Backup,wpnidm]
+tap open ok
+tap dismiss:n1798035913673 ok
+language to Ukrainian: asked=True seen=True
+language back to English: keys=True seen=True
+downloads dir: C:\Users\runneradmin\Downloads
+tap open ok
+tap collapse ok
+tap open ok
+tap dl-shelf:n1798035950408 ok
+toast sent: Saar test; in history: 1
+tap open ok
+tap msg-read:n1798035980948 ok
+tap open ok
+tap page:pc ok
+tap page:control ok
+tap page:settings ok
+tap collapse ok
+tap open ok
+tap rest-go:n1798035911349 ok
+tap open ok
+tap remove:t1798036026551 ok
+indicators: dl dir=C:\Users\runneradmin\Downloads | dl watch=true | kbd lang=0409 ENG caps=false show= | toasts access=denied | toasts watch=true | probe screens=[] | dl dir=C:\Users\runneradmin\Downloads | dl watch=true | toasts access=allowed | toasts watch=true | kbd lang=0409 ENG caps=false show= | probe screens=[] | ui: rest shown streak=260 every=150 | toasts first count=1 | kbd lang=0409 ENG caps=true show=caps | kbd lang=0409 ENG caps=false show=caps | kbd lang=0422 UKR caps=false show=lang | kbd lang=0409 ENG caps=false show=lang | dl start name=saar-test.zip size=524288 | dl going name=saar-test.zip size=1572864 speed=1047777 | ui: dl shown saar-test.zip | dl going name=saar-test.zip size=2621440 speed=1047899 | dl going name=saar-test.zip size=3670016 speed=1047912 | dl going name=saar-test.zip size=3670016 speed=628747 | dl going name=saar-test.zip size=3670016 speed=377248 | dl going name=saar-test.zip size=3670016 speed=226349 | dl going name=saar-test.zip size=3670016 speed=135809 | dl going name=saar-test.zip size=4194304 speed=291070 | dl going name=saar-test.zip size=5242880 speed=593801 | dl going name=saar-test.zip size=5767168 speed=565838 | dl going name=saar-test.zip size=6815744 speed=758633 | dl going name=saar-test.zip size=7864320 speed=874393 | dl going name=saar-test.zip size=8912896 speed=943802 | dl done name=saar-test.zip size=9437184 secs=14.0 | ui: dl done ui name=saar-test.zip | ui: shelf add 1/1 from=download | dl start name=Unconfirmed 211193 size=53241 | dl going name= size=1725403 speed=1671390 | ui: dl shown ? | dl done name=Saar-main.zip size=1725403 secs=2.0 | ui: dl done ui name=Saar-main.zip | toast new app=Windows PowerShell title="Saar test" body_len=27 logo=false | ui: msg shown app=Windows PowerShell count=1 | screens [] | ui: quick vol 30
+alive18=True
+time: signs 126 s
+tap open ok
+tap page:home ok
+tap mode:game ok
+tap mode:work ok
+tap mode:rest ok
+tap collapse ok
+tap drop:yes ok
+modes: 322-ask-work asked=True work=True
+tap open ok
+tap collapse ok
+tap drop:yes ok
+modes: 325-ask-rest asked=True rest=True
+tap open ok
+tap collapse ok
+tap drop:yes ok
+modes: 329-ask-new asked=True work=True
+tap open ok
+tap page:home ok
+modes: after restart: known=True silent=True work-home=True
+tap page:settings ok
+tap collapse ok
+modes: log: ui: mode game how=hand was=work | ui: mode work how=hand was=game | ui: mode rest how=hand was=work | doing Now { kind: Some(Work), name: "Code" } | ui: drop mode acts=yes,no | ui: drop tap mode yes | ui: mode work how=answer was=rest | doing Now { kind: Some(Rest), name: "YouTube" } | ui: drop mode acts=yes,no | ui: drop tap mode yes | ui: mode rest how=answer was=work | doing Now { kind: Some(Work), name: "Code" } | ui: mode work how=auto was=rest | doing Now { kind: Some(Game), name: "Windows PowerShell" } | ui: mode game how=auto was=work | doing New { exe: "lightburn.exe", name: "Lightburn", game: false } | ui: drop mode acts=yes,no | ui: drop tap mode yes | ui: mode work how=answer was=game | doing Now { kind: Some(Work), name: "Lightburn" }
+alive28=True
+time: modes 181 s
