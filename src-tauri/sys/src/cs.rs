@@ -178,9 +178,13 @@ pub struct Match {
 }
 
 impl Match {
-    /// Идёт в историю: счёт есть, и это не «Обычный», не бой насмерть и не гонка.
+    /// Идёт в историю: счёт есть, и это не «Обычный», не бой насмерть и не гонка. Своих цифр нет — это запись чужого матча.
     pub fn counts(&self) -> bool {
-        self.own + self.foe > 0 && !matches!(self.mode.as_str(), "casual" | "deathmatch" | "gungameprogressive" | "gungametrbomb" | "training" | "cooperative" | "")
+        let play = matches!(
+            self.mode.as_str(),
+            "" | "casual" | "deathmatch" | "gungameprogressive" | "gungametrbomb" | "skirmish" | "training" | "cooperative" | "coopmission" | "survival" | "custom"
+        );
+        !play && self.own + self.foe > 0 && self.kills + self.assists + self.deaths > 0
     }
 }
 
@@ -230,7 +234,9 @@ impl Table {
         let grew = |(own, foe): (u32, u32)| own >= self.now.own && foe >= self.now.foe;
         if let Some(own) = news.own {
             self.ct = Some(own.ct);
-            return Some(by(own.ct)).filter(|score| grew(*score));
+            // Счёт уже переехал, а сторона ещё прежняя, или наоборот: смена сторон пришла двумя сообщениями, матч тот же.
+            let swapped = by(!own.ct) == (self.now.own, self.now.foe);
+            return if swapped { Some(by(!own.ct)) } else { Some(by(own.ct)).filter(|score| grew(*score)) };
         }
         let ct = self.ct.unwrap_or(true);
         if !grew(by(ct)) && grew(by(!ct)) {
@@ -354,32 +360,58 @@ impl Drop for Post {
 /// Сообщение игры — около двух килобайт.
 const BODY_MAX: usize = 256 * 1024;
 
+/// Тело, присланное кусками: длина куска шестнадцатеричным числом, сам кусок — и так до нулевого. None — пришло ещё не всё.
+fn chunks(mut rest: &[u8]) -> Option<Vec<u8>> {
+    let mut body = Vec::new();
+    loop {
+        let line = rest.windows(2).position(|w| w == b"\r\n")?;
+        let size = usize::from_str_radix(std::str::from_utf8(&rest[..line]).ok()?.split(';').next()?.trim(), 16).ok()?.min(BODY_MAX);
+        if size == 0 {
+            // И последняя пустая строка: закрыть раньше — для игры это обрыв связи.
+            return (rest.len() >= line + 4).then_some(body);
+        }
+        body.extend_from_slice(rest.get(line + 2..line + 2 + size)?);
+        rest = rest.get(line + 2 + size + 2..)?;
+    }
+}
+
 fn accept(mut stream: TcpStream, token: &str) -> io::Result<Option<News>> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
     let (mut buf, mut chunk) = (Vec::with_capacity(4096), [0u8; 4096]);
-    let mut size = None;
+    // Где начинается тело и сколько в нём; длины нет — оно придёт кусками.
+    let mut body = None;
     loop {
-        if size.is_none() {
+        if body.is_none() {
             if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
                 let head = String::from_utf8_lossy(&buf[..end]).to_ascii_lowercase();
-                let length = head.lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse::<usize>().ok()).unwrap_or(0);
-                if !head.starts_with("post ") || length > BODY_MAX {
+                let value = |name: &str| head.lines().find_map(|line| line.strip_prefix(name)).unwrap_or("").trim().to_string();
+                let length = (!value("transfer-encoding:").contains("chunked")).then(|| value("content-length:").parse::<usize>().unwrap_or(0));
+                if !head.starts_with("post ") || length.is_some_and(|length| length > BODY_MAX) {
                     stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
                     return Ok(None);
                 }
-                size = Some((end + 4, length));
-            } else if buf.len() > 16 * 1024 {
-                return Ok(None);
+                // Просит разрешения прислать тело: без ответа ждал бы секунду, а игра столько не ждёт.
+                if value("expect:").contains("100-continue") {
+                    stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+                }
+                body = Some((end + 4, length));
             }
         }
-        if let Some((from, length)) = size {
-            if buf.len() >= from + length {
-                let news = read(&buf[from..from + length], token);
+        if let Some((from, length)) = body {
+            let whole = match length {
+                Some(length) => buf.get(from..from + length).map(<[u8]>::to_vec),
+                None => chunks(&buf[from..]),
+            };
+            if let Some(whole) = whole {
+                let news = read(&whole, token);
                 let status = if news.is_some() { "200 OK" } else { "403 Forbidden" };
                 stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes())?;
                 return Ok(news);
             }
+        }
+        if buf.len() > if body.is_some() { BODY_MAX + 32 * 1024 } else { 16 * 1024 } {
+            return Ok(None);
         }
         match stream.read(&mut chunk)? {
             0 => return Ok(None),
@@ -469,6 +501,9 @@ mod tests {
             game.hear(80, say("live", "over", ct, t, None));
         }
         assert_eq!(game.table.now.rounds, "+-++-++--+-+");
+        // Счёт переехал раньше, чем сменилась сторона: это всё тот же матч.
+        assert_eq!(game.hear(5, say("intermission", "over", 5, 7, Some(("CT", 12, 8)))), []);
+        assert_eq!((game.table.now.own, game.table.now.foe, game.table.now.rounds.len()), (7, 5, 12));
         assert_eq!(game.hear(5, say("intermission", "over", 5, 7, None)), []);
         assert_eq!((game.table.now.own, game.table.now.foe), (7, 5));
         assert_eq!(game.hear(15, say("live", "freezetime", 5, 7, Some(("T", 12, 8)))), [Event::Round]);
@@ -517,9 +552,11 @@ mod tests {
 
     #[test]
     fn only_real_matches_go_to_history() {
-        let of = |mode: &str, own, foe| Match { mode: mode.into(), own, foe, ..Default::default() }.counts();
+        let of = |mode: &str, own, foe| Match { mode: mode.into(), own, foe, deaths: 1, ..Default::default() }.counts();
         assert!(of("competitive", 13, 9) && of("scrimcomp2v2", 9, 3) && of("premier", 0, 13));
         assert!(!of("casual", 8, 3) && !of("deathmatch", 0, 0) && !of("competitive", 0, 0));
+        // Смотрел запись чужого матча: своих цифр в сообщениях не было ни разу.
+        assert!(!Match { mode: "competitive".into(), own: 13, foe: 9, ..Default::default() }.counts());
     }
 
     #[test]
@@ -560,6 +597,23 @@ mod tests {
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap().step, Step::Freeze);
         assert_eq!(ask(b"{\"auth\":{\"token\":\"nope\"}}", "POST"), "HTTP/1.1 403 Forbidden");
         assert_eq!(ask(b"", "GET"), "HTTP/1.1 400 Bad Request");
+        // Другой способ прислать то же самое: спросить разрешения и отдать тело кусками.
+        let mut stream = TcpStream::connect(post.addr).unwrap();
+        stream.write_all(b"POST /cs2 HTTP/1.1\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\n\r\n").unwrap();
+        let mut answer = [0u8; 25];
+        stream.read_exact(&mut answer).unwrap();
+        assert_eq!(&answer, b"HTTP/1.1 100 Continue\r\n\r\n");
+        let body = say("live", "live", 2, 1, Some(("CT", 3, 1)));
+        for piece in body.chunks(300) {
+            stream.write_all(format!("{:x}\r\n", piece.len()).as_bytes()).unwrap();
+            stream.write_all(piece).unwrap();
+            stream.write_all(b"\r\n").unwrap();
+        }
+        stream.write_all(b"0\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200 OK"));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap().step, Step::Live);
         assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
         let port = post.port();
         drop(post);
