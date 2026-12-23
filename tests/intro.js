@@ -12,7 +12,9 @@ module.exports = ({ open, check }) => {
       await wait(p, 1900);
       check('потом раскрылся сам', (await mode(p)) === 'open' && /Привет, это Saar/.test(await card(p)), await card(p));
       check('вкладок и нижней строки нет', await p.w(() => !document.querySelector('#card .nav, #card .foot')));
-      await p.click('[data-a="intro-step"]'); await wait(p, 300); check('три движения', /Три движения/.test(await card(p)) && (await did(p)) === '');
+      await p.click('[data-a="intro-step"]'); await wait(p, 300); check('чем займёшься: три занятия', /Чем займёшься сейчас/.test(await card(p)) && (await p.w(() => document.querySelectorAll('.in-mode').length)) === 3, await card(p));
+      await p.click('[data-a="intro-mode"][data-v="game"]'); await wait(p, 200); check('выбрал — отмечено, и режим включён', (await p.w(() => [S.md.id, S.md.how, document.querySelector('.in-mode.on').dataset.v].join())) === 'game,start,game'); await p.shot('intro-modes');
+      await p.click('[data-a="intro-step"][data-v="2"]'); await wait(p, 300); check('три движения', /Три движения/.test(await card(p)) && (await did(p)) === '');
       await p.mouse.move(380, 300); await p.mouse.move(380, 735); await wait(p, 1300); check('мышь ушла — не свернулось', (await mode(p)) === 'open');
       await p.click('[data-a="collapse"]'); await wait(p, 700); check('капсула зовёт', (await cap(p)) === 'Нажми на меня', await cap(p));
       await p.shot('intro-capsule', [180, 0, 400, 60]);
@@ -25,18 +27,18 @@ module.exports = ({ open, check }) => {
       await p.keyboard.press('Escape'); await wait(p, 1200); check('закрыл строку — снова знакомство, всё сделано', (await did(p)) === 'open,hide,line' && /Вот и всё управление/.test(await card(p)), [await did(p), await card(p)]);
       check('«Дальше» стало главным', await p.w(() => document.querySelector('[data-a="intro-step"]').classList.contains('fill')));
       await p.shot('intro-did');
-      await p.click('[data-a="intro-step"]'); await wait(p, 300); check('что включить', /Погода: Киев/.test(await card(p)) && (await step(p)) === 2);
+      await p.click('[data-a="intro-step"]'); await wait(p, 300); check('что включить', /Погода: Киев/.test(await card(p)) && (await step(p)) === 3);
       await p.click('[data-a="auto"]'); await p.click('[data-a="free-on"]'); await wait(p, 200);
       check('выключатели настоящие', (await asked(p, 'autostart')).some((a) => a.on === true || a.on === false) && (await p.w(() => S.freeOn)) === false);
       await p.route(/geocoding-api\.open-meteo/, (r) => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: [{ name: 'Львов', latitude: 49.8, longitude: 24 }] }) }));
       await p.click('[data-v="city"]'); await wait(p, 300); await p.fill('#city', 'Львов'); await p.click('[data-a="city-save"]'); await wait(p, 500);
       check('выбрал город — снова здесь', /Погода: Львов/.test(await card(p)) && !/угадан/.test(await card(p)), await card(p));
-      await p.click('[data-a="intro-done"]'); await wait(p, 500); check('готово — «Главная»', (await p.w(() => S.page)) === 'home' && (await step(p)) === null && (await p.w(() => !S.notices.length)));
+      await p.click('[data-a="intro-done"]'); await wait(p, 500); check('готово — «Главная» выбранного режима', (await p.w(() => S.page)) === 'home' && /Разбор игры/.test(await card(p)) && (await step(p)) === null && (await p.w(() => !S.notices.length)));
       await p.reload(); await wait(p, 2800); check('больше не появляется', (await mode(p)) === 'compact' && (await step(p)) === null);
     },
     async tiles() {
       // Нажал на саму плитку — островок показывает движение сам. И спрятанный без спроса не теряется.
-      const p = await first({}, { saved: { intro: { step: 1, did: {}, shows: 1, go: true } } }); await wait(p, 700);
+      const p = await first({}, { saved: { intro: { step: 2, did: {}, shows: 1, go: true } } }); await wait(p, 700);
       await p.click('[data-v="hide"]'); await wait(p, 600); check('спрятался', (await mode(p)) === 'hidden'); await wait(p, 1700); check('и вернулся на ту же страницу', (await mode(p)) === 'open' && (await did(p)) === 'hide', [await mode(p), await did(p)]);
       await p.click('[data-v="line"]'); await wait(p, 600); check('строка с примером', /360/.test(await p.text('.calc.on')), await p.text('.calc.on'));
       await p.keyboard.press('Escape'); await wait(p, 1100); check('вернулась карточка', (await did(p)) === 'hide,line' && (await mode(p)) === 'open', [await did(p), await mode(p)]);

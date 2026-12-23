@@ -12,7 +12,8 @@ const PC = { win11: true, windows: 'Windows 11 24H2 (26100.1742)', cpu: 'AMD Ryz
 
 // Выполняется в странице до её собственных скриптов.
 function pretend([world, saved, base]) {
-  const quiet = { helloOn: false, hintsOn: false, breakOn: false, freeOn: false, motion: true };
+  // Режим один и тот же в любое время суток, и в нём Saar ни о чём не молчит.
+  const quiet = { helloOn: false, hintsOn: false, breakOn: false, freeOn: false, motion: true, md: { id: 'game', how: 'auto', at: 0 }, mdOn: false };
   for (const [k, v] of Object.entries({ ...quiet, ...saved })) if (localStorage.getItem('saar.' + k) == null) localStorage.setItem('saar.' + k, JSON.stringify(v));
   const W = window.W = Object.assign({ notes: [], calls: [], all: [], sent: [], handlers: {}, ok: true, words: true }, world);
   W.emit = (name, payload) => (W.handlers[name] || []).forEach((fn) => fn({ payload }));

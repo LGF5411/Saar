@@ -896,6 +896,9 @@ pub mod reply;
 pub mod who;
 pub use who::{Full, Who};
 
+/// Режимы: работает человек, играет или отдыхает (чистая логика, тесты и на Linux).
+pub mod doing;
+
 /// Раздачи: что сейчас отдают бесплатно Epic и Steam (разбор ответов — чистая логика, тесты и на Linux).
 pub mod free;
 
@@ -1080,6 +1083,7 @@ mod stub {
     pub fn process_path(_pid: u32) -> Option<String> { None }
     pub fn foreground_path() -> Option<String> { None }
     pub fn claude_in_front() -> bool { false }
+    pub fn foreground_look() -> (String, String) { Default::default() }
     pub fn app_name(path: &str) -> String { path.rsplit(['\\', '/']).next().unwrap_or(path).trim_end_matches(".exe").to_string() }
     pub fn idle_ms() -> u32 { 0 }
     pub fn local_time() -> [u32; 5] {

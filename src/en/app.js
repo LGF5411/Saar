@@ -126,6 +126,10 @@ const S = {
   // Советы для игр (coach.js): что нашла проверка ПК, что поменяно отсюда, разборы последних игр и о чём уже сказал.
   coachOn: store.get('coachOn', true), ck: null, ckTrial: null, ckMsg: '', ckDone: store.get('ckDone', {}), ckSaid: store.get('ckSaid', []),
   plays: store.get('plays', []), play: 0, playSaid: store.get('playSaid', {}), report: null, reportDone: false, ownMb: 0, idle: store.get('idle', {}),
+  // Режимы (modes.js): какой сейчас, узнаёт ли Saar занятие сам, что видно сейчас { kind, name, at }, ответы про программы, какие занятия уже включает
+  // без вопроса, когда спрашивал и слышал «Нет», что включается вместе с «Работой»; минуты фокуса на плитке.
+  md: mdLoad(), mdOn: store.get('mdOn', true), doing: null, mdApps: store.get('mdApps', {}), mdAuto: store.get('mdAuto', {}), mdAsked: store.get('mdAsked', {}), mdNo: store.get('mdNo', {}), mdSeen: store.get('mdSeen', {}),
+  mdWith: { place: '', focus: false, ...store.get('mdWith', {}) }, focusMin: store.get('focusMin', 25),
   nyMet: store.get('nyMet', 0), nySaw: store.get('nySaw', false),      // Новый год (ny.js): какой уже встретили, смотрел ли салют сам
 };
 
@@ -729,7 +733,7 @@ function quickTry(raw, again) {
     const v = Math.min(100, Number(m[1]));
     return { kind: 'vol', ic: 'volume', text: `Volume: ${v}%`, hint: 'Enter — set', v };
   }
-  const mix = mixQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t) || introQuick(t);
+  const mix = mixQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t) || introQuick(t) || modeQuick(t);
   if (mix) return mix;
   if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(?:for\s+)?(\d{1,2})\s*(?:мин\S*|хв\S*|m|min\S*)?)?$/i))) {
     const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
@@ -799,6 +803,7 @@ function quickRun() {
   if (q.kind === 'help') return true;      // Enter на «?» ничего не ищет
   if (q.kind === 'calc') { used('calc'); return calcCopy(); }
   if (q.kind === 'focus') { done('focus ' + q.min); startFocus(q.min); return true; }
+  if (q.kind === 'mode') { done('mode ' + q.id); actions.mode(q.id); if (!S.toast) toast(q.ic, q.text, '', null); return true; }
   if (q.kind === 'timer') { addTimer(q.min, q.name || `Timer for ${durText(q.min)}`); done('timer ' + q.min); return true; }
   if (q.kind === 'rem') {
     if (!q.r) return true;
@@ -1106,6 +1111,7 @@ listen('game', (e) => {
   barText = ''; gameBar(); layout();
 });
 // Пробыла на весь экран минуту — точно игра: её имя остаётся и после неё, для настроек на вкладке «Игра».
+listen('doing', (e) => mdEvent(e.payload || {}));
 listen('game-sure', (e) => { if (e.payload) store.set('lastGame', e.payload); });
 // До 0.37 «последней игрой» мог стать и сам Saar, и рамка снимка: сохранённое имя перепроверяется при запуске.
 function gameRecall() {
@@ -1770,13 +1776,6 @@ function dayFoot() {
     <button class="cap small" data-a="day-track">${icon('pause', 14)}Stop counting</button>
     <button class="cap small ${ask ? 'ask' : ''}" data-a="day-clear">${icon('trash', 14)}${ask ? 'Erase everything?' : 'Erase'}</button></div>`;
 }
-// Строка на «Главной»: сколько сегодня за компьютером; нажатие — «День в цифрах».
-function dayRow() {
-  const d = S.day;
-  if (!d || S.dayOff || d.pc < 60) return '';
-  const bits = [d.game >= 60 ? `games ${hmShort(d.game)}` : '', d.music >= 60 ? `music ${hmShort(d.music)}` : ''].filter(Boolean);
-  return `<button class="devrow dayrow" data-a="page" data-v="day">${icon('chart', 16)}<span class="grow">At the PC today <b>${hmShort(d.pc)}</b>${bits.length ? ' · ' + bits.join(' · ') : ''}</span>${icon('chev', 14)}</button>`;
-}
 
 /* ---------- перерывы ---------- */
 // Долго за компьютером без перерыва (перерыв — 5 минут без мыши и клавиатуры) — жучок потягивается и мягко зовёт размяться.
@@ -1793,7 +1792,7 @@ const BREAK_EVERY = [30, 45, 60, 90];
 let restAt = 0, restTip = 0, breakTest = false;      // раньше этого времени снова не звать; проверка на GitHub — через 2,5 минуты
 function breakCheck() {
   const d = S.day;
-  if (!S.breakOn || !d || d.streak == null || (isDemo && !breakTest)) return;
+  if (!S.breakOn || !mdSays('break') || !d || d.streak == null || (isDemo && !breakTest)) return;
   if (S.game || S.rec || S.callApp || d.film || focusNow() || nyHush()) return;      // игра, запись, звонок, кино, фокус, новогодняя полночь — не время
   if (S.timers.some((t) => t.rest && !t.done) || S.notices.some((n) => n.key === 'rest')) return;
   if (store.get('restSkip', '') === dayKey()) return;                         // «Не сегодня»
@@ -2317,24 +2316,26 @@ function used(key) {
   if (!key || S.used[key]) return;
   S.used[key] = Date.now(); store.set('used', S.used);
 }
+// md — в каком режиме о ней говорить; без md — в любом.
 const HINTS = [
-  { id: 'calls', used: 'calls', when: () => !S.callsOn && claudeHere(), ic: 'chat', title: 'Claude can call you', text: 'When Claude replies or needs you, your buddy waves, with the first words and “Open” beside it. No need to keep checking the chat', try: 'Turn on', run: () => callsEnable(true) },
+  { id: 'calls', used: 'calls', md: 'work', when: () => !S.callsOn && claudeHere(), ic: 'chat', title: 'Claude can call you', text: 'When Claude replies or needs you, your buddy waves, with the first words and “Open” beside it. No need to keep checking the chat', try: 'Turn on', run: () => callsEnable(true) },
+  { id: 'modes', used: 'modes', ic: 'sofa', title: 'Home fits what you\'re doing', text: 'Work, Game and Relax: each has its own five tiles. Saar switches by itself, and asks quietly when it isn\'t sure', try: 'Take a look', run: () => { go('home'); setMode('open'); } },
   { id: 'quick', used: 'quick', ic: 'search', title: 'Alt + Space — the quick bar', text: 'Timers, math, translation, apps and “claude …” right from the keyboard. Type “?” to see everything it can do', try: 'Open the bar', run: () => quickOpen('?') },
-  { id: 'files', used: 'files', ic: 'folder', title: 'Any file in a couple of letters', text: 'Alt+Space and part of the name: arrow down and Enter open it, or drag the file with the mouse right into a chat' },
-  { id: 'places', used: 'places', ic: 'windows', title: 'Windows go to their places by themselves', text: 'Arrange them once and name the place: “study”, “work”, “game”. After that one word in the bar is enough', try: 'Try it', run: () => { go('places'); setMode('open'); } },
+  { id: 'files', used: 'files', md: 'work', ic: 'folder', title: 'Any file in a couple of letters', text: 'Alt+Space and part of the name: arrow down and Enter open it, or drag the file with the mouse right into a chat' },
+  { id: 'places', used: 'places', md: 'work', ic: 'windows', title: 'Windows go to their places by themselves', text: 'Arrange them once and name the place: “study”, “work”, “game”. After that one word in the bar is enough', try: 'Try it', run: () => { go('places'); setMode('open'); } },
   { id: 'scenes', used: 'scenes', ic: 'wand', title: 'Scenes: Saar adapts by itself', text: 'Game, evening, focus and call — what Saar does without you. See them and turn them off in System', try: 'Take a look', run: () => { go('scenes'); setMode('open'); } },
-  { id: 'focus', used: 'focus', ic: 'focus', title: 'Focus: messages will wait', text: 'Type “focus 50” in the bar — the island won\'t distract you until the timer ends, then I\'ll call you to stretch', try: 'Focus for 25 minutes', run: () => startFocus(25) },
+  { id: 'focus', used: 'focus', md: 'work', ic: 'focus', title: 'Focus: messages will wait', text: 'Type “focus 50” in the bar — the island won\'t distract you until the timer ends, then I\'ll call you to stretch', try: 'Focus for 25 minutes', run: () => startFocus(25) },
   { id: 'trscreen', used: 'trscreen', ic: 'translate', title: 'Ctrl + Alt + T — translation right on the screen', text: 'Select text in any language with the mouse — the translation appears next to it, Enter copies it', try: 'Try it', run: () => invoke('snip_start', { mode: 'tr' }) },
-  { id: 'live', used: 'live', ic: 'translate', title: 'Subtitles and dialogue in your language', text: 'Type “live” in the bar and select where the subtitles are: Saar translates each new line by itself', try: 'Try it', run: () => invoke('snip_start', { mode: 'live' }) },
-  { id: 'askscreen', used: 'askscreen', ic: 'spark', title: 'Ask me about a piece of the screen', text: 'Type “claude screen” in the bar: select with the mouse, and the picture goes into the chat with Ctrl+V', try: 'Try it', run: () => invoke('snip_start', { mode: 'ask' }) },
+  { id: 'live', used: 'live', md: 'rest', ic: 'translate', title: 'Subtitles and dialogue in your language', text: 'Type “live” in the bar and select where the subtitles are: Saar translates each new line by itself', try: 'Try it', run: () => invoke('snip_start', { mode: 'live' }) },
+  { id: 'askscreen', used: 'askscreen', md: 'work', ic: 'spark', title: 'Ask me about a piece of the screen', text: 'Type “claude screen” in the bar: select with the mouse, and the picture goes into the chat with Ctrl+V', try: 'Try it', run: () => invoke('snip_start', { mode: 'ask' }) },
   { id: 'wheel', used: 'wheel', ic: 'up', title: 'Mouse wheel over the island', text: 'Down to expand, up to collapse and hide, sideways to flip through tasks' },
-  { id: 'color', used: 'color', ic: 'pipette', title: 'Color picker: any color on the screen', text: 'In Screen, “Color picker”: point at any pixel, and its HEX is copied', try: 'Try it', run: () => invoke('snip_start', { mode: 'color' }) },
-  { id: 'mark', used: 'mark', ic: 'marker', title: 'An arrow on a screenshot, a password blurred', text: 'Capture an area: “Mark up” appears next to the island. Draw, caption, blur — or pin the picture on top of windows', try: 'Try it', run: () => markArea() },
-  { id: 'checkup', used: 'checkup', ic: 'gauge', title: 'PC check for games', text: 'Monitor at full refresh rate? Memory at its rated speed? Saar looks in a second and fixes what it can with one click', try: 'Check', run: () => { go('checkup'); setMode('open'); } },
+  { id: 'color', used: 'color', md: 'work', ic: 'pipette', title: 'Color picker: any color on the screen', text: 'In Screen, “Color picker”: point at any pixel, and its HEX is copied', try: 'Try it', run: () => invoke('snip_start', { mode: 'color' }) },
+  { id: 'mark', used: 'mark', md: 'work', ic: 'marker', title: 'An arrow on a screenshot, a password blurred', text: 'Capture an area: “Mark up” appears next to the island. Draw, caption, blur — or pin the picture on top of windows', try: 'Try it', run: () => markArea() },
+  { id: 'checkup', used: 'checkup', md: 'game', ic: 'gauge', title: 'PC check for games', text: 'Monitor at full refresh rate? Memory at its rated speed? Saar looks in a second and fixes what it can with one click', try: 'Check', run: () => { go('checkup'); setMode('open'); } },
   { id: 'phone', used: 'phone', ic: 'phone', title: 'Photos from your phone — no cables', text: 'Point your phone\'s camera at the code: photos, files and text go both ways over your home Wi-Fi', try: 'Show the code', run: () => { go('phone'); setMode('open'); } },
   { id: 'qr', used: 'qr', ic: 'qr', title: 'Send a link to your phone', text: 'Copy a link — the drop next to the island has a QR code: point your phone\'s camera at it' },
   { id: 'remind', used: 'remind', ic: 'bell', title: 'Reminders in plain words', text: '“remind me at 18:00 to call” or “in 20 min turn off the stove” — in the Alt+Space bar', try: 'Write one', run: () => quickOpen('remind me ') },
-  { id: 'shelf', used: 'shelf', ic: 'tray', title: 'Shelf: files at hand', text: 'Drag a file onto the island, then drag it from the shelf into any chat or folder', try: 'Open the Shelf', run: () => { go('shelf'); setMode('open'); } },
+  { id: 'shelf', used: 'shelf', md: 'work', ic: 'tray', title: 'Shelf: files at hand', text: 'Drag a file onto the island, then drag it from the shelf into any chat or folder', try: 'Open the Shelf', run: () => { go('shelf'); setMode('open'); } },
   { id: 'rec', used: 'rec', ic: 'rec', title: 'Screen recording with sound', text: 'In Screen, “Record”: MP4 in Videos → Saar, and the island itself isn\'t in the recording', try: 'Open Screen', run: () => { go('screen'); setMode('open'); } },
   { id: 'money', used: 'calc', ic: 'gauge', title: 'Math and currencies in the bar', text: '“15% of 2400”, “100 usd”, “2*(3+4)” — the answer is instant, Enter copies it', try: 'Try it', run: () => quickOpen('100 usd') },
 ];
@@ -2356,7 +2357,7 @@ function hintCheck() {
   // Не перебивать: игра, запись, ждущие сообщения, сработавший таймер, капля, сообщение в капсуле.
   if (S.game || S.rec || S.mode !== 'compact' || holdWhy() || S.notices.some((n) => !n.quiet || S.current === n.id) || S.timers.some((t) => t.done) || S.drop || S.toast) return;
   if (!sceneTest) usedBefore();
-  const hint = HINTS.find((x) => !S.used[x.used] && !S.hintsSeen.includes(x.id) && (!x.when || x.when()));
+  const hint = HINTS.find((x) => !S.used[x.used] && !S.hintsSeen.includes(x.id) && (!x.md || x.md === S.md.id) && (!x.when || x.when()));
   if (!hint) return;
   store.set('hintDay', key);
   S.hintsSeen = [...S.hintsSeen, hint.id]; store.set('hintsSeen', S.hintsSeen);
@@ -2445,7 +2446,7 @@ const QUICK_HELP = [
   ['folder', 'file contract', 'file contract'], ['timer', 'timer 25', 'timer 25'], ['focus', 'focus 50', 'focus 50', 'messages wait'], ['bell', 'remind me at 18:00 to call', 'remind me at 18:00 …'],
   ['gauge', '15% of 2400', '15% of 2400'], ['gauge', '100 usd to eur', '100 usd to eur'], ['translate', 'translate hello to french', 'translate hello to french'],
   ['crop', 'translate', 'translate', 'from the screen'], ['translate', 'live translation', 'live translation', 'subtitles'], ['spark', 'claude ', 'claude …', 'question for Claude'], ['crop', 'claude screen', 'claude screen'], ['marker', 'markup', 'markup', 'arrow, blur'],
-  ['sun', 'brightness 40', 'brightness 40'], ['volume', 'volume 30', 'volume 30'], ['volume', 'volume chrome 30', 'volume chrome 30', 'for one app'], ['windows', 'places', 'places', 'windows in place'], ['clock', 'break', 'break', '5 minutes'], ['gift', 'giveaways', 'giveaways', 'what\'s free'], ['gauge', 'pc check', 'pc check', 'for games'], ['phone', 'phone', 'phone', 'photos to the PC'], ['open', 'telegram', 'telegram', 'open an app'],
+  ['sun', 'brightness 40', 'brightness 40'], ['volume', 'volume 30', 'volume 30'], ['volume', 'volume chrome 30', 'volume chrome 30', 'for one app'], ['windows', 'places', 'places', 'windows in place'], ['sofa', 'relax mode', 'relax mode', 'or game, work'], ['clock', 'break', 'break', '5 minutes'], ['gift', 'giveaways', 'giveaways', 'what\'s free'], ['gauge', 'pc check', 'pc check', 'for games'], ['phone', 'phone', 'phone', 'photos to the PC'], ['open', 'telegram', 'telegram', 'open an app'],
 ];
 
 /* ---------- загрузки из браузера ---------- */
@@ -2748,7 +2749,8 @@ const DROP_MS = 5000;
 let dropMove = 0, dropShown = '';
 // acts: [{ id, ic, label, text?, run }]; say — что сказать в капсуле на это время: { ic | art, html }.
 function offer(key, acts, say, ms = DROP_MS) {
-  if (!S.tips || S.game || S.rec || S.mode !== 'compact' || !acts.length) return false;
+  // Вопрос о режиме — не про скопированное: у него свой выключатель.
+  if (!(S.tips || key === 'mode') || S.game || S.rec || S.mode !== 'compact' || !acts.length) return false;
   const until = Date.now() + ms;
   S.drop = { key, acts: acts.slice(0, 3), until };
   S.dropHover = null;
@@ -3073,7 +3075,7 @@ function signature(list, cur) {
     JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
-    mixSig(), duckSig(), liveSig(), coachSig(), placesSig(), introSig(), callsSig(),
+    mixSig(), duckSig(), liveSig(), coachSig(), placesSig(), introSig(), callsSig(), mdSig(),
     S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
     S.tel.state, S.tel.link, S.tel.why, S.telNear.map((n) => n.name + n.on), S.telMore, S.telBusy, S.telMsg, S.telGot.length, S.telIn && [S.telIn.id, S.telIn.n], S.telTexts, Object.keys(S.telTook).length,
   ]);
@@ -3452,16 +3454,7 @@ function pageHome() {
     <button class="calc" data-b="calc" data-a="calc-copy"><i></i><b></b><span></span></button>
     <div class="qapps" data-b="apps"></div>
     <div class="qfiles" id="qfiles" data-b="files" role="listbox" aria-label="Files"></div>
-    <div class="tiles three">
-      <button class="tile" data-a="page" data-v="${S.city || !T ? 'weather' : 'city'}" aria-label="Weather details">${weather}</button>
-      <button class="tile" data-a="page" data-v="pc" aria-label="Computer details">${pc}</button>
-      <button class="tile" data-a="page" data-v="clip" aria-label="Clipboard">${clip}</button>
-    </div>
-    ${freeRow()}
-    ${shelfRow()}
-    ${devRow()}
-    ${dayRow()}
-    ${S.mic.app ? `<div class="microw">${icon(S.mic.muted ? 'micoff' : 'mic', 16)}<span class="grow">Microphone: <b>${esc(S.mic.app)}</b>${S.mic.muted ? ' · muted' : ''}</span><button class="cap small" data-a="mic-toggle">${icon(S.mic.muted ? 'mic' : 'micoff', 14)}${S.mic.muted ? 'Turn on' : 'Turn off'}</button></div>` : ''}
+    ${modeHome()}
     ${dockHTML()}`;
 }
 
@@ -3602,6 +3595,7 @@ function pageSettings() {
     ${nySet('below, in the “Motion” row')}
     <div class="set">${icon('bell', 18)}<span class="grow">Chat messages in the island<small>${esc(msgSub())}${S.msgMute.length ? ` · hidden apps: ${S.msgMute.length}` : ''}</small></span>${S.msgMute.length ? '<button class="cap small" data-a="msg-unmute">Show all</button>' : ''}${S.msgOn && S.msgAccess === 'denied' ? `<button class="cap small" data-a="msg-settings">${icon('gear', 14)}Settings</button>` : ''}<button class="switch ${S.msgOn ? 'on' : ''}" data-a="msg-on" role="switch" aria-checked="${S.msgOn}" aria-label="Chat messages"><i></i></button></div>
     ${coachSet()}
+    ${modesSet()}
     <div class="set">${icon('wand', 18)}<span class="grow">Scenes: game, evening, focus, call<small>what Saar does by itself — turn each on or off</small></span><button class="cap small" data-a="page" data-v="scenes">${icon('chev', 14)}Open</button></div>
     <div class="set">${bugIcon(20, 'curious')}<span class="grow">Buddy's tips<small>at most once a day — a feature you haven't used yet; never repeats what you know</small></span><button class="switch ${S.hintsOn ? 'on' : ''}" data-a="hints" role="switch" aria-checked="${S.hintsOn}" aria-label="Buddy's tips"><i></i></button></div>
     <div class="set">${icon('drop', 18)}<span class="grow">Motion: liquid shapes, spring, dancing to music<small>${motionSub()}</small></span><button class="switch ${Motion.on() ? 'on' : ''}" data-a="motion" role="switch" aria-checked="${Motion.on()}" aria-label="Island motion"><i></i></button></div>
@@ -3717,7 +3711,7 @@ function cardHTML(list, cur, page) {
   const nav = GROUPS.map(([g, ic, label, pages]) => `<button class="nt ${grp && grp[0] === g ? 'on' : ''}" data-a="page" data-v="${pageV(pages[0][0])}">${icon(ic, 21)}<span>${label}</span></button>`).join('')
     + `<button class="nt gear ${as === 'settings' ? 'on' : ''}" data-a="page" data-v="settings" aria-label="Settings" title="Settings">${icon('gear', 22)}${updDot ? '<i class="nt-dot" aria-label="Update available"></i>' : ''}</button>`;
   const count = (v) => { const n = v === 'clip' ? S.clips.length + S.clipImgs.length : v === 'shelf' ? S.shelf.length : 0; return n ? `<small>${n}</small>` : v === 'phone' && telOn() ? '<i class="teldot on"></i>' : ''; };
-  const sub = grp && grp[3].length > 1 ? `<div class="subnav" data-g="${grp[0]}">${grp[3].map(([v, ic, label]) => `<button class="st ${as === v ? 'on' : ''}" data-a="page" data-v="${pageV(v)}">${icon(ic, 15)}<span>${label}</span>${count(v)}</button>`).join('')}${grp[0] === 'home' ? nyPill() : ''}</div>` : '';
+  const sub = grp && grp[0] === 'home' && as === 'home' ? modeBar() : grp && grp[3].length > 1 ? `<div class="subnav" data-g="${grp[0]}">${grp[3].map(([v, ic, label]) => `<button class="st ${as === v ? 'on' : ''}" data-a="page" data-v="${pageV(v)}">${icon(ic, 15)}<span>${label}</span>${count(v)}</button>`).join('')}${grp[0] === 'home' ? nyPill() : ''}</div>` : '';
   const tabs = list.map((a) => `<button class="tab ${page === 'act' && cur && a.id === cur.id ? 'on' : ''}" style="--tab:${colorOf(a.kind)}" data-a="tab" data-v="${a.id}" aria-label="${esc(nameOf(a))}">${iconOf(a)}</button>`).join('');
   const plus = `<button class="tab ${page === 'new' ? 'on' : ''}" style="--tab:var(--timer)" data-a="page" data-v="new" aria-label="New timer">${icon('timer')}<sup>+</sup></button>`;
   const player = page === 'act' && cur && cur.kind === 'media' ? `<button class="cap small" data-a="m-open">${icon('open', 14)}Player</button>` : '';
@@ -3761,6 +3755,7 @@ function update(list = stack(), cur = topOf(list)) {
   }
   nyUpdate(set);
   telUpdate(set, width);
+  mdUpdate(set, width);
   S.dls.forEach((d) => set('dl' + d.id, `${bytes(d.size)} · ${speed(d.speed)}`));
   // Загрузка: сколько осталось, неизвестно — по контуру бежит огонёк.
   const spin = !!(cur && cur.kind === 'dl' && !S.toast && S.kind !== 'mini');
@@ -3992,6 +3987,7 @@ const actions = {
   ...COACH_ACTS,
   ...PLACE_ACTS,
   ...INTRO_ACTS,
+  ...MODE_ACTS,
   'rec-start': () => {
     if (S.rec || S.recBusy) return;
     if (!T) { S.rec = { at: Date.now(), audio: S.recAudio }; S.current = 'rec'; setMode('compact'); return; }
@@ -4655,6 +4651,7 @@ function pulse() {
   if (S.toast && Date.now() > S.toast.until) S.toast = null;
   if (S.mode === 'open' && S.page === 'control' && Date.now() - S.radiosAt > 6000) loadRadios();
   if (S.updLater && !S.game) updNotice();
+  mdTick();
   freeTick();
   ckTick();
   nyTick();
@@ -4680,6 +4677,9 @@ setInterval(loadWeather, 15 * 60e3);
   breakTest = !!(boot && boot.breakTest) || (!T && qs.has('rest'));
   sceneTest = !!(boot && boot.sceneTest) || (!T && qs.has('scene'));
   freeTest = !!(boot && boot.freeTest);
+  mdTest = !!(boot && boot.modeTest) || (!T && qs.has('mode'));
+  // Проверочный запуск: режим не зависит от часов машины и ни о чём не молчит. Сами режимы проверяются отдельно (SAAR_MODE_TEST).
+  if (selftest && !mdTest) { S.md = { id: 'game', how: 'start', at: 0, why: '' }; S.mdOn = false; }
   ckTest = !!(boot && boot.coachTest === 'demo') || (!T && qs.has('coach')); ckSoon = !!(boot && boot.coachTest === 'real');
   if (ckTest) { S.plays = PLAY_DEMO(); S.ckDone = {}; S.ckSaid = []; S.playSaid = {}; }
   // Просмотр в браузере: ?ny=70 — до Нового года 70 секунд (на GitHub — SAAR_NY_TEST).
@@ -4707,6 +4707,7 @@ setInterval(loadWeather, 15 * 60e3);
   invoke('note', { text: `started kind=${S.kind} stack=${stack().length}` });
   invoke('note', { text: `motion on=${Motion.on()} windows-off=${Motion.windowsOff()} chosen=${Motion.chosen()}` });
   loadRates();
+  mdStart();
   if (selftest) invoke('note', { text: 'calc probe ' + JSON.stringify([calcTry('15% от 2400'), calcTry('1200 + 20%'), calcTry('2*(3+4)'), calcTry('saar island')]) });
   if (selftest && T) translate('Good morning. How are you?').then((r) => invoke('note', { text: `translate probe ok to=${r[1]} len=${r[0].length}` })).catch((e) => invoke('note', { text: 'translate probe error ' + e }));
   if (selftest && T) findLyrics('Yesterday', 'The Beatles', 0).then((l) => invoke('note', { text: `lyrics probe ok lines=${l ? l.length : 0}` })).catch((e) => invoke('note', { text: 'lyrics probe error ' + e }));

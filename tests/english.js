@@ -30,9 +30,10 @@ module.exports = ({ open, check }) => ({
       await p.show(name); const bad = await p.w(look); check(name, !bad.length, bad);
       await p.shot('en-' + name);
     }
+    for (const id of ['work', 'rest']) { await p.w((m) => { S.md = { ...S.md, id: m }; }, id); await p.show('pc'); await p.show('home'); const bad = await p.w(look); check('home ' + id, !bad.length, bad); await p.shot('en-home-' + id); }
     await p.w(() => setMode('compact')); await p.waitForTimeout(500);
     const bad = await p.w(look); check('капсула', !bad.length, bad);
-    for (const step of [0, 1, 2]) { await p.w((n) => { actions['intro-start'](); actions['intro-step'](n); }, step); await p.waitForTimeout(500); const ru = await p.w(look); check('знакомство ' + step, !ru.length, ru); }
+    for (const step of [0, 1, 2, 3]) { await p.w((n) => { actions['intro-start'](); actions['intro-step'](n); }, step); await p.waitForTimeout(500); const ru = await p.w(look); check('знакомство ' + step, !ru.length, ru); }
   },
   async commands() {
     const p = await open({ region: REGION }, { file: EN, saved: { filesOn: true, rates: { USD: 1, EUR: 0.9, GBP: 0.8 }, ratesAt: Date.now() } });

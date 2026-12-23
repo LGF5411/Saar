@@ -1,7 +1,8 @@
-/* Знакомство (0.40): первый запуск на новом ПК. Язык, три движения — каждое можно сделать прямо сейчас, и Saar поставит галочку, —
-   и что включить. У кого Saar уже стоял, само не появляется: «Настройки» → «Знакомство» или слово «знакомство» в строке.
+/* Знакомство (0.40): первый запуск на новом ПК. Язык, чем человек займётся (0.43), три движения — каждое можно сделать прямо сейчас,
+   и Saar поставит галочку, — и что включить. У кого Saar уже стоял, само не появляется: «Настройки» → «Знакомство» или слово «знакомство» в строке.
    Где остановились — saar.intro: сменил язык — Saar открывается заново и продолжает; бросил посреди — покажется ещё один раз. */
 const INTRO_SHOWS = 2, INTRO_BACK = 9000;      // сколько раз начинать самому; через сколько вернуть спрятанный островок
+const INTRO_LAST = 3;      // привет · чем займёшься · три движения · что включить
 let introLine = false, introOwn = false;       // открыта строка Alt+Пробел; карточку раскрыл сам Saar, а не человек
 
 const introSave = () => store.set('intro', S.intro);
@@ -24,7 +25,7 @@ const introSoon = (ms) => setTimeout(() => { if (S.intro) { if (S.game || S.unse
 function introOpen() {
   if (!introNote()) notify('intro', 'info', 'Нажми на меня', '', 12 * 3600e3);
   S.current = introNote().id; S.page = null;
-  if (S.intro.step === 2) introAuto();
+  if (S.intro.step === INTRO_LAST) introAuto();
   introOwn = true; setMode('open'); introOwn = false;
   render();
   petMood = 'hello'; petUntil = Date.now() + 6000; showMood();
@@ -68,9 +69,19 @@ const introHi = () => `
     <div class="in-hi">
       <div class="in-bug">${bugIcon(76, 'hello')}</div>
       <div class="in-h">Привет, это Saar</div>
-      <p>Островок вверху экрана. Погода, музыка, таймеры, перевод, файлы и Claude — в одном месте, а в остальное время он маленький и не мешает.</p>
+      <p>Островок вверху экрана. Подстраивается под твоё занятие: работу, игру или отдых. А пока не нужен, он маленький и не мешает.</p>
       ${introLangs()}
     </div>`;
+// Чем человек займётся: отсюда начинается суть Saar — у каждого занятия своя «Главная».
+const INTRO_MODES = {
+  work: 'Фокус, список дел, буфер, снимки экрана и окна по местам',
+  game: 'FPS и пинг в углу игры, разбор после неё и раздачи',
+  rest: 'Музыка, субтитры по-русски, погода и день в цифрах',
+};
+const introWho = () => `
+    <div class="in-top"><div class="in-h">Чем займёшься сейчас?</div><div class="sub">Saar покажет нужное, остальное подождёт</div></div>
+    <div class="tiles three" role="radiogroup" aria-label="Режим">${Object.entries(MODES).map(([id, m]) => `<button class="tile in-mode ${id === S.md.id ? 'on' : ''}" data-a="intro-mode" data-v="${id}" role="radio" aria-checked="${id === S.md.id}"><i>${icon(m.ic, 34)}</i><b>${m.name}</b><small>${INTRO_MODES[id]}</small></button>`).join('')}</div>
+    <div class="in-self">${icon('wand', 22)}<span>Дальше режим меняется сам: началась игра — «Игра», открылась рабочая программа — «Работа». Где не ясно, один раз тихо спрошу.</span></div>`;
 // Что попробовать: имя, как это сделать и рисунок — маленький экран, где это происходит.
 const introTries = () => [
   ['open', 'Раскрыть', 'Нажми «Свернуть», а потом — на островок', '<i class="is-isl"></i><i class="is-hand"></i>'],
@@ -101,15 +112,16 @@ function introCard() {
   const next = (v, label, on) => `<button class="cap ${on ? 'fill' : ''}" data-a="intro-step" data-v="${v}">${label}</button>`;
   const keys = [
     `<button class="cap" data-a="intro-later">Не сейчас</button>${next(1, 'Показать', true)}`,
-    `<button class="cap" data-a="collapse">${icon('up', 15)}Свернуть</button>${next(2, 'Дальше', all)}`,
-    `${next(1, 'Назад')}<button class="cap fill" data-a="intro-done">${icon('check', 16)}Готово</button>`,
+    `${next(0, 'Назад')}${next(2, 'Дальше', true)}`,
+    `<button class="cap" data-a="collapse">${icon('up', 15)}Свернуть</button>${next(INTRO_LAST, 'Дальше', all)}`,
+    `${next(2, 'Назад')}<button class="cap fill" data-a="intro-done">${icon('check', 16)}Готово</button>`,
   ][at];
-  return `<div class="body intro" data-page="intro${at}">${[introHi, introTry, introSet][at]()}</div>
-    <div class="in-foot"><span class="in-dots" role="img" aria-label="Шаг ${at + 1} из 3">${[0, 1, 2].map((i) => `<i class="${i === at ? 'on' : ''}"></i>`).join('')}</span><span class="grow"></span>${keys}</div>`;
+  return `<div class="body intro" data-page="intro${at}">${[introHi, introWho, introTry, introSet][at]()}</div>
+    <div class="in-foot"><span class="in-dots" role="img" aria-label="Шаг ${at + 1} из ${INTRO_LAST + 1}">${[0, 1, 2, 3].map((i) => `<i class="${i === at ? 'on' : ''}"></i>`).join('')}</span><span class="grow"></span>${keys}</div>`;
 }
 const introSets = () => `
     <div class="set">${icon('globe', 18)}<span class="grow">Язык · Language<small>${S.langMsg ? esc(S.langMsg) : 'Saar откроется заново — это пара секунд, ничего не потеряется'}</small></span>${introLangs()}</div>
-    <div class="set">${bugIcon(20, 'hello')}<span class="grow">Знакомство<small>три движения и что включить — то, что видит новый человек</small></span><button class="cap small" data-a="intro-start">${icon('chev', 14)}Открыть</button></div>`;
+    <div class="set">${bugIcon(20, 'hello')}<span class="grow">Знакомство<small>режимы, три движения и что включить — то, что видит новый человек</small></span><button class="cap small" data-a="intro-start">${icon('chev', 14)}Открыть</button></div>`;
 function introQuick(t) {
   if (/^(?:знакомство|обучение|знайомство|навчання|welcome|tour|intro|tutorial)$/i.test(t)) return { kind: 'intro', ic: 'info', text: 'Знакомство: три движения и что включить', hint: 'Enter — открыть' };
   if (/^(?:язык|мова|language|lang)$/i.test(t)) return { kind: 'lang', ic: 'globe', text: 'Язык · Language: Русский, English', hint: 'Enter — в «Настройки»' };
@@ -140,7 +152,8 @@ const INTRO_ACTS = {
   'intro-start': () => { S.intro = { step: 0, did: {}, shows: 1 }; introSave(); introOpen(); },
   'intro-later': () => introEnd(false),
   'intro-done': () => introEnd(true),
-  'intro-step': (v) => { S.intro.step = Number(v); introSave(); if (S.intro.step === 2) introAuto(); invoke('note', { text: 'intro step=' + v }); render(); },
+  'intro-step': (v) => { S.intro.step = Number(v); introSave(); if (S.intro.step === INTRO_LAST) introAuto(); invoke('note', { text: 'intro step=' + v }); render(); },
+  'intro-mode': (v) => { used('modes'); mdSet(v, 'start'); },
   // Нажали на саму плитку — островок показывает это движение сам.
   'intro-try': (v) => {
     if (v === 'line') { quickOpen(); setTimeout(() => { const el = $('#ask'); if (el) { el.value = '15% от 2400'; askShow(); } }, 160); return; }
