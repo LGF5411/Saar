@@ -1,0 +1,36 @@
+   13  warm
+   16  --- signs
+   31  110-indicators-start
+   33  111-caps-on
+   37  112-lang
+   46  113-download-going
+   50  113b-download-card
+   58  114-download-done
+   62  114b-download-done-card
+   66  114c-download-shelf
+   73  115-edge-download
+   84  116-toast
+   88  116b-toast-card
+  102  117-control
+  109  118-settings
+  119  119-quick-volume
+  122  119b-volume-toast
+  123  120-rest
+  132  120b-rest-card
+  136  120c-rest-timer
+  143  --- modes
+  153  320-modes-first
+  156  321-home-game
+  158  321-home-work
+  161  321-home-rest
+  172  322-ask-work
+  174  323-work-on
+  177  324-work-home
+  218  325-ask-rest
+  231  326-work-again
+  246  327-in-game
+  252  328-after-game
+  282  329-ask-new
+  304  330-remembered
+  310  331-settings
+  312  end
