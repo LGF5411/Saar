@@ -6,7 +6,6 @@ Remove-Item Env:SAAR_DEMO -ErrorAction SilentlyContinue
 $script:shotH = 740
 $root = $PWD.Path
 function Say($text) { "live: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
-function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 # Что прочитано с отметки LogMark: сами реплики через « | ».
 function Heard { @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match '^live text' } | ForEach-Object { $_ -replace '^live text .*? reads=\d+: ' }) -join ' | ' }
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -87,7 +86,8 @@ LogMark; New-Item "$root\grow.txt" -ItemType File | Out-Null
 Say "the window grew: $(WaitLog 'live resized' 12) $(LastLog 'live resized')"; Say "reads there: $(WaitLog 'ui: live shown' 14)"; Start-Sleep 1; Full "231d-live-grown"
 LogMark; Remove-Item "$root\grow.txt"; Say "the window shrank: $(WaitLog 'live resized' 12) $(LastLog 'live resized')"; Say "reads there: $(WaitLog 'ui: live shown' 14)"; Full "231e-live-shrunk"
 "--- film grow" | Out-File -Append -Encoding utf8 shots\film.txt; Get-Content film.log -Encoding utf8 | Out-File -Append -Encoding utf8 shots\film.txt
-LogMark; Stop-Process -Id $film.Id -Force; Film 'subs' '0 0 900 560'
+# Новое окно вперёд щелчком, как это делает человек: на базе Windows 10 вперёд иногда выходит «Блокнот», и Saar справедливо ждёт.
+LogMark; Stop-Process -Id $film.Id -Force; Film 'subs' '0 0 900 560'; [M]::SetCursorPos(450, 200) | Out-Null; Click; Start-Sleep -Milliseconds 300; [M]::SetCursorPos(60, 700) | Out-Null
 Say "another size: $(WaitLog 'live resized' 12) $(LastLog 'live resized')"; Say "reads there: $(WaitLog 'ui: live shown' 14)"; LogMark; Hotkey 0x54 -shift; WaitLog 'live off' 6 | Out-Null
 # Угаданное место запомнилось: в окне этого размера хватит клавиши. Вместо кино чернота — подсказать; субтитры поверх неё — перевести.
 Stop-Process -Id $film.Id -Force; Film 'black' '0 0 900 560'; [M]::SetCursorPos(450, 200) | Out-Null; Click; Start-Sleep 1; [M]::SetCursorPos(60, 700) | Out-Null

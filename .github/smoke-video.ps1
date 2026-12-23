@@ -4,7 +4,6 @@
 "--- video ---" | Out-File -Append -Encoding utf8 shots\selftest.log
 Remove-Item Env:SAAR_DEMO -ErrorAction SilentlyContinue
 function Say($text) { "video: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
-function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 # Что прочитано с отметки LogMark: сами реплики через « | ».
 function Heard { @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match '^live text' } | ForEach-Object { $_ -replace '^live text .*? reads=\d+: ' }) -join ' | ' }
 

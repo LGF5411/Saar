@@ -7,7 +7,6 @@ $env:SAAR_CALLS_TEST = "http://127.0.0.1:8127/claude-page.html"
 $script:shotH = 700
 function Say($text) { "calls: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
 function Must($what, $ok) { if (-not $ok) { Say "${what}: not in order" } }      # такие строки попадают в check.txt
-function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 Add-Type @"
 using System; using System.Diagnostics; using System.Runtime.InteropServices;
 public class Ahead {

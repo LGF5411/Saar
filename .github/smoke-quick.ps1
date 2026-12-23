@@ -2,7 +2,6 @@
 # перевод, хотя в Windows 11 есть программа Live captions; таймер запускается, программы по-прежнему находятся по имени. smoke=quick.
 Remove-Item Env:SAAR_DEMO -ErrorAction SilentlyContinue
 function Say($text) { "quick: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
-function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 # Нажать клавиши: что из них выйдет, решает раскладка.
 function Press($keys) { foreach ($c in $keys.ToUpper().ToCharArray()) { [M]::keybd_event([byte]$c, 0, 0, [UIntPtr]::Zero); [M]::keybd_event([byte]$c, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60 } }
 # Открыть строку, набрать, снять, нажать Enter и посмотреть, что вышло.

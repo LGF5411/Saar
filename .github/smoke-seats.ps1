@@ -5,7 +5,6 @@
 Remove-Item Env:SAAR_DEMO -ErrorAction SilentlyContinue
 $script:shotH = 740
 function Say($text) { "seats: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
-function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 Add-Type @"
 using System; using System.Collections.Generic; using System.Text; using System.Runtime.InteropServices;
 public class Seat {

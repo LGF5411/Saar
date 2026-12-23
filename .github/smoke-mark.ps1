@@ -48,7 +48,6 @@ $box = Join-Path $env:TEMP 'saar-mark'; New-Item -ItemType Directory -Force $box
 $ps5 = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 function Say($text) { "mark: $text" | Out-File -Append -Encoding utf8 shots\info.txt }
 function Read-Pic($path) { if ($path -and (Test-Path -LiteralPath $path)) { ((& $ps5 -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\ocr.ps1" $path) -join ' ').Trim() } else { 'no file' } }
-function LastLog($pattern) { Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match $pattern } | Select-Object -Last 1 }
 function Newest($like) { Get-ChildItem -LiteralPath $pics -Filter $like -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 }
 function PicSize($path) { if (-not $path) { return 'no file' }; $i = [System.Drawing.Image]::FromFile($path); "$($i.Width)x$($i.Height)"; $i.Dispose() }
 # Кнопка на панели пометок: где они, окно пишет в журнал само (строка «ui: mark map»).

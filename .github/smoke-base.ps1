@@ -32,8 +32,8 @@ Start-Sleep 3
 LogMark
 $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 # Первый запуск за день: Saar здоровается, привет 12 с впереди, потом отдаёт капсулу музыке (в журнале «notice yield»).
-# С 23:00 до 5:00 (время машины сборки) привета нет — музыка в капсуле сразу.
-if (-not (Night) -and (WaitLog 'hello shown' 25)) { WaitLog 'notice yield' 30 | Out-Null }
+# С 23:00 до 5:00 (время машины сборки) привета нет — музыка в капсуле сразу. Без звуковой карты Server 2022 плеера не показывает — уступать некому.
+if (-not (Night) -and (WaitLog 'hello shown' 25) -and (LastLog 'probe media=') -notmatch 'media=None') { WaitLog 'notice yield' 30 | Out-Null }
 Start-Sleep 2
 Shot "7-real-media"
 [M]::SetCursorPos($cx, 26) | Out-Null; Start-Sleep 1; Click; Start-Sleep 2; Shot "8-real-media-open"
