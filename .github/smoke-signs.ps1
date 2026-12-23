@@ -11,8 +11,10 @@ $langs = Get-WinUserLanguageList; $langs.Add("uk-UA"); Set-WinUserLanguageList $
 AllowToasts
 $env:SAAR_BREAK_TEST = "1"
 $script:shotH = 720
-StartSaar
+# Метка — до запуска: на машине, которая работает уже давно, «Пора размяться» приходит в первые же секунды.
 LogMark; $sgMark = $script:mark
+StartSaar
+LogMark
 Shot "110-indicators-start"
 # Блокнот впереди: в нём и раскладка, и Caps Lock.
 [M]::SetCursorPos(400, 600) | Out-Null; Click; Start-Sleep 1
