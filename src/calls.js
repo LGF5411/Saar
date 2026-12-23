@@ -11,7 +11,6 @@ const callFrom = (c) => (c.from === 'mini' ? 'окно Claude в островк�
 // Первые слова видны целиком, пока зов свежий; потом капсула становится обычной ширины, а у жучка остаётся точка.
 const callFresh = () => { const n = S.notices.find((x) => x.id === S.current); return !!n && n.key === 'claude' && Date.now() - n.at < CALL_DROP; };
 const callsN = (n) => `${n} ${plural(n, ['раз', 'раза', 'раз'])}`;
-const callsHas = (from) => S.calls.some((c) => c.from === from);
 
 function callIn(c) {
   // У своего окна зов один — последний; у программы Claude каждый разговор зовёт сам за себя.
@@ -85,7 +84,7 @@ const claudeHere = () => [S.day, ...(S.days || [])].some((d) => d && Object.keys
 function callsSub() {
   const a = S.msgAccess || '';
   if (!S.callsOn) return 'ответил или ждёт тебя — жучок помашет, рядом первые слова и «Открыть»';
-  if (a === 'allowed') return 'включено · из уведомлений Windows беру только его · в игре и на созвоне подожду';
+  if (a === 'allowed') return S.msgOn ? 'включено · в игре и на созвоне подожду' : 'включено · из уведомлений Windows беру только его · в игре и на созвоне подожду';
   if (a === 'denied') return 'своё окно Claude слышу, а программу нет: Windows закрыла уведомления · открой доступ в «Параметрах»';
   if (a === 'unspecified') return 'Windows спрашивает разрешение — ответь в его окне';
   if (a.startsWith('error')) return 'своё окно Claude слышу, а уведомления программ эта Windows не даёт (' + a.replace('error ', '') + ')';

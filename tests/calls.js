@@ -124,6 +124,7 @@ module.exports = ({ open, check }) => {
       check('Windows не пускает — сказано и есть кнопка', /Windows закрыла уведомления/.test(await row()) && /Параметры/.test(await row()), await row());
       await p.w(() => W.emit('toasts-access', 'allowed')); await p.waitForTimeout(300);
       check('пустила — включено', /включено · из уведомлений Windows беру только его/.test(await row()) && !/Параметры/.test(await row()), await row());
+      await p.w(() => { S.msgOn = true; render(); }); check('при включённых сообщениях не обещает «только его»', /включено · в игре/.test(await row()), await row()); await p.w(() => { S.msgOn = false; render(); });
       await p.click('[data-a="calls-on"]'); await p.waitForTimeout(300);
       check('выключил — Saar больше не слушает', JSON.stringify((await calls(p, 'toasts_enable')).pop()) === '{"on":false,"claude":false}');
     },

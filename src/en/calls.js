@@ -12,7 +12,6 @@ const callFrom = (c) => (c.from === 'mini' ? 'Claude window in the island' : 'Cl
 // Первые слова видны целиком, пока зов свежий; потом капсула становится обычной ширины, а у жучка остаётся точка.
 const callFresh = () => { const n = S.notices.find((x) => x.id === S.current); return !!n && n.key === 'claude' && Date.now() - n.at < CALL_DROP; };
 const callsN = (n) => `${n} ${plural(n, ['times', 'times', 'times'])}`;
-const callsHas = (from) => S.calls.some((c) => c.from === from);
 
 function callIn(c) {
   // У своего окна зов один — последний; у программы Claude каждый разговор зовёт сам за себя.
@@ -86,7 +85,7 @@ const claudeHere = () => [S.day, ...(S.days || [])].some((d) => d && Object.keys
 function callsSub() {
   const a = S.msgAccess || '';
   if (!S.callsOn) return 'when it replies or needs you, your buddy waves, with the first words and “Open” beside it';
-  if (a === 'allowed') return 'on · the only Windows notifications I read are Claude\'s · in a game or on a call I wait';
+  if (a === 'allowed') return S.msgOn ? 'on · in a game or on a call I wait' : 'on · the only Windows notifications I read are Claude\'s · in a game or on a call I wait';
   if (a === 'denied') return 'I hear the Claude window here, but not the app: Windows blocks notifications · allow it in Settings';
   if (a === 'unspecified') return 'Windows is asking for permission — answer in its window';
   if (a.startsWith('error')) return 'I hear the Claude window here, but this Windows doesn\'t share app notifications (' + a.replace('error ', '') + ')';
