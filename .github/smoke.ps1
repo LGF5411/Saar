@@ -247,7 +247,8 @@ function StartSaar {
   if (Select-String -Path shots\selftest.log -Pattern 'ui: hello shown' -Quiet) { $script:greeted = $true }
   $script:p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
   WaitLog 'ui: map' 60 | Out-Null
-  if (-not $script:greeted -and -not (Night) -and (WaitLog 'hello shown' 12)) { $script:greeted = $true; Start-Sleep 2; Tap "open" 3; TapFirst "dismiss:" 2 }
+  # Привет ждёт погоду до 12 с (helloCheck в app.js): когда она медлит, ждать его надо дольше.
+  if (-not $script:greeted -and -not (Night) -and (WaitLog 'hello shown' 25)) { $script:greeted = $true; Start-Sleep 2; Tap "open" 3; TapFirst "dismiss:" 2 }
   [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
 }
 

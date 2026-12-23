@@ -109,6 +109,7 @@ Tap "open" 3
 function Seen { ((LastLog '^ui: map').Substring(8) | ConvertFrom-Json).PSObject.Properties.Name }
 foreach ($tab in @(Seen | Where-Object { $_ -like 'tab:n*' })) { if (Seen | Where-Object { $_ -like 'rest-go:*' }) { break }; Tap $tab 2 }
 Shot "120b-rest-card"; TapFirst "rest-go:" 3; Shot "120c-rest-timer"
+TapFirst "remove:t" 1      # таймер помнится и после закрытия: у следующей части он стоял бы впереди вместо «Главной»
 $log = Get-Content shots\selftest.log -Encoding utf8
 "indicators: $(($log | Where-Object { $_ -match '^kbd |^dl |^toast|^screens|probe screens|ui: (msg|dl|rest|quick (vol|bri|rest))|shelf add' } | Select-Object -Last 50) -join ' | ')" | Out-File -Append -Encoding utf8 shots\info.txt
 "alive18=$(-not $p.HasExited)" | Out-File -Append shots\info.txt

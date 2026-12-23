@@ -29,7 +29,7 @@ function Answer($shot, $secs, $mode) {
 StartSaar
 
 # --- Три «Главные»: выбрать режим руками ---
-Tap "open" 3; Shot "320-modes-first"
+Tap "open" 3; Tap "page:home" 1; Shot "320-modes-first"
 foreach ($mode in 'game', 'work', 'rest') { LogMark; Tap "mode:$mode" 2; WaitLog "mode $mode how=hand" 4 | Out-Null; Shot "321-home-$mode" }
 Tap "collapse" 1
 
