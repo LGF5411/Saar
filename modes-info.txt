@@ -1,0 +1,26 @@
+screen 1024x768
+warm: ready=True in 14 s
+tap open ok
+tap dismiss:n1798023399708 ok
+tap open ok
+tap mode:game ok
+tap mode:work ok
+tap mode:rest ok
+tap collapse ok
+tap drop:yes ok
+modes: 322-ask-work asked=True work=True
+tap open ok
+tap collapse ok
+tap drop:yes ok
+modes: 325-ask-rest asked=True rest=True
+tap open ok
+tap collapse ok
+tap drop:yes ok
+modes: 329-ask-new asked=True work=True
+tap open ok
+modes: after restart: known=True again=False work-home=True
+tap page:settings ok
+tap collapse ok
+modes: log: ui: mode game how=hand was=work | ui: mode work how=hand was=game | ui: mode rest how=hand was=work | doing Now { kind: Some(Work), name: "Code" } | ui: drop mode acts=yes,no | ui: drop tap mode yes | ui: mode work how=answer was=rest | doing Now { kind: Some(Rest), name: "YouTube" } | ui: drop mode acts=yes,no | ui: drop tap mode yes | ui: mode rest how=answer was=work | doing Now { kind: Some(Work), name: "Code" } | ui: mode work how=auto was=rest | doing Now { kind: Some(Game), name: "Windows PowerShell 5.1" } | ui: mode game how=auto was=work | doing New { exe: "lightburn.exe", name: "Lightburn", game: false } | ui: drop mode acts=yes,no | ui: drop tap mode yes | ui: mode work how=answer was=game | doing Now { kind: Some(Work), name: "Lightburn" }
+alive28=True
+time: modes 181 s
