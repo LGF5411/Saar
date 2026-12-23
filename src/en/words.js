@@ -2,7 +2,8 @@
 /* Переводчик на самом ПК (0.36): движок и модель Firefox (Mozilla, лицензия MPL-2.0). Работает в отдельном потоке этой
    страницы (tr/worker.js), текст никуда не отправляется. Модель скачивается один раз и только по нажатию — words_* в lib.rs.
    Один на все окна: перевод с экрана и живой перевод просят его событием words-ask, ответ — words-said. */
-const WORDS_IDLE = 3 * 60e3;      // движок держит в памяти около 400 МБ: не нужен — отпускаем
+const WORDS_IDLE = 3 * 60e3;      // движок не нужен — отпускаем
+const WORDS_OVER = 30e3;          // перевод выключили сами — отпускаем быстрее
 let wordsThread = null, wordsLoading = null, wordsRest = 0, wordsN = 0;
 const wordsWait = new Map();
 
@@ -20,6 +21,11 @@ function wordsStop(why = 'the engine is off') {
   wordsWait.forEach(([, no]) => no(new Error(why)));
   wordsWait.clear();
 }
+// Отпустить движок, если за это время ничего не попросят перевести.
+function wordsRelease(ms) {
+  clearTimeout(wordsRest);
+  if (wordsThread) wordsRest = setTimeout(() => { invoke('note', { text: 'words rest' }); wordsStop(); }, ms);
+}
 function wordsStart() {
   if (wordsLoading) return wordsLoading;
   const t0 = performance.now();
@@ -34,15 +40,18 @@ function wordsStart() {
   wordsLoading = (async () => {
     const [model, vocab] = await Promise.all([0, 1].map((index) => invoke('words_piece', { index })));
     await wordsCall({ load: 'enru', model, vocab }, [model, vocab]);
+    // Первый перевод собирает модель целиком, это ещё полсекунды: пусть пройдёт до настоящих слов. Потом занятая загрузкой
+    // память уже не нужна — её забирает Windows (words_warm в lib.rs).
+    await wordsCall({ tr: ['enru'], texts: ['Hello.'] });
     invoke('note', { text: `words loaded ms=${Math.round(performance.now() - t0)}` });
+    setTimeout(() => invoke('words_warm'), 1500);
   })();
   wordsLoading.catch((e) => { invoke('note', { text: `words load failed ${e}` }); wordsStop(String(e)); });
   return wordsLoading;
 }
 async function wordsTranslate(lines) {
   await wordsStart();
-  clearTimeout(wordsRest);
-  wordsRest = setTimeout(() => { invoke('note', { text: 'words rest' }); wordsStop(); }, WORDS_IDLE);
+  wordsRelease(WORDS_IDLE);
   // Пустые строки и строки без букв переводить нечего: движок вернул бы их с лишними знаками.
   const real = lines.map((l, i) => [l.trim(), i]).filter(([l]) => /\p{L}/u.test(l));
   if (!real.length) return lines;

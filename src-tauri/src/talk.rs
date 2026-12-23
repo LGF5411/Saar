@@ -22,7 +22,7 @@ const STUCK: Duration = Duration::from_secs(45);
 
 /* ---------- слух ---------- */
 
-type Answer = Result<Heard, String>;
+pub type Answer = Result<Heard, String>;
 
 enum Job {
     /// Просто проснуться: клавишу нажали, а говорить только начинают.
@@ -41,8 +41,23 @@ fn ears_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     app.path().app_local_data_dir().map(|d| d.join("voice")).map_err(|e| e.to_string())
 }
 
+/// Распознавание скачано.
+pub fn ready(app: &AppHandle) -> bool {
+    ears_dir(app).is_ok_and(|dir| EARS.ready(&dir))
+}
+
+/// Диктуют прямо сейчас.
+pub fn busy() -> bool {
+    NOW.lock().unwrap().is_some()
+}
+
+/// Разбудить слух заранее. `gently` — пусть уступает другим программам (решает тот, кто разбудил).
+pub fn wake(app: &AppHandle, gently: bool) {
+    give(app, Job::Wake, gently);
+}
+
 /// Отдать слуху работу; спит — разбудить.
-fn give(app: &AppHandle, mut job: Job) {
+fn give(app: &AppHandle, mut job: Job, gently: bool) {
     let mut slot = ENGINE.lock().unwrap();
     if let Some(engine) = slot.as_ref() {
         match engine.jobs.send(job) {
@@ -55,13 +70,13 @@ fn give(app: &AppHandle, mut job: Job) {
     let _ = jobs.send(job);
     let off = Arc::new(Mutex::new(None));
     let switch = off.clone();
-    std::thread::spawn(move || engine(&dir, &list, &switch));
+    std::thread::spawn(move || engine(&dir, &list, &switch, gently));
     *slot = Some(Engine { jobs, off });
 }
 
-fn engine(dir: &std::path::Path, jobs: &Receiver<Job>, off: &Mutex<Option<Switch>>) {
+fn engine(dir: &std::path::Path, jobs: &Receiver<Job>, off: &Mutex<Option<Switch>>, gently: bool) {
     let since = Instant::now();
-    let mut ears = Ears::open(dir, false).and_then(|mut ears| {
+    let mut ears = Ears::open(dir, gently).and_then(|mut ears| {
         *off.lock().unwrap() = Some(ears.switch());
         ears.ready().map(|()| ears)
     });
@@ -93,9 +108,9 @@ fn engine(dir: &std::path::Path, jobs: &Receiver<Job>, off: &Mutex<Option<Switch
     }
 }
 
-fn hear(app: &AppHandle, sound: Vec<f32>) -> Receiver<Answer> {
+pub fn hear(app: &AppHandle, sound: Vec<f32>, gently: bool) -> Receiver<Answer> {
     let (back, answer) = channel();
-    give(app, Job::Hear(sound, back));
+    give(app, Job::Hear(sound, back), gently);
     answer
 }
 
@@ -273,7 +288,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
     if saar_sys::mic_muted() == Some(true) {
         return Err("muted".into());
     }
-    give(app, Job::Wake);
+    wake(app, false);
     let mic = saar_sys::Mic::open().map_err(|deaf| deaf.name())?;
     tell(app, talk.id, "on", serde_json::json!({ "free": talk.free.load(Ordering::Relaxed), "page": talk.page }));
     let in_game = app.state::<Shared>().game.lock().unwrap().is_some();
@@ -303,7 +318,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
                 heads.said.push(std::mem::take(&mut guess));
             } else {
                 let level = level(&phrase);
-                heads.waiting.push_back((hear(app, phrase), level));
+                heads.waiting.push_back((hear(app, phrase, false), level));
             }
             (asked, guessed) = (None, 0);
             guess.clear();
@@ -335,7 +350,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
             voice_at = Instant::now();
             // Новых слов набралось на 0,7 с, а слух свободен.
             if guessing && asked.is_none() && heads.waiting.is_empty() && open.len() >= guessed + RATE * 7 / 10 && !ended {
-                asked = Some((hear(app, open.to_vec()), open.len(), level(open), Instant::now()));
+                asked = Some((hear(app, open.to_vec(), false), open.len(), level(open), Instant::now()));
             }
         }
         let text = joined_long(&[joined_long(&heads.said), guess.clone()]);
@@ -459,6 +474,9 @@ pub fn talk_hold() {
 #[tauri::command(async)]
 pub fn talk_remove(app: AppHandle) {
     talk_stop();
+    if hear::on() {
+        live_stop(app.clone());
+    }
     if let Some(engine) = ENGINE.lock().unwrap().take() {
         if let Some(switch) = engine.off.lock().unwrap().take() {
             switch.off();

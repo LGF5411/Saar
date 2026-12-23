@@ -203,8 +203,6 @@ function mdWeather() {
       <div class="md-two"><b>${word.charAt(0).toUpperCase() + word.slice(1)}</b>${today ? `<small>${deg(today.min)} … ${deg(today.max)}</small>` : ''}</div><span class="grow"></span>
       ${w.hours.slice(1, 5).map((h) => `<span class="md-hr"><small>${hourText(h.h)}</small>${icon(sky(h.code, h.day)[0], 18)}<b>${deg(h.t)}</b></span>`).join('')}</div>`, true);
 }
-const mdSubs = () => (S.live ? mdTile(['live-open'], 'subs', 'Живой перевод', 'Уже переводит', esc(S.live.app || 'открыть и остановить'))
-  : mdTile(['live-move'], 'subs', 'Живой перевод', 'Субтитры по-русски', 'выдели место на экране'));
 function mdDay() {
   const d = S.day, bits = d ? [d.game >= 60 ? `игры ${hmShort(d.game)}` : '', d.music >= 60 ? `музыка ${hmShort(d.music)}` : ''].filter(Boolean).map((x) => x.replace(/ /g, '\u00a0')) : [];
   return S.dayOff ? mdTile(['page', 'day'], 'chart', 'Сегодня', 'Не считаю', 'включить «День в цифрах»')

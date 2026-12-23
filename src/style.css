@@ -883,7 +883,7 @@ html.reduce-motion .dl-go i { animation: none; }
 .st.on small { background: rgba(158, 192, 255, 0.18); color: var(--system); }
 
 /* ---------- сценарии, созвон, карточка «только что», «?» в строке (0.31) ---------- */
-#island[data-kind="call"], #island[data-kind="dl"], #island[data-kind="tel"] { --accent: var(--system); }
+#island[data-kind="call"], #island[data-kind="dl"], #island[data-kind="tel"], #island[data-kind="live"] { --accent: var(--system); }
 /* Созвон: только значок микрофона и время — островок совсем маленький. */
 #island[data-kind="call"] .c-main { gap: 6px; padding: 0 14px 0 10px; }
 #island[data-kind="call"] .c-label { flex: 0 0 0; }
@@ -1304,3 +1304,12 @@ html.reduce-motion .in-scene *::before { animation: none; }
 .tk-get b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .tk-get .track { flex: none; }
 .tk-get .track i { background: var(--timer); }
+
+/* ---------- «Субтитры»: на слух или с экрана, у каждого способа своя кнопка ---------- */
+.sb-way { justify-content: flex-start; min-height: 172px; padding: 16px; gap: 0; }
+.sb-way > svg { color: var(--system); }
+.sb-way b { margin-top: 10px; font-weight: 600; font-size: 16px; }
+.sb-way small { margin: 4px 0 14px; color: var(--muted); font-size: 12.5px; line-height: 1.42; }
+.sb-way .cap { margin-top: auto; }
+.sb-no { margin-top: auto; padding: 12px 0; color: var(--alarm); font-size: 12.5px; }
+.tiles:has(.sb-way) + .set, .tiles:has(.sb-way) ~ .tk-get + .set { margin-top: 10px; }

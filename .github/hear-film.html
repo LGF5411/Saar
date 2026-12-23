@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- «Фильм» для проверки перевода на слух: картинка движется, а говорят по-английски. Записи — ?dir=папка&files=en-1,en-2.
+     Щелчок — на весь экран и начать; в заголовке — которая фраза идёт. -->
+<html lang="en"><head><meta charset="utf-8"><title>Saar hear film</title>
+<style>html, body { margin: 0; height: 100%; background: #0b0f16; overflow: hidden; } canvas { display: block; width: 100%; height: 100%; }</style></head>
+<body><canvas id="c" width="960" height="540"></canvas><audio id="a"></audio>
+<script>
+const q = new URLSearchParams(location.search), files = q.get('files').split(','), a = document.getElementById('a'), g = document.getElementById('c').getContext('2d');
+let i = 0;
+const next = () => { if (i >= files.length) { document.title = 'Saar hear film over'; return; } a.src = `${q.get('dir')}/${files[i++]}.wav`; document.title = `Saar hear film ${i}`; a.play(); };
+a.addEventListener('ended', () => setTimeout(next, 500));
+addEventListener('click', () => { if (i) return; document.documentElement.requestFullscreen(); setTimeout(next, 1500); });
+// Вечер на море: солнце у воды, дорожка на волнах, лодка.
+setInterval(() => {
+  const t = performance.now() / 1000, sky = g.createLinearGradient(0, 0, 0, 320), sea = g.createLinearGradient(0, 320, 0, 540);
+  sky.addColorStop(0, '#27375c'); sky.addColorStop(0.6, '#b0647a'); sky.addColorStop(1, '#f3b26b'); g.fillStyle = sky; g.fillRect(0, 0, 960, 320);
+  g.fillStyle = '#ffe3b0'; g.beginPath(); g.arc(610, 296, 44, 0, 7); g.fill();
+  sea.addColorStop(0, '#8a5870'); sea.addColorStop(1, '#141d33'); g.fillStyle = sea; g.fillRect(0, 320, 960, 220);
+  for (let k = 0; k < 60; k++) { const y = 324 + k * 3.6, w = 14 + k * 1.7; g.fillStyle = `rgba(255, 214, 150, ${0.5 - k * 0.007})`; g.fillRect(610 - w / 2 + Math.sin(t * 1.3 + k * 1.9) * (4 + k * 0.5), y, w * (0.55 + 0.45 * Math.sin(t * 2 + k)), 1.6); }
+  const x = 180 + Math.sin(t / 9) * 60, y = 356 + Math.sin(t) * 3; g.fillStyle = '#1b2036';
+  g.beginPath(); g.moveTo(x - 46, y); g.lineTo(x + 46, y); g.lineTo(x + 30, y + 14); g.lineTo(x - 32, y + 14); g.fill();
+  g.beginPath(); g.moveTo(x, y - 74); g.lineTo(x, y - 6); g.lineTo(x + 34, y - 6); g.fill();
+}, 66);
+</script>
+</body></html>

@@ -5,12 +5,14 @@
 <title>Saar</title>
 <style>
 /* Живой перевод (0.36): слова под местом, за которым следит Saar. Окно сквозное — клики проходят в игру или видео,
-   поэтому кнопок здесь нет: они в карточке островка. Стоит окно под местом, над ним или сбоку (spot в sys/src/live.rs). */
+   поэтому кнопок здесь нет: они в карточке островка. Стоит окно под местом, над ним или сбоку (spot в sys/src/live.rs).
+   На слух (0.45) — внизу экрана, как субтитры в кино, или вверху: side — ear и ear-top (hear.rs). */
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
 body { font: 18px/1.36 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #f5f5f7; display: flex; justify-content: center; align-items: flex-start; }
 body[data-side="over"], body[data-side="left"], body[data-side="right"] { align-items: flex-end; }
 body[data-side="left"] { justify-content: flex-end; }
 body[data-side="right"] { justify-content: flex-start; }
+body[data-side="ear"] { align-items: flex-end; }
 #say { box-sizing: border-box; max-width: calc(100% - 24px); max-height: calc(100% - 16px); margin: 4px 12px 12px; padding: 11px 19px 12px; border-radius: 24px; background: rgba(0, 0, 0, 0.9); overflow: hidden;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.32); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; opacity: 0; translate: 0 6px; transition: opacity 0.18s ease, translate 0.28s cubic-bezier(0.2, 1.3, 0.3, 1); }
 body[data-side="over"] #say { margin: 12px 12px 4px; translate: 0 -6px; }
@@ -19,18 +21,27 @@ body #say.on { opacity: 1; translate: 0 0; }
 #say.note { font-size: 14px; color: #a1a1a8; text-align: center; }
 #txt { display: block; transition: opacity 0.12s ease; }
 #txt.old { opacity: 0.45; }      /* реплика уже сменилась, новый перевод вот-вот придёт */
+/* Пока говорят, строка растёт вправо с одного и того же места: слова не прыгают. Прошлое предложение — над ней, тише. */
+#say.ear { padding: 12px 23px 14px; font-weight: 500; line-height: 1.34; }
+#say.ear.wide { width: min(38em, calc(100% - 24px)); text-align: left; }
+#was { display: block; margin-bottom: 4px; color: #a1a1a8; }
+#was:empty { display: none; }
+#txt i { font-style: normal; animation: word 0.28s ease; }
+@keyframes word { from { opacity: 0.2; } }
 html.reduce-motion #say, html.reduce-motion #txt { transition: none; translate: none; }
+html.reduce-motion #txt i { animation: none; }
 </style>
 <script src="motion.js"></script>
 </head>
 <body>
-<div id="say" role="status" aria-live="polite"><span id="txt"></span></div>
+<div id="say" role="status" aria-live="polite"><span id="was"></span><span id="txt"></span></div>
 <script src="translate.js"></script>
 <script>
 const T = window.__TAURI__;
 const invoke = T ? T.core.invoke : async () => null;
 const emit = T ? T.event.emit : async () => {};
-const say = document.getElementById('say'), txt = document.getElementById('txt');
+const say = document.getElementById('say'), was = document.getElementById('was'), txt = document.getElementById('txt');
+const byEar = () => /^ear/.test(document.body.dataset.side || '');
 // Уже на своём языке — переводить нечего.
 const mine = (t) => { if (EN) return isOwn(t); const all = (t.match(/\p{L}/gu) || []).length, own = (t.match(/[а-яёіїєґ]/gi) || []).length; return all > 0 && own / all > 0.6; };
 let job = 0, shownAt = 0, hideTimer = 0, opened = false, zoom = 1, key = false;
@@ -40,9 +51,12 @@ try { zoom = JSON.parse(localStorage.getItem('saar.liveZoom')) || 1; } catch (e)
 const readFor = (t) => Math.min(6000, 700 + t.length * 45);
 function show(text, size, note) {
   clearTimeout(hideTimer);
-  txt.textContent = text; txt.classList.remove('old');
-  say.classList.toggle('note', !!note); say.classList.toggle('short', text.length < 90 && !text.includes('\n'));
+  txt.textContent = text; was.textContent = ''; txt.classList.remove('old');
+  say.classList.remove('ear', 'wide'); say.classList.toggle('note', !!note); say.classList.toggle('short', text.length < 90 && !text.includes('\n'));
   if (!note) document.body.style.fontSize = Math.round(Math.min(30, Math.max(16, size * 0.86)) * zoom) + 'px';
+  appear();
+}
+function appear() {
   shownAt = performance.now();
   if (!opened) { opened = true; invoke('live_show'); }
   requestAnimationFrame(() => say.classList.add('on'));
@@ -50,7 +64,7 @@ function show(text, size, note) {
 function hide() { clearTimeout(hideTimer); say.classList.remove('on'); }
 // Сказать что-то самим — на несколько секунд; пришла реплика — она важнее.
 function note(text, ms) { show(text, 16, true); hideTimer = setTimeout(hide, ms); }
-function hello() { job = 0; note('Слежу за этим местом' + (key ? ' · Ctrl + Alt + Shift + T — выключить' : ''), 2600); }
+function hello() { job = 0; note((byEar() ? 'Слушаю звук ПК' : 'Слежу за этим местом') + (key ? ' · Ctrl + Alt + Shift + T — выключить' : ''), 2600); }
 // Окно стало другого размера. Где теперь текст, Saar не нашёл (guess) и смотрит в тех же долях окна — подсказать, что делать.
 let lost = 0;
 function moved(guess) {
@@ -78,14 +92,61 @@ async function next({ n, text, size }) {
     invoke('note', { text: `live failed n=${n} ${e}` });
   }
 }
+
+/* ---------- на слух ---------- */
+// Предложение ещё договаривают — перевод растёт вместе с ним; договорили — остаётся, пока дочитают, а следующее встаёт под ним.
+let line = null, guess = null, done = [], busy = false, run = 0, strange = false;
+const tail = (t) => (t.length < 120 ? t : '…' + t.slice(t.indexOf(' ', t.length - 110) + 1));      // от длинного прошлого — только конец
+function forget() { run++; line = guess = null; done = []; strange = false; }
+function hear(p) {
+  if (!p.open) { guess = null; done.push(p); } else if (p.text.split(' ').length > 2) guess = p;      // по двум словам перевод ещё гадает
+  if (!busy) hearLoop();
+}
+// Переводит по одному, договорённое — раньше; из догадок — только самую свежую.
+async function hearLoop() {
+  busy = true;
+  for (let p; (p = done.shift() || guess);) {
+    if (p === guess) guess = null;
+    const now = run, t0 = performance.now();
+    if (!p.text) { if (line && line.n === p.n) hide(); continue; }      // показалось: слов там не было
+    let out = p.text, failed = '';
+    if (!EN) try { out = await wordsSay(p.text); } catch (e) { failed = String((e && e.message) || e); }
+    if (now !== run) continue;      // тем временем пауза или начали заново
+    if (failed) { if (!p.open) { note('Перевод не удался: ' + failed, 5000); emit('live-said', { n: p.n, src: p.text, failed }); } continue; }
+    grow(p, out);
+    if (p.open) continue;
+    emit('live-said', { n: p.n, src: p.text, out });
+    invoke('note', { text: `hear shown n=${p.n} ms=${Math.round(performance.now() - t0)} at=${Date.now() % 864e5}: ${out}` });
+  }
+  busy = false;
+}
+function grow(p, out) {
+  const on = say.classList.contains('on') && say.classList.contains('ear'), old = on && line && line.n === p.n ? line.out : '';
+  if (!on) was.textContent = '';
+  else if (line && line.n !== p.n) was.textContent = tail(line.out);
+  // Прежние слова стоят на месте, новые проступают.
+  let same = 0;
+  while (same < old.length && old[same] === out[same]) same++;
+  if (same < out.length) same = out.lastIndexOf(' ', same) + 1;
+  const fresh = document.createElement('i'); fresh.textContent = out.slice(same);
+  txt.replaceChildren(out.slice(0, same), fresh); txt.classList.remove('old');
+  line = { n: p.n, out };
+  say.classList.remove('note', 'short'); say.classList.add('ear');
+  say.classList.toggle('wide', p.open || !!was.textContent || out.length > 64 || (on && say.classList.contains('wide')));
+  document.body.style.fontSize = Math.round(Math.min(34, Math.max(20, screen.height * 0.023)) * zoom) + 'px';
+  clearTimeout(hideTimer); hideTimer = setTimeout(hide, p.open ? 9000 : readFor(out) + 900);
+  appear();
+}
 if (T) {
+  T.event.listen('hear-text', (e) => hear(e.payload));
+  T.event.listen('live-wait', (e) => { if (e.payload !== 'foreign' || strange || !byEar()) return; strange = true; note('Говорят не по-английски, а перевожу я только с английского', 5000); });
   T.event.listen('live-text', (e) => next(e.payload));
   T.event.listen('live-clear', () => { job++; const left = readFor(txt.textContent) - (performance.now() - shownAt); clearTimeout(hideTimer); hideTimer = setTimeout(hide, Math.max(250, left)); });
   T.event.listen('live-side', (e) => { document.body.dataset.side = e.payload; });
   T.event.listen('live-size', (e) => { const was = zoom; zoom = e.payload || 1; document.body.style.fontSize = parseFloat(getComputedStyle(document.body).fontSize) / was * zoom + 'px'; });
-  T.event.listen('live-paused', (e) => { if (e.payload) hide(); });
-  T.event.listen('live-on', hello);      // «Другое место»: окно уже открыто
-  invoke('live_info').then((i) => { if (!i) return; key = !!i.key; document.body.dataset.side = i.side; if (job) return; if (i.last) next(i.last); else hello(); });
+  T.event.listen('live-paused', (e) => { if (e.payload) { forget(); hide(); } });
+  T.event.listen('live-on', () => { forget(); hello(); });      // «Другое место» или на слух: окно уже открыто
+  invoke('live_info').then((i) => { if (!i) return; key = !!i.key; document.body.dataset.side = i.side; if (job || line) return; if (i.last) next(i.last); else hello(); });
   T.event.listen('live-moved', (e) => moved(e.payload));
   T.event.listen('live-black', (e) => note('Вижу здесь только чёрный экран\n' + (e.payload ? 'Если игра уже идёт, включи в её настройках «окно без рамки»' : 'Субтитры уже идут, а перевода нет? Значит, это видео не даёт себя снимать'), 9000));
 }

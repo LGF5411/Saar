@@ -917,6 +917,9 @@ pub mod model;
 /// Диктовка: где кончилась фраза и разговор со слухом (чистая логика, тесты и на Linux).
 pub mod voice;
 
+/// Перевод на слух: где в речи без пауз кончаются предложения (чистая логика, тесты и на Linux).
+pub mod captions;
+
 /// Частые слова из словаря модели: похоже ли прочитанное на речь, и починка промахов распознавания.
 pub mod lexicon;
 
@@ -1080,6 +1083,8 @@ mod stub {
     pub struct Mic;
     impl Mic {
         pub fn open() -> Result<Self, voice::Deaf> { Err(voice::Deaf::None) }
+        pub fn speakers() -> Result<Self, voice::Deaf> { Err(voice::Deaf::None) }
+        pub fn moved(&self) -> bool { false }
         pub fn read(&self, _out: &mut Vec<f32>) -> Result<(), voice::Deaf> { Ok(()) }
     }
     pub fn typing_blocked() -> &'static str { "desktop" }

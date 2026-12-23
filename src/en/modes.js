@@ -204,8 +204,6 @@ function mdWeather() {
       <div class="md-two"><b>${word.charAt(0).toUpperCase() + word.slice(1)}</b>${today ? `<small>${deg(today.min)} … ${deg(today.max)}</small>` : ''}</div><span class="grow"></span>
       ${w.hours.slice(1, 5).map((h) => `<span class="md-hr"><small>${hourText(h.h)}</small>${icon(sky(h.code, h.day)[0], 18)}<b>${deg(h.t)}</b></span>`).join('')}</div>`, true);
 }
-const mdSubs = () => (S.live ? mdTile(['live-open'], 'subs', 'Live translation', 'Translating now', esc(S.live.app || 'open and stop'))
-  : mdTile(['live-move'], 'subs', 'Live translation', 'Subtitles, translated', 'select a spot on the screen'));
 function mdDay() {
   const d = S.day, bits = d ? [d.game >= 60 ? `games ${hmShort(d.game)}` : '', d.music >= 60 ? `music ${hmShort(d.music)}` : ''].filter(Boolean).map((x) => x.replace(/ /g, '\u00a0')) : [];
   return S.dayOff ? mdTile(['page', 'day'], 'chart', 'Today', 'Not counting', 'turn on your day in numbers')

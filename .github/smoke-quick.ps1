@@ -23,3 +23,6 @@ AltSpace; Start-Sleep 3; Press "live cap"; Start-Sleep 2; Shot "264-quick-captio
 Say "программы с live в имени: $((Get-StartApps | Where-Object { $_.Name -match 'live' }).Name -join ', ')"
 Say "layout: $(LastLog '^kbd lang') alive=$(-not $p.HasExited)"
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+# Вернуть английскую: следующая часть на этой машине печатает по-английски.
+& "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command { Set-WinUserLanguageList (New-WinUserLanguageList en-US) -Force }
+Start-Sleep 2
