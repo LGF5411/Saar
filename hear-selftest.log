@@ -1,0 +1,235 @@
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=Some(0.0)
+probe mic=[] muted=Some(false) clip_seq=0
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(512,384) rect=(132,0,0,0)
+ui: mood=calm
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=Some(Audio { volume: 100, muted: false, device: "CABLE Input (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{7818a02d-315c-4a19-a8bd-0d8a9f57c437}", name: "CABLE Input (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+bar on=false side=right room=60x20
+ui: started kind=timer stack=2
+ui: motion on=false windows-off=true chosen=null
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+ui: ui peripherals 0 Приёмник Logitech не найден
+probe media=None
+probe fullscreen=false cursor=Some((512, 384))
+ui: lyrics probe ok lines=21
+ui: mood=happy
+ui: rates ok 166
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"","game":0,"idle":93,"last":"","music":0,"off":false,"pc":0,"streak":93}
+ui: weather ok city=Утрехт t=7.3 code=3 hours=8 days=7 rainIn=null
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+--- hear ---
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=Some(0.0)probe mic=[] muted=Some(false) clip_seq=0
+
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,600) rect=(132,0,0,0)
+ui: mood=calm
+bar on=false side=right room=60x20
+ui: started kind=idle stack=0
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: rates ok 166
+ui: weather ok city=Утрехт t=7.3 code=3 hours=8 days=7 rainIn=null
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=Some(Audio { volume: 100, muted: false, device: "CABLE Input (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{7818a02d-315c-4a19-a8bd-0d8a9f57c437}", name: "CABLE Input (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 600))
+ui: lyrics probe ok lines=21
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-23","film":false,"first":"","game":0,"idle":100,"last":"","music":0,"off":false,"pc":0,"streak":100}
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: hello why=start key=2026-12-23
+probe stats=Stats { cpu: 20, core: 31, ram: 19, ram_used_gb: 3.0502052, ram_total_gb: 15.994869, gpu: None, down: 31661, up: 18992 }
+ui: mood=hello
+ui: hello shown weather=true reminders=0 mouse=false days=0
+ui: map {"open":[404,26],"claude":[217,26]}
+toasts error error 0x80070005
+hit: inside=true cursor=(536,26) rect=(324,0,375,50)
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:weather":[642,142],"page:day":[543,245],"claude-plan:n1798031970142":[303,333],"dismiss:n1798031970142":[627,333],"tab:n1798031970142":[82,394],"page:new":[132,394],"collapse":[600,394],"hide":[678,394]}
+ui: update checking 
+update: latest 0.43.0 newer=false size=5095171 sha256=true
+ui: update latest 0.43.0
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:weather":[642,142],"page:day":[543,245],"claude-plan:n1798031970142":[303,333],"dismiss:n1798031970142":[627,333],"tab:n1798031970142":[82,394],"page:new":[132,394],"collapse":[600,394],"hide":[678,394]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(759,333) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: mood=calm
+hit: inside=true cursor=(536,26) rect=(370,0,285,50)
+ui: mode=open kind=idle
+ui: open how=click page=home why=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+ui: page=screen
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"snip:area":[110,185],"snip:full":[218,185],"snip:text":[326,185],"snip:tr":[434,185],"snip:qr":[542,185],"snip:color":[650,185],"claude-shot":[630,267],"rec-audio":[538,339],"rec-start":[633,339],"page:new":[82,474],"collapse":[600,474],"hide":[678,474]}
+ui: page=subs
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"hear-get":[218,293],"live-move":[543,293],"hear-top":[590,363],"hear-top:1":[665,363],"page:new":[82,532],"collapse":[600,532],"hide":[678,532]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+words get ready
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"hear-hold":[218,293],"live-move":[543,293],"hear-top":[590,408],"hear-top:1":[665,408],"page:new":[82,577],"collapse":[600,577],"hide":[678,577]}
+ears get ready
+hotkey talk ctrl+alt+d ok
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"hear-go":[218,293],"live-move":[543,293],"hear-top":[590,363],"hear-top:1":[665,363],"page:new":[82,532],"collapse":[600,532],"hide":[678,532]}
+ui: mode=compact kind=idle
+hear place ear 195,476 635x230
+hear on
+ui: live island on app=ear
+hit: inside=false cursor=(60,560) rect=(364,0,295,50)
+ears ready ms=311
+ui: map {"open":[404,26],"claude":[257,26]}
+ui: words loaded ms=756
+words let go processes=8/8 memory=590 MB
+hear text n=1 ms=8144: Many people don't think about them as dinosaurs because they have feathers and can fly.
+ui: hear shown n=1 ms=58 at=48006585: Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать.
+ui: map {"open":[404,26],"claude":[257,26]}
+hear text n=2 ms=13108: Through the night, between 150 and 200 copies were made now known as Dunlap broadsides.
+ui: hear shown n=2 ms=59 at=48011550: В течение ночи от 150 до 200 экземпляров были сделаны теперь известными как Dunlap Broadsides.
+ui: map {"open":[404,26],"claude":[257,26]}
+hear text n=3 ms=19664: The Internet combines elements of both mass and interpersonal communication.
+ui: hear shown n=3 ms=41 at=48018088: Интернет сочетает в себе элементы как массовой, так и межличностной коммуникации.
+ui: map {"open":[404,26],"claude":[257,26]}
+hear text n=4 ms=23486: But there are a lot of things about those that still look like a dinosaur.
+ui: hear shown n=4 ms=40 at=48021909: Но есть много вещей о тех, которые все еще выглядят как динозавр.
+ui: map {"open":[404,26],"claude":[257,26]}
+hear text n=5 ms=30135: In some areas, boiling water for a minute is enough, in others several minutes are needed.
+ui: hear shown n=5 ms=48 at=48028566: В одних районах достаточно кипятка воды в течение минуты, в других нужны несколько минут.
+ui: map {"open":[404,26],"claude":[257,26]}
+hear text n=6 ms=35766: Blogs can also help improve student writing.
+ui: hear shown n=6 ms=29 at=48034177: Блоги также могут помочь улучшить письмо студентов.
+ui: map {"open":[404,26],"claude":[257,26]}
+hear text n=7 ms=38587: While students often begin their blog experience with sloppy grammar and spelling, the presence of an audience generally changes that.
+ui: hear shown n=7 ms=68 at=48037038: В то время как студенты часто начинают свой опыт блога с небрежной грамматики и правописания, присутствие аудитории обычно меняет это.
+ui: map {"open":[404,26],"claude":[257,26]}
+hear text n=8 ms=46842: In some areas, boiling water for a minute is enough and others several minutes are needed.
+ui: hear shown n=8 ms=43 at=48045268: В некоторых районах кипятка достаточно, а в других нужны несколько минут.
+ui: map {"open":[404,26],"claude":[257,26]}
+hit: inside=true cursor=(536,26) rect=(364,0,295,50)
+ui: mode=open kind=live
+ui: open how=click page=act why=live
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:8":[375,213],"live-copy:7":[375,299],"live-copy:6":[375,373],"live-copy:5":[375,439],"live-copy:4":[375,505],"live-copy:3":[375,570],"live-copy:2":[375,646],"live-copy:1":[375,721],"live-stop":[267,477],"hear-top:1":[530,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"page:new":[132,538],"collapse":[600,538],"hide":[678,538]}
+hear place ear-top 195,64 635x230
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:8":[375,213],"live-copy:7":[375,299],"live-copy:6":[375,373],"live-copy:5":[375,439],"live-copy:4":[375,505],"live-copy:3":[375,570],"live-copy:2":[375,646],"live-copy:1":[375,721],"live-stop":[271,477],"hear-top":[533,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"page:new":[132,538],"collapse":[600,538],"hide":[678,538]}
+ui: mode=compact kind=live
+hit: inside=false cursor=(732,538) rect=(364,0,295,50)
+ui: map {"open":[404,26],"claude":[257,26]}
+ui: map {"open":[404,26],"claude":[257,26]}
+hear text n=9 ms=63921: Through the night, between 150 and 200 copies were made, now known as Dunlap broadsides.
+ui: hear shown n=9 ms=49 at=48062354: В течение ночи было выпущено от 150 до 200 экземпляров, теперь известных как Dunlap Broadsides.
+ui: map {"open":[404,26],"claude":[257,26]}
+hit: inside=true cursor=(536,26) rect=(364,0,295,50)
+ui: mode=open kind=live
+ui: open how=click page=act why=live
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:9":[375,213],"live-copy:8":[375,282],"live-copy:7":[375,356],"live-copy:6":[375,429],"live-copy:5":[375,495],"live-copy:4":[375,561],"live-copy:3":[375,627],"live-copy:2":[375,702],"live-copy:1":[375,777],"live-stop":[271,477],"hear-top":[533,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"page:new":[132,538],"collapse":[600,538],"hide":[678,538]}
+hear place ear 195,476 635x230
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:9":[375,213],"live-copy:8":[375,282],"live-copy:7":[375,356],"live-copy:6":[375,429],"live-copy:5":[375,495],"live-copy:4":[375,561],"live-copy:3":[375,627],"live-copy:2":[375,702],"live-copy:1":[375,777],"live-stop":[267,477],"hear-top:1":[530,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"page:new":[132,538],"collapse":[600,538],"hide":[678,538]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[647,134],"live-copy:9":[375,213],"live-copy:8":[375,282],"live-copy:7":[375,356],"live-copy:6":[375,429],"live-copy:5":[375,495],"live-copy:4":[375,561],"live-copy:3":[375,627],"live-copy:2":[375,702],"live-copy:1":[375,777],"live-stop":[267,477],"hear-top:1":[530,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"page:new":[132,538],"collapse":[600,538],"hide":[678,538]}
+hear speakers ok
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:9":[375,213],"live-copy:8":[375,282],"live-copy:7":[375,356],"live-copy:6":[375,429],"live-copy:5":[375,495],"live-copy:4":[375,561],"live-copy:3":[375,627],"live-copy:2":[375,702],"live-copy:1":[375,777],"live-stop":[267,477],"hear-top:1":[530,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"page:new":[132,538],"collapse":[600,538],"hide":[678,538]}
+day now {"date":"2026-12-23","film":false,"first":"13:19","game":0,"idle":6,"last":"13:21","music":0,"off":false,"pc":120,"streak":221}
+hear text n=11 ms=90264: Many people don't think about them as dinosaurs because they have feathers and can fly.
+ui: hear shown n=11 ms=4 at=48088667: Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать.
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:11":[375,213],"live-copy:9":[375,291],"live-copy:8":[375,357],"live-copy:7":[375,431],"live-copy:6":[375,505],"live-copy:5":[375,570],"live-copy:4":[375,636],"live-copy:3":[375,702],"live-copy:2":[375,777],"live-stop":[267,477],"hear-top:1":[530,477],"live-zoom:-1":[612,477],"live-zoom:1":[673,477],"tab:live":[82,538],"page:new":[132,538],"collapse":[600,538],"hide":[678,538]}
+ui: mode=compact kind=live
+hit: inside=false cursor=(732,538) rect=(364,0,295,50)
+ui: map {"open":[404,26],"claude":[257,26]}
+live key ear on=true paused=false
+hear off lines=10 secs=94
+ui: map {"open":[404,26],"claude":[262,26]}
+live key ear on=false paused=false
+hear place ear 195,476 635x230
+hear on
+ui: live island on app=ear
+ui: map {"open":[404,26],"claude":[257,26]}
+ui: map {"open":[404,26],"claude":[257,26]}
+ui: map {"open":[404,26],"claude":[257,26]}
+foreground=Some(("Chrome_WidgetWin_1", false, true, false))
+foreground=Some(("Chrome_WidgetWin_1", true, false, false))
+fullscreen=true
+fullscreen exe=msedge.exe game=false
+ui: unseen=true
+media playing=true pos=50 dur=5360
+media track=("Saar hear film 1", "") app="MSEdge" art_bytes=None
+ui: lyrics 0 lines
+ui: mood=happy
+ui: map {"open":[380,26],"next":[527,26],"claude":[233,26]}
+hear text n=1 ms=40028: But there are a lot of things about birds that still look like a dinosaur.
+ui: hear shown n=1 ms=43 at=48133897: Но есть много вещей о птицах, которые все еще выглядят как динозавр.
+media none
+ui: mood=calm
+ui: map {"open":[404,26],"claude":[257,26]}
+hear text n=2 ms=45230: Many people don't think about them as dinosaurs because they have feathers and can fly.
+ui: hear shown n=2 ms=4 at=48139060: Многие люди не думают о них как о динозаврах, потому что у них есть перья и они могут летать.
+ui: map {"open":[404,26],"claude":[257,26]}
+hear text n=3 ms=51387: Through the night, between 150 and 200 copies were made now known as Dunlap broadsides.
+ui: hear shown n=3 ms=4 at=48145216: В течение ночи от 150 до 200 экземпляров были сделаны теперь известными как Dunlap Broadsides.
+ui: map {"open":[404,26],"claude":[257,26]}
+foreground=Some(("Notepad", false, true, false))
+fullscreen=false
+ui: unseen=false
+ui: game=false
+hit: inside=true cursor=(536,26) rect=(364,0,295,50)
+ui: map {"open":[404,26],"claude":[257,26]}
+ui: mode=open kind=live
+ui: open how=click page=act why=live
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"live-pause":[653,134],"live-copy:3":[380,213],"live-copy:2":[380,291],"live-copy:1":[380,357],"live-stop":[267,421],"hear-top:1":[530,421],"live-zoom:-1":[612,421],"live-zoom:1":[673,421],"tab:live":[82,482],"page:new":[132,482],"collapse":[600,482],"hide":[678,482]}
+ui: mode=compact kind=live
+hear off lines=3 secs=62
+hit: inside=false cursor=(399,421) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+ears closed
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: words rest
+hit: inside=true cursor=(536,26) rect=(370,0,285,50)
+ui: mode=open kind=idle
+ui: open how=click page=home why=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+ui: mode rest how=hand was=game
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[217,129],"mode:rest":[317,129],"mode-self":[390,129],"page:weather":[479,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"hear-go":[597,288],"page:free":[163,411],"page:scenes":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(732,583) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
