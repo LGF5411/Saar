@@ -39,13 +39,20 @@ pub struct Phrases {
     /// Сколько кадров тишины кончают фразу и сколько кадров в ней бывает.
     pause: usize,
     longest: usize,
+    /// Громче этого — не выбрасываем, даже если рядом говорили куда громче, дБ.
+    keep: f32,
 }
 
 impl Phrases {
     /// `pause` и `longest` — в секундах.
     pub fn new(pause: f32, longest: f32) -> Self {
         let frames = |secs: f32| (secs * RATE as f32) as usize / FRAME;
-        Self { sound: Vec::new(), loud: Vec::new(), past: Default::default(), pause: frames(pause), longest: frames(longest) }
+        Self { sound: Vec::new(), loud: Vec::new(), past: Default::default(), pause: frames(pause), longest: frames(longest), keep: 0.0 }
+    }
+
+    /// Не терять тихое: после взрыва в кино шёпот тоже речь. Тогда тишина — только то, что тише `db`, а паузы ищем как раньше.
+    pub fn keeping(self, db: f32) -> Self {
+        Self { keep: db, ..self }
     }
 
     pub fn push(&mut self, new: &[f32]) {
@@ -60,7 +67,7 @@ impl Phrases {
             }
         }
         // Пока молчат, держим только последние 0,4 с: с них начнётся слово.
-        if self.voiced(0, self.loud.len()) == 0 && self.loud.len() > 20 {
+        if self.sounds(0) == 0 && self.loud.len() > 20 {
             self.cut(self.loud.len() - 20);
         }
     }
@@ -83,7 +90,7 @@ impl Phrases {
 
     /// Что ещё договаривают: звук с начала фразы.
     pub fn open(&self) -> Option<&[f32]> {
-        (self.voiced(0, self.loud.len()) >= WORD).then_some(&self.sound[..])
+        (self.sounds(0) >= WORD).then_some(&self.sound[..])
     }
 
     /// Больше ничего не скажут: последняя фраза, если она есть. Здесь хватает и короткого тихого «да»: слушать просили нарочно.
@@ -98,7 +105,24 @@ impl Phrases {
 
     /// После стольких отсчётов от начала фразы больше не говорили.
     pub fn silent_after(&self, samples: usize) -> bool {
-        self.voiced((samples / FRAME).min(self.loud.len()), self.loud.len()) == 0
+        self.sounds((samples / FRAME).min(self.loud.len())) == 0
+    }
+
+    /// Выбросить начало фразы: эти слова уже услышаны. Ответ — сколько отсчётов выброшено.
+    pub fn skip(&mut self, samples: usize) -> usize {
+        self.cut((samples / FRAME).min(self.loud.len())).len()
+    }
+
+    /// Говорили ли после стольких отсчётов от начала фразы.
+    pub fn voice_after(&self, samples: usize) -> bool {
+        self.voiced((samples / FRAME).min(self.loud.len()), self.loud.len()) >= WORD
+    }
+
+    /// Замолчали: столько отсчётов от начала фразы до конца паузы — той её части, по которой видно, что это пауза.
+    pub fn hushed(&self) -> Option<usize> {
+        let line = self.line();
+        let still = self.loud.iter().rposition(|db| *db > line).map_or(0, |at| at + 1) + self.pause;
+        (still <= self.loud.len()).then_some(still * FRAME)
     }
 
     /// Насколько громко говорят сейчас, от 0 до 1, — для волны на капсуле. Тихий микрофон качает её так же, как громкий.
@@ -118,6 +142,12 @@ impl Phrases {
     fn voiced(&self, from: usize, to: usize) -> usize {
         let line = self.line();
         self.loud[from..to].iter().filter(|db| **db > line).count()
+    }
+
+    /// Сколько кадров с этого места — не тишина: голос или то, что велено беречь.
+    fn sounds(&self, from: usize) -> usize {
+        let line = self.line().min(self.keep);
+        self.loud[from..].iter().filter(|db| **db > line).count()
     }
 
     fn line(&self) -> f32 {
@@ -210,9 +240,14 @@ pub struct Heard {
 }
 
 impl Heard {
+    /// Когда кончилось последнее слово, мс. Его конец модель тянет в тишину, иногда на секунду, — поэтому не дольше, чем такое слово говорят.
+    pub fn end(&self) -> i64 {
+        self.words.last().map_or(0, |(from, to, word)| (*to).min(from + 120 + 70 * word.chars().count() as i64))
+    }
+
     /// Последнее слово договорено: после него в этом куске звука ещё что-то есть. Иначе модель могла услышать его обрывок.
     pub fn full(&self, samples: usize) -> bool {
-        self.words.last().is_none_or(|w| w.1 + 240 <= (samples * 1000 / RATE) as i64)
+        self.words.is_empty() || self.end() + 240 <= (samples * 1000 / RATE) as i64
     }
 }
 
@@ -235,10 +270,14 @@ impl Switch {
 impl Ears {
     /// Запустить. Слушать можно после `ready`. `gently` — уступать другим программам.
     pub fn open(dir: &Path, gently: bool) -> Result<Self, String> {
-        let program = EARS.checked(dir, 0)?;
+        Self::start(&EARS.checked(dir, 0)?, &dir.join(EARS.files[1].name), gently)
+    }
+
+    /// То же, но программа и модель названы прямо: так слух пробуют без Windows (examples/captions.rs).
+    pub fn start(program: &Path, model: &Path, gently: bool) -> Result<Self, String> {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get() / 2).clamp(2, 8);
         let mut cmd = Command::new(program);
-        cmd.arg(dir.join(EARS.files[1].name)).arg(threads.to_string());
+        cmd.arg(model).arg(threads.to_string());
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         #[cfg(windows)]
         {
@@ -419,10 +458,40 @@ mod tests {
 
     #[test]
     fn the_last_word_may_be_cut_off() {
-        let heard = |end: i64| Heard { text: "да".into(), words: vec![(0, end, "да".into())], ms: 0 };
-        assert!(heard(700).full(RATE), "после слова ещё 0,3 с звука");
-        assert!(!heard(900).full(RATE));
+        let heard = |from: i64, to: i64| Heard { text: "да".into(), words: vec![(from, to, "да".into())], ms: 0 };
+        assert!(heard(400, 700).full(RATE), "после слова ещё 0,3 с звука");
+        assert!(!heard(700, 900).full(RATE));
+        assert!(heard(200, 1000).full(RATE), "«да» не говорят 0,8 секунды: это уже тишина");
         assert!(Heard::default().full(RATE));
+    }
+
+    /// Подать звук, не забирая фраз: так слушают субтитры.
+    fn feed(p: &mut Phrases, parts: &[(f32, f32)]) {
+        parts.iter().for_each(|(secs, volume)| sound(*secs, *volume).chunks(640).for_each(|piece| p.push(piece)));
+    }
+
+    #[test]
+    fn a_whisper_after_a_bang_is_kept() {
+        let bang = [(3.0, 0.5), (0.5, 0.0), (1.0, 0.004)];
+        let mut p = Phrases::new(0.7, 20.0);
+        feed(&mut p, &bang);
+        let len = p.open().unwrap().len();
+        assert!(p.silent_after(len - RATE), "рядом с громким тихое похоже на тишину");
+        let mut p = Phrases::new(0.35, f32::MAX).keeping(-70.0);
+        feed(&mut p, &bang);
+        let len = p.open().unwrap().len();
+        assert!(!p.silent_after(len - RATE), "но выбрасывать его нельзя");
+    }
+
+    #[test]
+    fn a_pause_is_noticed_once() {
+        let mut p = Phrases::new(0.35, f32::MAX).keeping(-70.0);
+        feed(&mut p, &[(1.0, 0.0), (1.0, 0.2)]);
+        assert!(p.hushed().is_none());
+        feed(&mut p, &[(0.5, 0.0)]);
+        let at = p.hushed().unwrap();
+        feed(&mut p, &[(0.5, 0.0)]);
+        assert_eq!(p.hushed(), Some(at), "пауза та же, место то же");
     }
 
     #[test]
