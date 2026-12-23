@@ -10,5 +10,5 @@ $field = New-Object System.Windows.Forms.TextBox
 $field.Multiline = $true; $field.Dock = 'Fill'; $field.Font = New-Object System.Drawing.Font 'Segoe UI', 13
 $field.Add_TextChanged({ [IO.File]::WriteAllText($Out, $field.Text) })
 $form.Controls.Add($field)
-$form.Add_Shown({ $form.Activate(); $field.Focus() })
+$form.Add_Shown({ $field.Text = ' '; $field.Text = ''; $form.Activate(); $field.Focus() })      # первый вызов обработчика медленный — пусть будет сейчас
 [System.Windows.Forms.Application]::Run($form)

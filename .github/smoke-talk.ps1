@@ -53,7 +53,17 @@ function Release($keys) { $k = @($keys); for ($i = $k.Count - 1; $i -ge 0; $i--)
 $ctrlAltD = 0x11, 0x12, 0x44
 function Short { Press $ctrlAltD; Start-Sleep -Milliseconds 120; Release $ctrlAltD }
 $paper = "$env:TEMP\saar-field.txt"
-function Field { for ($i = 0; $i -lt 10 -and (Test-Path $paper); $i++) { try { return [IO.File]::ReadAllText($paper) } catch { Start-Sleep -Milliseconds 100 } }; return '' }
+# Поле пишет файл по букве и отстаёт от Saar: ждать, пока текст перестанет меняться.
+function Field {
+  $was = $null
+  for ($i = 0; $i -lt 60; $i++) {
+    $now = try { if (Test-Path $paper) { [IO.File]::ReadAllText($paper) } else { '' } } catch { $null }
+    if ($null -ne $now -and $now -ceq $was) { $same++ } else { $same = 0 }
+    if ($same -ge 4) { break }
+    $was = $now; Start-Sleep -Milliseconds 150
+  }
+  return "$was"
+}
 function LogText($line) { ($line -replace '^talk done .*? text=', '').Trim() }
 # Доля слов, услышанных верно: без знаков, больших букв и «ё».
 function Words($t) { @(($t.ToLower() -replace 'ё', 'е' -replace "[^\p{L}\p{N}' ]", ' ') -split '\s+' | Where-Object { $_ }) }
@@ -115,7 +125,7 @@ WaitLog '^hotkey talk ctrl\+alt\+d ok' 5 | Out-Null; Start-Sleep 1; Shot "342-ta
 # --- Держать и говорить: текст в обычном окне ---
 $form = Start-Process $ps5 -PassThru -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', '.github\talkform.ps1', '-Out', $paper
 for ($i = 0; $i -lt 60 -and -not [M]::Shown('Saar talk test'); $i++) { Start-Sleep -Milliseconds 500 }
-function InField { [M]::SetCursorPos(500, 640) | Out-Null; Start-Sleep -Milliseconds 400; Click; Start-Sleep -Milliseconds 400 }
+function InField { [M]::SetCursorPos(500, 640) | Out-Null; Start-Sleep -Milliseconds 400; Click; Start-Sleep -Milliseconds 200; Keys '^{END}' 0; Start-Sleep -Milliseconds 200 }      # щелчок мог попасть в сам текст
 InField
 # Микрофон закрыт — сказать об этом сразу и дать кнопку в «Параметры»; открыли — слушать без перезапуска Saar.
 if ([Snd]::Open() -eq '00000000') { Say "закрыть: $(MicRule 2)" }
@@ -171,7 +181,7 @@ Say "сайт: $t"; Must 'на сайте весь текст' ($text.Length -gt
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 
 # --- Печатать некуда: рабочий стол. Текст в буфере, рядом с капсулой — что с ним сделать ---
-$shell = New-Object -ComObject Shell.Application; $shell.MinimizeAll(); Start-Sleep 2; [M]::SetCursorPos(700, 500) | Out-Null; Click; Start-Sleep 1
+$shell = New-Object -ComObject Shell.Application; NoDialog; $shell.MinimizeAll(); Start-Sleep 2; [M]::SetCursorPos(700, 500) | Out-Null; Click; Start-Sleep 1
 Set-Clipboard 'old'; $line = Hold 'ru-3'; Start-Sleep -Milliseconds 700; Shot "351-talk-desktop"; Say "рабочий стол: $line"; Must 'некуда печатать' ($line -match 'put=desktop'); Must 'текст в буфере' ((Get-Clipboard -Raw) -eq (LogText $line))
 LogMark; Hover "drop:note"; Tap "drop:note" 1; WaitLog 'drop note kind=text' 4 | Out-Null; $shell.UndoMinimizeAll(); Start-Sleep 2
 
