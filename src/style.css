@@ -80,7 +80,7 @@ img { display: block; -webkit-user-drag: none; }
 #island[data-kind="alarm"] { --accent: var(--alarm); }
 #island[data-kind="rec"] { --accent: #ff6b61; }
 #island[data-kind="mini"] { --accent: var(--system); }
-#island[data-kind="mini"][data-app="claude"] { --accent: var(--claude); }
+#island[data-app="claude"] { --accent: var(--claude); }
 /* Под курсором капсула растёт на 1,5 px в каждую сторону при любой ширине (--w ставит layout): больше — и жидкий фильтр
    склеил бы её с кружками. Вне островка окно сквозное и не узнаёт, что мышь ушла, :hover залипает — тогда на html стоит away. */
 :where(html:not(.away)) #island[data-mode="compact"]:hover { scale: calc(1 + 3 / var(--w, 272)); }
@@ -1179,3 +1179,21 @@ button.telrow:active { scale: 0.98; }
 @keyframes in-key { 0%, 16%, 30%, 100% { translate: 0 0; box-shadow: 0 3px 0 #a9b2c9; } 21%, 25% { translate: 0 3px; box-shadow: 0 0 0 #a9b2c9; } }
 html.reduce-motion .in-scene * { animation: none; }
 html.reduce-motion .in-scene *::before { animation: none; }
+
+/* ---------- Claude зовёт сам (0.42) ---------- */
+/* Точка у жучка: есть непрочитанный зов; зовов несколько — число. Стоит на месте: в покое островок не рисует ничего. */
+#buddy::after {
+  content: attr(data-calls); position: absolute; top: -2px; right: -2px; min-width: 10px; height: 10px; box-sizing: border-box; border-radius: 8px;
+  background: var(--claude); box-shadow: 0 0 0 2px #000; color: #2a1408; font: 700 9.5px/13px "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; text-align: center;
+  scale: 0; transition: scale 0.4s var(--spring);
+}
+#buddy.calls::after { scale: 1; }
+#buddy.calls[data-calls]:not([data-calls=""])::after { min-width: 14px; height: 14px; padding: 0 3px; }
+.c-who { display: inline-block; max-width: 46%; font-weight: inherit; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }      /* первые слова ответа важнее длинного названия */
+.call-row { align-items: flex-start; }
+.call-row + .msgs { margin-top: 12px; }
+.art.bug-art.mine { color: var(--claude); }
+.call-text { margin-top: 3px; font-size: 14px; line-height: 1.42; color: var(--text); opacity: 0.88; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.call-from { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.msg > .mono .bug { display: block; }
+.msg > .mono:has(.bug) { color: var(--claude); background: none; }

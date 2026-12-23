@@ -29,6 +29,8 @@ struct Nap {
     in_game: bool,
     /// Память уже отдана.
     lean: bool,
+    /// Claude ещё пишет ответ (calls.rs) — пусть допишет.
+    busy: bool,
 }
 
 /// Идёт ли игра.
@@ -62,13 +64,28 @@ pub fn hide(window: &WebviewWindow) {
     let _ = AsRef::<tauri::Webview>::as_ref(window).hide();
     lean(window, true);
     let site = label.starts_with("mini-");
-    NAPS.lock().unwrap().insert(label.clone(), Nap { since: Instant::now(), draft: site, in_game: GAMING.load(Ordering::Relaxed), lean: !site });
+    NAPS.lock().unwrap().insert(label.clone(), Nap { since: Instant::now(), draft: site, in_game: GAMING.load(Ordering::Relaxed), lean: !site, busy: false });
     if site {
         let _ = window.eval_with_callback(DRAFT, move |answer| {
             if let Some(nap) = NAPS.lock().unwrap().get_mut(&label) {
                 nap.draft = answer.trim() != "false";
             }
         });
+    }
+    if window.label() == calls::WINDOW {
+        calls::watch(window.app_handle());
+    }
+}
+
+/// Окно спрятано и ждёт (не открыто и не закрыто совсем).
+pub fn napping(label: &str) -> bool {
+    NAPS.lock().unwrap().contains_key(label)
+}
+
+/// В окне ещё идёт дело — не закрывать и память не отбирать; кончилось — и минута до памяти, и полчаса до закрытия с начала.
+pub fn keep(label: &str, busy: bool) {
+    if let Some(nap) = NAPS.lock().unwrap().get_mut(label) {
+        *nap = Nap { since: Instant::now(), lean: false, busy, ..*nap };
     }
 }
 
@@ -82,7 +99,7 @@ pub fn show(window: &WebviewWindow) {
 
 /// Окно спрятано, но страница пусть живёт как есть (окно выделения: ему важно открыться сразу).
 pub fn idle(label: &str) {
-    NAPS.lock().unwrap().insert(label.to_string(), Nap { since: Instant::now(), draft: false, in_game: false, lean: true });
+    NAPS.lock().unwrap().insert(label.to_string(), Nap { since: Instant::now(), draft: false, in_game: false, lean: true, busy: false });
 }
 
 /// Окно снова нужно.
@@ -105,7 +122,7 @@ pub fn tick(app: &AppHandle, gaming: bool, busy: bool) {
     let test = std::env::var("SAAR_REST_TEST").ok().and_then(|secs| secs.parse().ok()).map(Duration::from_secs);
     if !busy {
         let wait = test.map_or(SITE_LEAN, |test| test / 3);
-        let due = NAPS.lock().unwrap().values_mut().filter(|nap| !nap.lean && nap.since.elapsed() > wait).map(|nap| nap.lean = true).count();
+        let due = NAPS.lock().unwrap().values_mut().filter(|nap| !nap.lean && !nap.busy && nap.since.elapsed() > wait).map(|nap| nap.lean = true).count();
         if due > 0 {
             let own = saar_sys::own_processes(std::process::id());
             selftest(format!("rest let go windows={due} processes={}/{}", saar_sys::let_go(&own), own.len()));
@@ -115,7 +132,7 @@ pub fn tick(app: &AppHandle, gaming: bool, busy: bool) {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(label, nap)| !nap.draft && nap.since.elapsed() > test.unwrap_or(limit(label, gaming, nap.in_game)))
+        .filter(|(label, nap)| !nap.draft && !nap.busy && nap.since.elapsed() > test.unwrap_or(limit(label, gaming, nap.in_game)))
         .map(|(label, _)| label.clone())
         .collect();
     if !due.is_empty() {

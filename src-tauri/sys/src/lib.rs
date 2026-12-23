@@ -51,6 +51,24 @@ pub struct Toast {
     pub at: i64,
 }
 
+impl Toast {
+    /// Это зовёт Claude — его программа для Windows (обычный установщик или Microsoft Store). Сайт claude.ai в браузере так не узнать:
+    /// адрес сайта под уведомлением Windows другим программам не показывает.
+    pub fn from_claude(&self) -> bool {
+        let id = self.aumid.to_lowercase();
+        id.starts_with("claude_") || id.contains("anthropic") || self.app.trim().eq_ignore_ascii_case("claude")
+    }
+}
+
+/// Какой программе принадлежит имя для уведомлений (AppUserModelID): у окон ищем её файл.
+pub fn notifier_exe(aumid: &str) -> String {
+    let id = aumid.to_lowercase();
+    if id.starts_with("claude_") || id.contains("anthropic") {
+        return "claude.exe".into();
+    }
+    if id.ends_with(".exe") { id } else { id + ".exe" }
+}
+
 /// Временный файл идущей загрузки браузера → имя будущего файла.
 /// Chrome, Edge и другие на Chromium пишут «имя.crdownload» (а до выбора имени — «Unconfirmed 123.crdownload»),
 /// Firefox — «имя.part», Opera — «имя.opdownload». None — это не загрузка.
@@ -839,6 +857,9 @@ pub mod bios;
 /// «Разбор игры»: замеры за всю игру и во что она упиралась (чистая логика, тесты и на Linux).
 pub mod session;
 
+/// Дописал ли Claude, пока его окно закрыто.
+pub mod reply;
+
 /// Кто занял весь экран: игра, фильм или только система (чистая логика, тесты и на Linux).
 pub mod who;
 pub use who::{Full, Who};
@@ -1026,6 +1047,7 @@ mod stub {
     pub fn foreground_pid() -> Option<u32> { None }
     pub fn process_path(_pid: u32) -> Option<String> { None }
     pub fn foreground_path() -> Option<String> { None }
+    pub fn claude_in_front() -> bool { false }
     pub fn app_name(path: &str) -> String { path.rsplit(['\\', '/']).next().unwrap_or(path).trim_end_matches(".exe").to_string() }
     pub fn idle_ms() -> u32 { 0 }
     pub fn local_time() -> [u32; 5] {
@@ -1155,6 +1177,20 @@ pub use stub::*;
 #[cfg(test)]
 mod tests {
     use super::Shot;
+
+    #[test]
+    fn claude_is_known_by_its_notifications() {
+        let from = |aumid: &str, app: &str| super::Toast { aumid: aumid.into(), app: app.into(), title: "Claude".into(), ..Default::default() }.from_claude();
+        assert!(from("com.squirrel.AnthropicClaude.claude", "Claude"));
+        assert!(from("Claude_pzs8sxrjxfjjc!Claude", "Claude"));
+        // друг пишет про Claude, похожее имя
+        assert!(!from("Telegram.TelegramDesktop", "Telegram Desktop"));
+        assert!(!from("Monet.App", "Claude Monet"));
+        assert_eq!(super::notifier_exe("com.squirrel.AnthropicClaude.claude"), "claude.exe");
+        assert_eq!(super::notifier_exe("Claude_pzs8sxrjxfjjc!Claude"), "claude.exe");
+        assert_eq!(super::notifier_exe("Chrome"), "chrome.exe");
+        assert_eq!(super::notifier_exe("Spotify.exe"), "spotify.exe");
+    }
 
     fn dib(w: i32, h: i32, bits: u16, compression: u32, masks: Option<[u32; 3]>, pixels: &[u8]) -> Vec<u8> {
         let mut b = Vec::new();

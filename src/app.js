@@ -32,7 +32,7 @@ const GROUPS = [
 // Страницы без своей подвкладки подсвечивают ту, из которой в них попадают.
 const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home', checkup: 'game', play: 'game', report: 'settings' };
 const groupOf = (page) => GROUPS.find((g) => g[3].some((x) => x[0] === (PAGE_AS[page] || page))) || null;
-const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, tel: 316, call: 132, live: 236 };
+const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, tel: 316, call: 132, live: 236, claude: 416 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
 // Сервисы, которые удобно держать в мини-окне (предлагаются при добавлении в док).
@@ -104,6 +104,7 @@ const S = {
   kbd: null, dls: [], screens: null,
   // Сообщения мессенджеров (уведомления Windows): включено ли, что ответил Windows, последние — только в памяти.
   msgOn: store.get('msgOn', false), msgAccess: '', msgs: [], msgMute: store.get('msgMute', []),
+  callsOn: store.get('callsOn', false), calls: [], callsHeld: 0,      // Claude зовёт сам (calls.js): включено ли, непрочитанные зовы, сколько пришло за игру или созвон
   // Перерывы: жучок мягко зовёт размяться после стольких минут за компьютером без перерыва.
   breakOn: store.get('breakOn', true), breakEvery: store.get('breakEvery', 60),
   // Сценарии (0.31): что Saar делает сам — игра, вечер, фокус, созвон; включено каждое отдельно.
@@ -1860,11 +1861,12 @@ function msgSub() {
 function msgEnable(on) {
   S.msgOn = on; store.set('msgOn', on);
   if (!on) { S.msgs = []; S.notices = S.notices.filter((n) => n.key !== 'msg'); }
-  invoke('toasts_enable', { on }).then((a) => { S.msgAccess = a || ''; invoke('note', { text: `msg enable on=${on} access=${S.msgAccess}` }); render(); }).catch(() => {});
-  render();
+  toastsEnable(); render();
 }
 listen('toast', (e) => {
-  const m = e.payload; if (!m || S.msgMute.includes(m.aumid)) return;
+  const m = e.payload; if (!m) return;
+  if (m.claude && S.callsOn) return callIn({ id: m.id, from: 'app', aumid: m.aumid, title: m.title || '', body: m.body || '', at: m.at });
+  if (S.msgMute.includes(m.aumid)) return;
   S.msgs = [m, ...S.msgs.filter((x) => x.id !== m.id)].slice(0, 30);
   const why = holdWhy();      // игра, запись, фокус, созвон — молча в список; потом одной строкой
   if (why) { S.held++; invoke('note', { text: `msg held why=${why} n=${S.held} app=${m.app}` }); render(); return; }
@@ -1873,6 +1875,7 @@ listen('toast', (e) => {
 });
 listen('toast-gone', (e) => {
   const gone = e.payload || [];
+  callsSeen((c) => gone.includes(c.id));
   S.msgs = S.msgs.filter((m) => !gone.includes(m.id));
   if (!S.msgs.length) S.notices = S.notices.filter((n) => n.key !== 'msg');
   render();
@@ -2250,7 +2253,7 @@ function sceneTick() {
   if (why !== holdWas) {
     const was = holdWas;
     holdWas = why; S.hold = why;
-    if (was) holdEnd(was);
+    if (was) { holdEnd(was); callsHoldEnd(was); }
     if (why) invoke('note', { text: `msg hold why=${why}` });
   }
   if (Date.now() - gameAt >= 3000) { gameAt = Date.now(); gameWatch(); }
@@ -2314,6 +2317,7 @@ function used(key) {
   S.used[key] = Date.now(); store.set('used', S.used);
 }
 const HINTS = [
+  { id: 'calls', used: 'calls', when: () => !S.callsOn && claudeHere(), ic: 'chat', title: 'Claude может позвать сам', text: 'Ответил или ждёт тебя — жучок помашет, рядом первые слова и «Открыть». Проверять чат не нужно', try: 'Включить', run: () => callsEnable(true) },
   { id: 'quick', used: 'quick', ic: 'search', title: 'Alt + Пробел — быстрая строка', text: 'Таймер, расчёт, перевод, программы и «claude …» прямо с клавиатуры. Набери «?» — покажет всё, что она умеет', try: 'Открыть строку', run: () => quickOpen('?') },
   { id: 'files', used: 'files', ic: 'folder', title: 'Любой файл — за пару букв', text: 'Alt+Пробел и часть имени: стрелка вниз и Enter откроют, а мышью файл можно утащить прямо в чат' },
   { id: 'places', used: 'places', ic: 'windows', title: 'Окна сами встанут по местам', text: 'Расставь их один раз и назови место: «учёба», «работа», «игра». Дальше хватит одного слова в строке', try: 'Попробовать', run: () => { go('places'); setMode('open'); } },
@@ -2351,7 +2355,7 @@ function hintCheck() {
   // Не перебивать: игра, запись, ждущие сообщения, сработавший таймер, капля, сообщение в капсуле.
   if (S.game || S.rec || S.mode !== 'compact' || holdWhy() || S.notices.some((n) => !n.quiet || S.current === n.id) || S.timers.some((t) => t.done) || S.drop || S.toast) return;
   if (!sceneTest) usedBefore();
-  const hint = HINTS.find((x) => !S.used[x.used] && !S.hintsSeen.includes(x.id));
+  const hint = HINTS.find((x) => !S.used[x.used] && !S.hintsSeen.includes(x.id) && (!x.when || x.when()));
   if (!hint) return;
   store.set('hintDay', key);
   S.hintsSeen = [...S.hintsSeen, hint.id]; store.set('hintsSeen', S.hintsSeen);
@@ -3068,7 +3072,7 @@ function signature(list, cur) {
     JSON.stringify(S.sc), S.gameExe && (S.gameClose[S.gameExe] || []).join(), S.gamePower, S.gameSess && [S.gameSess.exe, S.gameSess.closed.length, S.gameSess.left.length], S.gameBack && S.gameBack.length,
     S.eve && [S.eve.on, S.eve.manual, S.eve.done, S.eve.none, Object.keys(S.eve.last || {}).length], S.eveBri, S.eveFrom, S.hold, S.held, S.callApp, callNow(), S.quietErr, S.hintsOn,
     S.fresh && [S.fresh.at, S.fresh.acts.map((a) => a.id).join()], S.callSkip.length, S.page === 'scenes' && focusNow() && Math.round(leftOf(focusNow()) / 60000), S.timers.map((t) => t.focus),
-    mixSig(), duckSig(), liveSig(), coachSig(), placesSig(), introSig(),
+    mixSig(), duckSig(), liveSig(), coachSig(), placesSig(), introSig(), callsSig(),
     S.freeOn, freeBusy, S.free.at, freeNow().map((g) => g.id + (S.freeGot[g.id] ? 1 : 0)), freeSoon().length, S.page === 'free' && Math.floor(Date.now() / 60e3), nyStage(), nyEve(),
     S.tel.state, S.tel.link, S.tel.why, S.telNear.map((n) => n.name + n.on), S.telMore, S.telBusy, S.telMsg, S.telGot.length, S.telIn && [S.telIn.id, S.telIn.n], S.telTexts, Object.keys(S.telTook).length,
   ]);
@@ -3112,7 +3116,7 @@ function render() {
       : cur ? cur.kind : 'idle';
     S.side = miniBar ? cur : nextOf(list, cur);    // кто сидит в кружке справа
     island.dataset.kind = S.kind === 'notice' ? 'system' : S.kind;
-    island.dataset.app = S.kind === 'mini' ? S.mini.id : '';
+    island.dataset.app = S.kind === 'mini' ? S.mini.id : S.kind === 'notice' && cur.n.key === 'claude' ? 'claude' : '';
     const keep = card.querySelector('.scroll');
     const scrollTop = keep ? keep.scrollTop : 0;
     const was = card.querySelector('.body.tall');        // длинная страница: та же — прокрутка остаётся на месте
@@ -3137,6 +3141,9 @@ function render() {
     if (dropNow != null && dropNow !== dropShown) { droplet.innerHTML = dropNow; dropShown = dropNow; }
     droplet.setAttribute('aria-hidden', String(!(S.drop && S.mode === 'compact')));
     buddy.classList.toggle('lit', S.mini.id === 'claude');
+    buddy.dataset.calls = S.calls.length > 1 ? S.calls.length : '';
+    buddy.classList.toggle('calls', S.calls.length > 0);
+    buddy.setAttribute('aria-label', S.calls.length ? 'Claude зовёт: открыть' : 'Открыть или закрыть Claude');
     update(list, cur);        // сначала цифры, потом замер размеров
     layout(list);
     if (bodyTop) { const b = card.querySelector('.body.tall'); if (b) b.scrollTop = bodyTop; }
@@ -3222,6 +3229,8 @@ function compactHTML(cur) {
     ic = bugIcon(18, 'hello'); label = esc(cur.n.title); val = icon('chev', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'hint') {
     ic = bugIcon(18, 'curious'); label = esc(cur.n.title); val = icon('info', 16);
+  } else if (cur.kind === 'notice' && cur.n.key === 'claude') {
+    [ic, label, val] = callCapsule(cur.n);
   } else if (cur.kind === 'notice' && cur.n.key === 'msg' && cur.n.held && S.msgs[0]) {
     ic = msgLogo(S.msgs[0]) || icon('bell'); label = `${esc(cur.n.title)} <span>· ${esc(S.msgs[0].app)}</span>`; val = icon('info', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'msg' && S.msgs[0]) {
@@ -3308,6 +3317,7 @@ function pageAct(cur) {
   if (cur.kind === 'call') return pageCall();
   if (cur.kind === 'live') return pageLive();
   if (cur.kind === 'notice' && cur.n.key === 'msg') return pageMsgs(cur);
+  if (cur.kind === 'notice' && cur.n.key === 'claude') return pageCalls();
   if (cur.kind === 'notice' && cur.n.key === 'game-over') return pageGameOver(cur);
   if (cur.kind === 'notice' && cur.n.key === 'hint') return pageHint(cur);
   if (cur.kind === 'notice' && cur.n.key === 'free') return pageFree();
@@ -3577,6 +3587,7 @@ function pageSettings() {
     ${introSets()}
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок<small>или колесом мыши над островком: вверх — спрятать, вниз — раскрыть</small></span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
     <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
+    ${callsSet()}
     <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы, «claude …»<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('translate', 18)}<span class="grow">Перевод с экрана: выдели текст — перевод появится рядом<small>${!S.trKey ? 'клавиша выключена · переводи из «Экрана» или словом «перевод» в строке' : S.trHot === false ? 'Ctrl + Alt + T занята другой программой · переводи из «Экрана» или словом «перевод» в строке' : 'и в играх в окне без рамки · Enter — скопировать, Esc — закрыть'}</small></span>${key('Ctrl')}${key('Alt')}${key('T')}<button class="switch ${S.trKey ? 'on' : ''}" data-a="tr-key" role="switch" aria-checked="${S.trKey}" aria-label="Клавиша перевода с экрана"><i></i></button></div>
     ${filesSet()}
@@ -3808,7 +3819,7 @@ function layout(list = stack()) {
     island.style.width = ''; island.style.height = '';
     rect = S.game ? [0, 0, 0, 0] : [(WIN_W - 120) / 2, 0, 120, 16];      // в игре клики проходят насквозь
   } else {
-    w = S.kind === 'idle' && nyEve() ? WIDTH.idleNy : S.kind === 'idle' && S.weather ? WIDTH.idleWeather : WIDTH[S.kind] || WIDTH.idle;
+    w = S.kind === 'idle' && nyEve() ? WIDTH.idleNy : S.kind === 'idle' && S.weather ? WIDTH.idleWeather : S.kind === 'notice' && island.dataset.app ? WIDTH.claude : WIDTH[S.kind] || WIDTH.idle;
     island.style.width = w + 'px'; island.style.height = ''; island.style.setProperty('--w', w);
     // Слева — значок Claude, справа — кружок задачи или капля с действиями; вся группа остаётся по центру.
     // Зазор 11 px: при меньшем «жидкий» фильтр склеивает соседей и в покое.
@@ -4271,6 +4282,9 @@ const actions = {
   },
   'msg-unmute': () => { S.msgMute = []; store.set('msgMute', []); render(); },
   'msg-on': () => msgEnable(!S.msgOn),
+  'calls-on': () => callsEnable(!S.callsOn),
+  'call-open': (v) => callOpen(v),
+  'call-read': () => { callsSeen(() => true); setMode('compact'); },
   'msg-settings': () => invoke('launch_app', { path: 'ms-settings:privacy-notifications' }),
   // Сценарии (Система → Сценарии).
   scene: (v) => {
@@ -4364,7 +4378,7 @@ const actions = {
   'm-next': () => invoke('media_control', { action: 'next' }),
   'm-toggle': () => { if (S.media) { S.media.playing = !S.media.playing; render(); } invoke('media_control', { action: 'toggle' }); },
   'm-open': () => { invoke('focus_app', { app: S.media ? S.media.app : '' }); setMode('compact'); },
-  claude: () => { petMood = petMood === 'wink' ? 'love' : 'wink'; petUntil = Date.now() + 2400; showMood(); openMini(CLAUDE); },
+  claude: () => { if (S.calls.length) return callOpen(); petMood = petMood === 'wink' ? 'love' : 'wink'; petUntil = Date.now() + 2400; showMood(); openMini(CLAUDE); },
   // Claude рядом: рассказать о дне, спланировать утро, показать кусок экрана.
   'claude-day': (v) => { const text = dayStory((S.day && S.day.date) || dayKey()); if (!text) return; if (v) actions.dismiss(v); tellClaude(text, 'day'); },
   'claude-plan': (v) => { if (v) actions.dismiss(v); tellClaude(morningStory(), 'plan'); },
@@ -4544,6 +4558,9 @@ window.addEventListener('blur', () => {
 });
 listen('files-more', filesMore);
 listen('places', (e) => plStep(e.payload || {}));
+listen('claude-done', (e) => callDone(e.payload || {}));      // Claude зовёт сам — calls.js
+listen('claude-writing', callOffer);
+listen('claude-seen', () => callsSeen((c) => c.from === 'app'));
 listen('mic', (e) => {
   const was = S.mic.apps || [], apps = e.payload.apps || [];
   S.mic = { app: apps.includes(S.callApp) ? S.callApp : apps[0] || null, apps, muted: e.payload.muted };
@@ -4553,7 +4570,7 @@ listen('mic', (e) => {
   render();
 });
 listen('stats', (e) => { S.stats = e.payload; watchStats(S.stats); render(); });
-listen('mini', (e) => { S.mini = e.payload || { id: null, title: null, full: false }; render(); });
+listen('mini', (e) => { S.mini = e.payload || { id: null, title: null, full: false }; if (S.mini.id === 'claude') callsSeen((c) => c.from === 'mini'); render(); });
 listen('toggle-hide', () => setMode(S.mode === 'hidden' ? 'compact' : 'hidden'));
 listen('show', () => { if (S.mode === 'hidden') setMode('compact'); });
 
@@ -4697,7 +4714,7 @@ setInterval(loadWeather, 15 * 60e3);
   freeStart();
   ckStart();
   if (!T) telDemoStart();
-  if (S.msgOn && T) msgEnable(true);
+  if ((S.msgOn || S.callsOn) && T) toastsEnable();
   introStart(!!(boot && boot.firstRun) || (!T && qs.has('intro')));
   langBack();
   // Первое включение за день: Saar запустился вместе с Windows — поздороваться (если сегодня ещё не здоровался).

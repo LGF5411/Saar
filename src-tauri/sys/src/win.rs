@@ -31,7 +31,7 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount, GetTickCount64};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, SendInput, INPUT, INPUT_MOUSE, LASTINPUTINFO};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
     PROCESS_QUERY_LIMITED_INFORMATION,
@@ -308,6 +308,13 @@ fn bring_forward(hwnd: HWND) {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
         let _ = SetForegroundWindow(hwnd);
+        // Windows пускает вперёд только того, кому достался последний ввод, а нажатие на островок достаётся его странице —
+        // другому процессу. Пустое движение мыши (на ноль точек) делает последним сам Saar, и окно выходит вперёд.
+        if GetForegroundWindow() != hwnd {
+            let still = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
+            SendInput(&[still], std::mem::size_of::<INPUT>() as i32);
+            let _ = SetForegroundWindow(hwnd);
+        }
     }
 }
 
@@ -356,10 +363,7 @@ pub fn focus_app(aumid: &str) {
     if aumid.is_empty() {
         return;
     }
-    let mut exe = aumid.to_lowercase();
-    if !exe.ends_with(".exe") {
-        exe.push_str(".exe");
-    }
+    let exe = crate::notifier_exe(aumid);
     match app_windows().into_iter().find(|(_, path)| exe_name(path) == exe) {
         Some((hwnd, _)) => bring_forward(hwnd),
         // Программа из магазина: открыть её через список приложений Windows.
@@ -808,6 +812,11 @@ pub fn ocr_best(shot: &Shot) -> Option<(String, String)> {
 /// Полный путь программы на переднем плане: из него — название для «Дня в цифрах».
 pub fn foreground_path() -> Option<String> {
     process_path(foreground_pid()?)
+}
+
+/// Программа Claude сейчас перед глазами.
+pub fn claude_in_front() -> bool {
+    foreground_path().is_some_and(|path| exe_name(&path) == "claude.exe")
 }
 
 /// Чьё окно на переднем плане: номер процесса.
