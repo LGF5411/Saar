@@ -302,12 +302,19 @@ pub(crate) fn exe_name(path: &str) -> String {
     path.rsplit('\\').next().unwrap_or("").to_lowercase()
 }
 
-fn bring_forward(hwnd: HWND) {
+fn to_front(hwnd: HWND) {
     unsafe {
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
         let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+/// Открыть чужое окно по нажатию на островке: «Открыть», «Плеер», значок в доке.
+fn bring_forward(hwnd: HWND) {
+    to_front(hwnd);
+    unsafe {
         // Windows пускает вперёд только того, кому достался последний ввод, а нажатие на островок достаётся его странице —
         // другому процессу. Пустое движение мыши (на ноль точек) делает последним сам Saar, и окно выходит вперёд.
         if GetForegroundWindow() != hwnd {
@@ -323,13 +330,14 @@ pub fn foreground_window() -> isize {
     unsafe { GetForegroundWindow().0 as isize }
 }
 
-/// Вернуть фокус окну, если оно ещё живо.
+/// Вернуть фокус окну, если оно ещё живо. Без пустого движения мыши: впереди сейчас сам Saar, и так пустят. А окно бывает
+/// игрой — выдуманному вводу в ней не место; и новое окно той же программы после него открылось бы позади остальных.
 pub fn activate_window(hwnd: isize) {
     let hwnd = HWND(hwnd as _);
     if hwnd.0.is_null() || !unsafe { IsWindow(hwnd) }.as_bool() {
         return;
     }
-    bring_forward(hwnd);
+    to_front(hwnd);
 }
 
 /// Поднять окно над остальными «поверх всех», не забирая фокус. Повторное always_on_top(true) этого не делает:

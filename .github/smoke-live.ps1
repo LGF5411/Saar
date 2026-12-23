@@ -86,8 +86,8 @@ LogMark; New-Item "$root\grow.txt" -ItemType File | Out-Null
 Say "the window grew: $(WaitLog 'live resized' 12) $(LastLog 'live resized')"; Say "reads there: $(WaitLog 'ui: live shown' 14)"; Start-Sleep 1; Full "231d-live-grown"
 LogMark; Remove-Item "$root\grow.txt"; Say "the window shrank: $(WaitLog 'live resized' 12) $(LastLog 'live resized')"; Say "reads there: $(WaitLog 'ui: live shown' 14)"; Full "231e-live-shrunk"
 "--- film grow" | Out-File -Append -Encoding utf8 shots\film.txt; Get-Content film.log -Encoding utf8 | Out-File -Append -Encoding utf8 shots\film.txt
-# Новое окно вперёд щелчком, как это делает человек: на базе Windows 10 вперёд иногда выходит «Блокнот», и Saar справедливо ждёт.
-LogMark; Stop-Process -Id $film.Id -Force; Film 'subs' '0 0 900 560'; [M]::SetCursorPos(450, 200) | Out-Null; Click; Start-Sleep -Milliseconds 300; [M]::SetCursorPos(60, 700) | Out-Null
+# Без щелчка: новое окно той же программы выходит вперёд само. Перестало выходить — Saar после выделения отправил ввод от себя (activate_window).
+LogMark; Stop-Process -Id $film.Id -Force; Film 'subs' '0 0 900 560'
 Say "another size: $(WaitLog 'live resized' 12) $(LastLog 'live resized')"; Say "reads there: $(WaitLog 'ui: live shown' 14)"; LogMark; Hotkey 0x54 -shift; WaitLog 'live off' 6 | Out-Null
 # Угаданное место запомнилось: в окне этого размера хватит клавиши. Вместо кино чернота — подсказать; субтитры поверх неё — перевести.
 Stop-Process -Id $film.Id -Force; Film 'black' '0 0 900 560'; [M]::SetCursorPos(450, 200) | Out-Null; Click; Start-Sleep 1; [M]::SetCursorPos(60, 700) | Out-Null
