@@ -911,8 +911,11 @@ pub mod live;
 /// Снимок для распознавания: размер и буквы отдельно от пёстрого фона.
 pub mod look;
 
-/// Переводчик на самом ПК: файлы модели — скачать, проверить, отдать движку.
+/// Модели на самом ПК — переводчик и слух: скачать, проверить, отдать движку.
 pub mod model;
+
+/// Диктовка: где кончилась фраза и разговор со слухом (чистая логика, тесты и на Linux).
+pub mod voice;
 
 /// Частые слова из словаря модели: похоже ли прочитанное на речь, и починка промахов распознавания.
 pub mod lexicon;
@@ -935,6 +938,15 @@ pub use calm::{let_go, main_monitor, own_processes, own_usage, own_work, thrift,
 mod wall;
 #[cfg(windows)]
 pub use wall::{adapters, phone_wall, phone_wall_open};
+
+#[cfg(windows)]
+mod mic;
+#[cfg(windows)]
+pub use mic::Mic;
+#[cfg(windows)]
+mod keys;
+#[cfg(windows)]
+pub use keys::{enter_pressed, keys_free, type_text, typing_blocked};
 
 #[cfg(windows)]
 mod rec;
@@ -1065,6 +1077,15 @@ mod stub {
     pub fn place_window(_hwnd: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
     pub fn set_clipboard_text(_text: &str) -> bool { false }
     pub fn mics_in_use() -> Vec<String> { Vec::new() }
+    pub struct Mic;
+    impl Mic {
+        pub fn open() -> Result<Self, voice::Deaf> { Err(voice::Deaf::None) }
+        pub fn read(&self, _out: &mut Vec<f32>) -> Result<(), voice::Deaf> { Ok(()) }
+    }
+    pub fn typing_blocked() -> &'static str { "desktop" }
+    pub fn keys_free() -> bool { true }
+    pub fn enter_pressed() -> bool { false }
+    pub fn type_text(_hwnd: isize, _text: &str) -> bool { false }
     pub fn mic_muted() -> Option<bool> { None }
     pub fn mic_toggle() -> Option<bool> { None }
     pub fn round_corners(_hwnd: isize, _width: i32, _height: i32, _radius: i32) {}

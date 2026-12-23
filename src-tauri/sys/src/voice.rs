@@ -1,0 +1,424 @@
+//! Речь в текст на самом ПК: где в звуке кончилась фраза и разговор со слухом — программой saar-voice (ветка voice).
+//! Она отдельная: пока никто не диктует, её нет, и модель (386 МБ памяти) ничего не занимает.
+use crate::model::{Model, Piece};
+use crate::say;
+use serde::Deserialize;
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+/// Таким звук понимает модель: один канал, столько отсчётов в секунду.
+pub const RATE: usize = 16_000;
+
+/// Программа и модель из выпуска voice-1. Модель — NVIDIA Parakeet, доученная Moondream (CC-BY-4.0), программа — transcribe.cpp (MIT).
+pub const EARS: Model = Model {
+    from: "https://github.com/LGF5411/Saar/releases/download/voice-1/",
+    files: &[
+        Piece { name: "saar-voice.exe", size: 4_664_832, sha256: "5140f02fe58f05739c0309b44d808a486860f18cc5c0294913f7b65b296a1822" },
+        Piece { name: "parakeet-ultra-Q4_K_M.gguf", size: 486_280_096, sha256: "c69b7a5f9071a7afd8a1818ef7ae542c386c4b01ed0cac380c19a99947646bf9" },
+    ],
+};
+
+/* ---------- фразы ---------- */
+
+/// Кадр, у которого меряется громкость: 20 мс.
+const FRAME: usize = RATE / 50;
+/// По стольким последним кадрам видно, какая здесь тишина и какой голос: 8 секунд.
+const LOOK_BACK: usize = 400;
+/// Меньше стольких кадров голоса — щелчок или вздох, а не слово.
+const WORD: usize = 8;
+
+/// Режет поток речи на фразы по паузам. Тишину не копит; говорят без передышки — режет в самом тихом месте.
+pub struct Phrases {
+    sound: Vec<f32>,
+    /// Громкость каждого кадра в `sound`, дБ.
+    loud: Vec<f32>,
+    /// То же за последние секунды, вместе с тем, что уже отдано.
+    past: std::collections::VecDeque<f32>,
+    /// Сколько кадров тишины кончают фразу и сколько кадров в ней бывает.
+    pause: usize,
+    longest: usize,
+}
+
+impl Phrases {
+    /// `pause` и `longest` — в секундах.
+    pub fn new(pause: f32, longest: f32) -> Self {
+        let frames = |secs: f32| (secs * RATE as f32) as usize / FRAME;
+        Self { sound: Vec::new(), loud: Vec::new(), past: Default::default(), pause: frames(pause), longest: frames(longest) }
+    }
+
+    pub fn push(&mut self, new: &[f32]) {
+        self.sound.extend_from_slice(new);
+        while (self.loud.len() + 1) * FRAME <= self.sound.len() {
+            let at = self.loud.len() * FRAME;
+            let db = decibels(&self.sound[at..at + FRAME]);
+            self.loud.push(db);
+            self.past.push_back(db);
+            if self.past.len() > LOOK_BACK {
+                self.past.pop_front();
+            }
+        }
+        // Пока молчат, держим только последние 0,4 с: с них начнётся слово.
+        if self.voiced(0, self.loud.len()) == 0 && self.loud.len() > 20 {
+            self.cut(self.loud.len() - 20);
+        }
+    }
+
+    /// Фраза договорена (или стала слишком длинной) — вот её звук.
+    pub fn take(&mut self) -> Option<Vec<f32>> {
+        let n = self.loud.len();
+        if n > self.pause && self.voiced(0, n) >= WORD && self.voiced(n - self.pause, n) == 0 {
+            // Половина паузы остаётся фразе, половина — началу следующей.
+            return Some(self.cut(n - self.pause / 2));
+        }
+        if n >= self.longest {
+            let from = n / 3;
+            let calm = |at: usize| self.loud[at..at + 6].iter().sum::<f32>();
+            let at = (from..n - 6).min_by(|a, b| calm(*a).total_cmp(&calm(*b)))?;
+            return Some(self.cut(at + 3));
+        }
+        None
+    }
+
+    /// Что ещё договаривают: звук с начала фразы.
+    pub fn open(&self) -> Option<&[f32]> {
+        (self.voiced(0, self.loud.len()) >= WORD).then_some(&self.sound[..])
+    }
+
+    /// Больше ничего не скажут: последняя фраза, если она есть. Здесь хватает и короткого тихого «да»: слушать просили нарочно.
+    pub fn finish(&mut self) -> Option<Vec<f32>> {
+        let any = self.voiced(0, self.loud.len()) >= WORD / 2;
+        self.loud.clear();
+        any.then(|| std::mem::take(&mut self.sound)).or_else(|| {
+            self.sound.clear();
+            None
+        })
+    }
+
+    /// После стольких отсчётов от начала фразы больше не говорили.
+    pub fn silent_after(&self, samples: usize) -> bool {
+        self.voiced((samples / FRAME).min(self.loud.len()), self.loud.len()) == 0
+    }
+
+    /// Насколько громко говорят сейчас, от 0 до 1, — для волны на капсуле. Тихий микрофон качает её так же, как громкий.
+    pub fn loudness(&self) -> f32 {
+        let line = self.line();
+        let now = self.past.iter().rev().take(3).copied().fold(-100.0, f32::max);
+        let top = self.past.iter().copied().fold(line + 15.0, f32::max);
+        ((now - line) / (top - line)).clamp(0.0, 1.0)
+    }
+
+    fn cut(&mut self, frames: usize) -> Vec<f32> {
+        self.loud.drain(..frames);
+        self.sound.drain(..frames * FRAME).collect()
+    }
+
+    /// Сколько кадров с голосом. Голос — заметно громче здешней тишины: у каждого микрофона и каждой комнаты она своя.
+    fn voiced(&self, from: usize, to: usize) -> usize {
+        let line = self.line();
+        self.loud[from..to].iter().filter(|db| **db > line).count()
+    }
+
+    fn line(&self) -> f32 {
+        if self.past.len() < 25 {
+            return -60.0;
+        }
+        let mut all: Vec<f32> = self.past.iter().copied().collect();
+        all.sort_by(f32::total_cmp);
+        let (calm, voice) = (all[all.len() / 10], all[all.len() * 19 / 20]);
+        // Громче −32 дБ — уже не тишина: значит, говорят без единой паузы. А ниже −75 дБ голоса не бывает и у самого тихого микрофона.
+        (calm + 6f32.max((voice - calm) * 0.35)).clamp(-75.0, -32.0)
+    }
+}
+
+/// Громкость куска звука в децибелах: 0 — громче некуда, −100 — тишина.
+pub fn decibels(sound: &[f32]) -> f32 {
+    let power = sound.iter().map(|s| s * s).sum::<f32>() / sound.len().max(1) as f32;
+    (10.0 * power.log10()).max(-100.0)
+}
+
+/* ---------- текст ---------- */
+
+/// Всё сказанное одной строкой. Одна короткая фраза — без точки: её ставят в чат или в поиск, а не в письмо.
+pub fn joined(phrases: &[String]) -> String {
+    let text = phrases.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+    let one = !text.trim_end_matches('.').contains(['.', '!', '?', '…']);
+    match text.strip_suffix('.') {
+        Some(short) if one && !short.ends_with('.') && short.split_whitespace().count() <= 6 => short.to_string(),
+        _ => text,
+    }
+}
+
+/* ---------- слух ---------- */
+
+/// Почему не слышно.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deaf {
+    /// Микрофона нет.
+    None,
+    /// Windows не разрешает программам микрофон.
+    Denied,
+    /// Микрофон целиком занят другой программой.
+    Busy,
+    /// Отключили посреди фразы.
+    Lost,
+    /// Код ошибки Windows.
+    Other(i32),
+}
+
+impl Deaf {
+    pub fn from_code(code: i32) -> Self {
+        match code as u32 {
+            0x8007_0490 => Deaf::None,                 // ERROR_NOT_FOUND
+            0x8007_0005 => Deaf::Denied,               // E_ACCESSDENIED
+            0x8889_000A => Deaf::Busy,                 // AUDCLNT_E_DEVICE_IN_USE
+            0x8889_0004 | 0x8889_0026 => Deaf::Lost,   // AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_RESOURCES_INVALIDATED
+            _ => Deaf::Other(code),
+        }
+    }
+
+    /// Для страницы: слова — у неё.
+    pub fn name(self) -> String {
+        match self {
+            Deaf::None => "none".into(),
+            Deaf::Denied => "denied".into(),
+            Deaf::Busy => "busy".into(),
+            Deaf::Lost => "lost".into(),
+            Deaf::Other(code) => format!("{:08X}", code as u32),
+        }
+    }
+}
+
+/// Потянет ли процессор: программе нужны команды, которые есть у всех с 2013 года. Спросить раньше, чем качать полгигабайта.
+pub fn able() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    let able = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("f16c") && is_x86_feature_detected!("bmi2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let able = false;
+    able
+}
+
+/// Что услышала программа: текст и время каждого слова (мс от начала куска).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Heard {
+    pub text: String,
+    #[serde(default)]
+    pub words: Vec<(i64, i64, String)>,
+    #[serde(default)]
+    pub ms: u64,
+}
+
+/// Запущенная программа. Пропала переменная — программа закрыта, память вернулась.
+pub struct Ears {
+    child: Arc<Mutex<Child>>,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+}
+
+/// Выключатель: закрывает программу, даже если она задумалась и `hear` ещё ждёт ответа.
+pub struct Switch(Arc<Mutex<Child>>);
+
+impl Switch {
+    pub fn off(&self) {
+        let _ = self.0.lock().unwrap().kill();
+    }
+}
+
+impl Ears {
+    /// Запустить. Слушать можно после `ready`. `gently` — уступать другим программам.
+    pub fn open(dir: &Path, gently: bool) -> Result<Self, String> {
+        let program = EARS.checked(dir, 0)?;
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get() / 2).clamp(2, 8);
+        let mut cmd = Command::new(program);
+        cmd.arg(dir.join(EARS.files[1].name)).arg(threads.to_string());
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // CREATE_NO_WINDOW и, если не к спеху, BELOW_NORMAL_PRIORITY_CLASS.
+            cmd.creation_flags(0x0800_0000 | if gently { 0x4000 } else { 0 });
+        }
+        #[cfg(not(windows))]
+        let _ = gently;
+        let mut child = cmd.spawn().map_err(|e| say!("слух не запустился: {e}", "the listening program did not start: {e}"))?;
+        let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else { return Err("pipe".into()) };
+        Ok(Self { child: Arc::new(Mutex::new(child)), input, output: BufReader::new(output) })
+    }
+
+    /// Дождаться, пока прочитается модель: из кэша — треть секунды, с диска в первый раз — несколько секунд.
+    pub fn ready(&mut self) -> Result<(), String> {
+        answer(&mut self.output).map(drop)
+    }
+
+    /// Превратить кусок звука в текст.
+    pub fn hear(&mut self, sound: &[f32]) -> Result<Heard, String> {
+        ask(&mut self.input, sound).map_err(|e| say!("слух закрылся: {e}", "the listening program closed: {e}"))?;
+        serde_json::from_value(answer(&mut self.output)?).map_err(|e| e.to_string())
+    }
+
+    pub fn switch(&self) -> Switch {
+        Switch(self.child.clone())
+    }
+}
+
+impl Drop for Ears {
+    fn drop(&mut self) {
+        let mut child = self.child.lock().unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+fn ask(input: &mut impl Write, sound: &[f32]) -> std::io::Result<()> {
+    let mut bytes = Vec::with_capacity(4 + sound.len() * 4);
+    bytes.extend((sound.len() as u32).to_le_bytes());
+    sound.iter().for_each(|s| bytes.extend(s.to_le_bytes()));
+    input.write_all(&bytes)?;
+    input.flush()
+}
+
+fn answer(output: &mut impl BufRead) -> Result<serde_json::Value, String> {
+    let mut line = String::new();
+    let read = output.read_line(&mut line).map_err(|e| e.to_string())?;
+    if read == 0 {
+        return Err(say!("слух закрылся сам", "the listening program closed by itself"));
+    }
+    let said: serde_json::Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+    match said["error"].as_str() {
+        Some("cpu") => Err(say!("этот процессор слишком старый для слуха на самом ПК: нужен AVX2", "this processor is too old to recognize speech on the PC: AVX2 is needed")),
+        Some(error) => Err(error.to_string()),
+        None => Ok(said),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Тон — «голос», почти ноль — «тишина» с шумом комнаты.
+    fn sound(secs: f32, volume: f32) -> Vec<f32> {
+        let mut noise = 7u32;
+        (0..(secs * RATE as f32) as usize)
+            .map(|i| {
+                noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (i as f32 * 0.12).sin() * volume + (noise as f32 / u32::MAX as f32 - 0.5) * 0.002
+            })
+            .collect()
+    }
+
+    /// Подаёт звук, как микрофон, — по 40 мс — и собирает длины фраз в секундах.
+    fn split(p: &mut Phrases, parts: &[(f32, f32)]) -> Vec<f32> {
+        let mut out = Vec::new();
+        for (secs, volume) in parts {
+            for piece in sound(*secs, *volume).chunks(640) {
+                p.push(piece);
+                out.extend(p.take().map(|s| (s.len() as f32 / RATE as f32 * 10.0).round() / 10.0));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn phrases_end_at_pauses() {
+        let mut p = Phrases::new(0.7, 20.0);
+        let got = split(&mut p, &[(1.5, 0.0), (2.0, 0.2), (0.3, 0.0), (1.0, 0.2), (1.2, 0.0), (1.4, 0.2)]);
+        // Молчание до речи не копится, короткая заминка фразу не рвёт.
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!((got[0] - 4.1).abs() < 0.3, "{got:?}");
+        let rest = p.finish().unwrap().len() as f32 / RATE as f32;
+        assert!((rest - 1.8).abs() < 0.3, "вторую ещё договаривали: {rest}");
+        assert!(p.finish().is_none());
+    }
+
+    #[test]
+    fn quiet_voice_and_loud_room() {
+        // Тихий микрофон: голос в сто раз тише обычного, но громче тишины вокруг.
+        let mut p = Phrases::new(0.7, 20.0);
+        assert_eq!(split(&mut p, &[(1.0, 0.0), (2.0, 0.006), (1.2, 0.0)]).len(), 1);
+        // Гудит вентилятор: тишина здесь громкая, голос всё равно виден.
+        let mut p = Phrases::new(0.7, 20.0);
+        let hum = |secs: f32, volume: f32| -> Vec<f32> { sound(secs, volume).iter().zip(sound(secs, 0.01)).map(|(a, b)| a + b).collect() };
+        let mut got = 0;
+        for piece in [hum(2.0, 0.0), hum(2.0, 0.2), hum(1.5, 0.0)].concat().chunks(640) {
+            p.push(piece);
+            got += p.take().is_some() as u32;
+        }
+        assert_eq!(got, 1);
+    }
+
+    #[test]
+    fn silence_is_never_sent() {
+        let mut p = Phrases::new(0.7, 5.0);
+        assert!(split(&mut p, &[(30.0, 0.0)]).is_empty());
+        assert!(p.open().is_none() && p.finish().is_none());
+        assert!(p.sound.len() <= RATE, "молчание не копится");
+    }
+
+    #[test]
+    fn endless_speech_is_cut_at_the_quietest_place() {
+        let mut p = Phrases::new(0.7, 6.0);
+        let got = split(&mut p, &[(4.0, 0.2), (0.2, 0.02), (4.0, 0.2)]);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!((got[0] - 4.1).abs() < 0.2, "резать надо в заминке: {got:?}");
+    }
+
+    #[test]
+    fn text_is_joined_like_a_person_types() {
+        let s = |list: &[&str]| joined(&list.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+        assert_eq!(s(&["Привет, скоро буду."]), "Привет, скоро буду");
+        assert_eq!(s(&["Привет.", "Скоро буду."]), "Привет. Скоро буду.");
+        assert_eq!(s(&["Ты где?"]), "Ты где?");
+        assert_eq!(s(&["Ну ладно..."]), "Ну ладно...");
+        assert_eq!(s(&["Завтра в десять утра у нас встреча с командой."]), "Завтра в десять утра у нас встреча с командой.");
+        assert_eq!(s(&["", "  Да. ", ""]), "Да");
+        assert_eq!(s(&[]), "");
+    }
+
+    #[test]
+    fn talks_to_the_program() {
+        let mut sent = Vec::new();
+        ask(&mut sent, &[0.5, -1.0]).unwrap();
+        assert_eq!(sent, [2, 0, 0, 0, 0, 0, 0, 63, 0, 0, 128, 191]);
+        let line = r#"{"ms":310,"text":"Привет, мир.","words":[[0,400,"Привет,"],[480,900,"мир."]]}"#;
+        let heard: Heard = serde_json::from_value(answer(&mut format!("{line}\n").as_bytes()).unwrap()).unwrap();
+        assert_eq!((heard.text.as_str(), heard.words.len(), heard.ms), ("Привет, мир.", 2, 310));
+        assert!(answer(&mut &b"{\"error\":\"cpu\"}\n"[..]).unwrap_err().contains("AVX2"));
+        assert!(answer(&mut &b""[..]).is_err(), "программа закрылась");
+    }
+
+    #[test]
+    fn the_wave_is_the_same_for_any_microphone() {
+        for volume in [0.5, 0.02] {
+            let mut p = Phrases::new(0.7, 20.0);
+            split(&mut p, &[(1.0, 0.0)]);
+            assert!(p.loudness() < 0.2, "молчат: {}", p.loudness());
+            split(&mut p, &[(0.6, volume)]);
+            assert!(p.loudness() > 0.8, "говорят: {}", p.loudness());
+            split(&mut p, &[(0.2, 0.0)]);
+            assert!(p.loudness() < 0.2, "замолчали: {}", p.loudness());
+        }
+    }
+
+    #[test]
+    fn a_guess_made_before_the_silence_is_the_answer() {
+        let mut p = Phrases::new(0.7, 20.0);
+        split(&mut p, &[(0.5, 0.0), (1.0, 0.2)]);
+        let heard = p.open().unwrap().len();
+        assert!(!p.silent_after(heard / 2));
+        split(&mut p, &[(0.3, 0.0)]);
+        assert!(p.silent_after(heard), "после неё только тишина — слушать заново незачем");
+        split(&mut p, &[(0.2, 0.2)]);
+        assert!(!p.silent_after(heard));
+    }
+
+    #[test]
+    fn a_short_yes_counts_when_the_key_was_held() {
+        let mut p = Phrases::new(0.7, 20.0);
+        split(&mut p, &[(0.4, 0.0), (0.1, 0.2), (0.2, 0.0)]);
+        assert!(p.open().is_none(), "само по себе — щелчок");
+        assert!(p.finish().is_some());
+        split(&mut p, &[(0.4, 0.0)]);
+        assert!(p.finish().is_none(), "ничего не сказали");
+    }
+}
