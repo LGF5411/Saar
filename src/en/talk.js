@@ -41,9 +41,7 @@ function talkEvent(p) {
     S.talk = { id: p.id, state: 'on', free: !!p.free, page: !!p.page, text: '' };
     S.talkBad = null;
     used('talk');
-    dropOff(); S.toast = null;
-    // Спрятанный островок показывается, пока слушает, и прячется снова.
-    if (S.mode === 'hidden' && !S.game && !p.page) { S.talkHid = true; setMode('compact'); }
+    talkUp(p.page);
     flow(1200);
   } else if (p.state === 'done' || p.state === 'off') return talkEnd(p, t);
   else if (!t) return;      // прошлая фраза ещё пишется, а клавишу уже нажали снова
@@ -53,11 +51,19 @@ function talkEvent(p) {
   render();
   if (p.state === 'text' && S.mode === 'open') layout();      // текст на странице растёт
 }
+// Спрятанный островок показывается, пока слушает, и прячется снова.
+function talkUp(page) {
+  dropOff(); S.toast = null;
+  if (S.mode === 'hidden' && !S.game && !page) { S.talkHid = true; setMode('compact'); }
+}
 function talkEnd(p, t) {
   const typed = p.state === 'done' ? !p.why : p.why === 'said';
   if (p.text) S.said = [{ n: p.id, text: p.text, why: typed ? '' : p.why, at: Date.now() }, ...S.said].slice(0, TALK_KEEP);
   if (typed) markDone('talk');
-  if (!t) return render();
+  if (!t) {
+    if (S.talk) return render();      // уже говорят следующую фразу
+    talkUp();                         // микрофон не открылся: «слушаю» не было, а сказать почему нужно
+  }
   S.talk = null;
   flow(1200);
   if (S.game) talkInGame(p, typed);

@@ -81,15 +81,20 @@ function Checked($what, $line, $typed) {
   if ($null -ne $typed) { Must "$what напечатано слово в слово" ($typed.Trim() -eq $text) }
 }
 Must 'микрофон есть' (-not [Snd]::Muted())
-# Микрофон для программ — «Параметры → Конфиденциальность → Микрофон». На Windows Server он закрыт.
+# Микрофон для программ — «Параметры → Конфиденциальность → Микрофон». На сборочной Windows он закрыт, и записи в реестре пользователя
+# не помогают: открывает только правило для всего ПК (так же делают проверки cubeb в Firefox).
 $consent = 'SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
 $rules = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'
 function MicState { "open=$([Snd]::Open()) $(("HKLM:\$consent", "HKCU:\$consent", "HKCU:\$consent\NonPackaged" | ForEach-Object { "$($_.Substring(0, 4))=$((Get-ItemProperty $_ -ErrorAction SilentlyContinue).Value)" }) -join ' ') policy=$((Get-ItemProperty $rules -ErrorAction SilentlyContinue).LetAppsAccessMicrophone)" }
-function MicAccess($value) {
-  foreach ($k in "HKLM:\$consent", "HKCU:\$consent", "HKCU:\$consent\NonPackaged") { New-Item $k -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty $k -Name Value -Value $value -ErrorAction SilentlyContinue }
-  if ($value -eq 'Allow' -and (Get-ItemProperty $rules -ErrorAction SilentlyContinue).LetAppsAccessMicrophone) { Set-ItemProperty $rules -Name LetAppsAccessMicrophone -Value 1 }
-  Start-Sleep 1
-  if (([Snd]::Open() -eq '00000000') -ne ($value -eq 'Allow')) { Restart-Service camsvc -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
+# 1 — открыть, 2 — закрыть. Ответ — что понадобилось, чтобы Windows заметила правило.
+function MicRule($value) {
+  if (-not (Test-Path $rules)) { New-Item $rules -Force | Out-Null }
+  Set-ItemProperty $rules -Name LetAppsAccessMicrophone -Type DWord -Value $value
+  foreach ($how in 'сразу', 'camsvc', 'Audiosrv') {
+    if ($how -ne 'сразу') { Restart-Service $how -Force -ErrorAction SilentlyContinue }
+    for ($i = 0; $i -lt 10; $i++) { if (([Snd]::Open() -eq '00000000') -eq ($value -eq 1)) { return $how }; Start-Sleep -Milliseconds 500 }
+  }
+  return 'не вышло'
 }
 Say "микрофон для программ: $(MicState)"
 
@@ -113,8 +118,12 @@ for ($i = 0; $i -lt 60 -and -not [M]::Shown('Saar talk test'); $i++) { Start-Sle
 function InField { [M]::SetCursorPos(500, 640) | Out-Null; Start-Sleep -Milliseconds 400; Click; Start-Sleep -Milliseconds 400 }
 InField
 # Микрофон закрыт — сказать об этом сразу и дать кнопку в «Параметры»; открыли — слушать без перезапуска Saar.
-MicAccess 'Deny'; Say "закрыт: $(MicState)"; LogMark; Press $ctrlAltD; WaitLog '^talk off denied' 6 100 | Out-Null; Start-Sleep -Milliseconds 700; Shot "343-talk-denied"; Release $ctrlAltD; Must 'сказано, что микрофон закрыт' ((LastLog '^talk (done|off)') -eq 'talk off denied')
-MicAccess 'Allow'; Say "открыт: $(MicState)"; [M]::SetCursorPos(200, 700) | Out-Null; Start-Sleep 5; InField
+if ([Snd]::Open() -eq '00000000') { Say "закрыть: $(MicRule 2)" }
+Say "закрыт: $(MicState)"; LogMark; Press $ctrlAltD; WaitLog '^talk off denied' 6 100 | Out-Null; WaitLog '^ui: map .*"drop:fix"' 4 100 | Out-Null; Start-Sleep -Milliseconds 500; Shot "343-talk-denied"; Release $ctrlAltD; Must 'сказано, что микрофон закрыт' ((LastLog '^talk (done|off)') -eq 'talk off denied')
+Say "открыть: $(MicRule 1)"; Say "открыт: $(MicState)"
+# Без микрофона дальше проверять нечего: пять минут одних и тех же отказов.
+if ([Snd]::Open() -ne '00000000') { Must 'микрофон открылся' $false; Stop-Process -Id $p.Id, $form.Id -Force -ErrorAction SilentlyContinue; return }
+[M]::SetCursorPos(200, 700) | Out-Null; Start-Sleep 5; InField
 $line = Hold 'ru-1' -shot "343-talk-listen"; Start-Sleep -Milliseconds 400; Shot "344-talk-typed"; Checked 'ru-1' $line (Field)
 $v = Get-Process saar-voice -ErrorAction SilentlyContinue | Select-Object -First 1
 Say "$(LastLog '^ears ready') memory=$([int]($v.PrivateMemorySize64 / 1MB)) MB working=$([int]($v.WorkingSet64 / 1MB)) MB"
