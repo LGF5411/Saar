@@ -9,7 +9,7 @@ const LIVE = { on: true, front: true, stage: 'live', step: 'freeze', freeze: 15,
 const ON = { found: true, on: true };
 module.exports = ({ open, check }) => {
   const wait = (p, ms) => p.waitForTimeout(ms), card = (p) => p.text('#card'), cap = (p) => p.text('#compact');
-  const world = (cs, saved, more, opts) => open({ cs, ...more }, { saved: { nyOn: false, coachOn: false, ...saved }, ...opts });
+  const world = (cs, saved, more, opts) => open({ cs, ...more }, { saved: { ny: false, coachOn: false, ...saved }, ...opts });
   const calls = (p, cmd) => p.w((c) => W.calls.filter((x) => x[0] === c).map((x) => x[1]), cmd);
   // Что прислала игра: событие и новое состояние матча.
   const send = async (p, more, ...events) => { await p.w(([play, events]) => W.emit('cs', { play, events }), [{ ...LIVE, ...more, m: { ...LIVE.m, ...(more || {}).m } }, events]); await wait(p, 350); };

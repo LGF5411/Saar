@@ -2,7 +2,7 @@
 const EARS = { ready: true, have: 490944928 }, SAYS = { 'Many people do not think': 'Многие люди не думают', 'Many people do not think about them as dinosaurs': 'Многие люди не думают о них как о динозаврах', 'They have feathers and can fly.': 'У них есть перья, и они умеют летать.', 'Yes, they can.': 'Да, умеют.' };
 module.exports = ({ open, check }) => {
   const wait = (p, ms) => p.waitForTimeout(ms), card = (p) => p.text('#card'), cap = (p) => p.text('#compact');
-  const world = (more, saved, opts) => open({ ears: EARS, ...more }, { saved: { nyOn: false, coachOn: false, ...saved }, ...opts });
+  const world = (more, saved, opts) => open({ ears: EARS, ...more }, { saved: { ny: false, coachOn: false, ...saved }, ...opts });
   const calls = (p, cmd) => p.w((c) => W.calls.filter((x) => x[0] === c).map((x) => x[1]), cmd), last = (p) => p.w(() => W.all.filter((x) => x[0] === 'hear_set').pop()[1]);
   const on = async (p) => { await p.w(() => W.emit('live-on', { app: '', ear: true })); await wait(p, 400); };
   const said = (p, n, src, out) => p.w((x) => W.emit('live-said', x), { n, src, out });

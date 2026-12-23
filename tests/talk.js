@@ -2,7 +2,7 @@
 const READY = { ready: true, have: 490944928 };
 module.exports = ({ open, check }) => {
   const wait = (p, ms) => p.waitForTimeout(ms), card = (p) => p.text('#card'), cap = (p) => p.text('#compact');
-  const world = (more, saved, opts) => open({ ears: READY, ...more }, { saved: { nyOn: false, coachOn: false, ...saved }, ...opts });
+  const world = (more, saved, opts) => open({ ears: READY, ...more }, { saved: { ny: false, coachOn: false, ...saved }, ...opts });
   const calls = (p, cmd) => p.w((c) => W.calls.filter((x) => x[0] === c).map((x) => x[1]), cmd);
   let n = 0;
   const say = (p, state, more) => p.w(([id, s, m]) => W.emit('talk', { id, state: s, ...m }), [n, state, more || {}]);
