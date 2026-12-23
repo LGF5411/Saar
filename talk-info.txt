@@ -1,0 +1,56 @@
+screen 1024x768
+warm: ready=True in 10 s
+talk: микрофон для программ: open=80070005 HKLM=Allow HKCU=Deny HKCU=Allow policy=
+tap open ok
+tap dismiss:n1798028487281 ok
+tap open ok
+tap page:note ok
+tap page:talk ok
+tap talk-get ok
+tap talk-hold ok
+talk: paused: ears get ready part=0 MB
+talk: скачалось раньше, чем успели остановить
+talk: download: ears get ready in 5 s, files: parakeet-ultra-Q4_K_M.gguf=486280096 saar-voice.exe=4664832
+tap collapse ok
+talk: закрыт: open=80070005 HKLM=Allow HKCU=Deny HKCU=Allow policy=
+talk: открыть: Audiosrv
+talk: открыт: open=00000000 HKLM=Allow HKCU=Deny HKCU=Allow policy=1
+talk: ru-1 right=100% talk done secs=9.6 took=1628 put=typed | Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+talk: ears ready ms=329 memory=381 MB working=846 MB
+talk: подряд: talk done secs=8.8 took=1528 put=typed
+talk: по порядку: not in order
+talk: подряд: right=61% | В различных местах Рима были установлены большие телевизионные экраны, с помощью которых люди могли наблюдать за церемонией.
+talk: тишина: talk off silence secs=2.2 
+talk: шум: talk off silence secs=4.1 
+talk: без рук, первая фраза до конца диктовки:  Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk: без рук: talk off said secs=21.3  right=88% | Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг. В частности, утверждается, что можно определить лжот для человека при помощи правильной интерпретации его микровыражений.
+talk: замолчал: закончил сам через 12 с, по-английски right=94% | In some areas, boiling water for a minute is enough and others several minutes are needed.
+talk: из строки: talk off said secs=11.9  right=100% | Переносчиками являются свиньи, от которых через комаров болезнь затем передается человеку.
+tap open : not found in {"talk-stop":[404,26],"claude":[167,26]}
+tap mode:work : not found in {"talk-stop":[404,26],"claude":[167,26]}
+tap talk-go : not found in {"talk-stop":[404,26],"claude":[167,26]}
+talk: с плитки: right=0% |
+talk: с плитки — в то же поле: not in order
+talk: ru-4 right=91% talk done secs=9.1 took=1227 put=typed | Переносчиками являются свиньи, от которых через комуров болезнь затем передается человеку.
+talk: сайт: Saar talk page words=11 end=дается человеку. - Profile 1 - Microsoft​ Edge
+talk: рабочий стол: talk done secs=7.1 took=1236 put=desktop text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+tap drop:note ok
+tap drop:fix ok
+tap open ok
+tap page:note ok
+tap page:talk ok
+tap talk-page ok
+tap talk-page ok
+talk: ru-1 right=100% talk done secs=12.1 took=0 put=page | Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+tap talk-key:f8 ok
+tap collapse ok
+talk: F8: talk done secs=7.1 took=1817 put=typed
+talk: в игре: talk done secs=7.9 took=619 put=game text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+tap open ok
+tap page:note ok
+tap page:talk ok
+tap talk-remove ok
+tap talk-remove ok
+tap collapse ok
+talk: alive=True
+time:  363 s

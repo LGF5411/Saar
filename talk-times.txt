@@ -1,0 +1,22 @@
+   14  warm
+   17  --- talk
+   42  340-talk-first
+   47  341-talk-paused
+   48  342-talk-ready
+   57  343-talk-denied
+   81  343-talk-listen
+   86  344-talk-typed
+  151  345-talk-silence
+  165  346-talk-free
+  201  347-talk-quick
+  204  348-talk-from-quick
+  214  349-talk-tile
+  254  350-talk-site
+  267  351-talk-desktop
+  275  352-talk-muted
+  296  353-talk-page
+  302  354-talk-list
+  326  355-talk-game
+  332  356-talk-game-said
+  378  357-talk-removed
+  380  end

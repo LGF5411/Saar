@@ -1,0 +1,5 @@
+./talk-info.txt:21:talk: по порядку: not in order
+./talk-info.txt:29:tap open : not found in {"talk-stop":[404,26],"claude":[167,26]}
+./talk-info.txt:30:tap mode:work : not found in {"talk-stop":[404,26],"claude":[167,26]}
+./talk-info.txt:31:tap talk-go : not found in {"talk-stop":[404,26],"claude":[167,26]}
+./talk-info.txt:33:talk: с плитки — в то же поле: not in order
