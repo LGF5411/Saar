@@ -26,6 +26,7 @@ jobs:
           foreach ($root in 'HKCU:', 'HKLM:') { $k = "$root\$cs"; New-Item -Force $k -ErrorAction SilentlyContinue | Out-Null; "before $root $((Get-ItemProperty $k -ErrorAction SilentlyContinue).Value)"; Set-ItemProperty $k Value Allow -ErrorAction SilentlyContinue
             New-Item -Force "$k\NonPackaged" -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty "$k\NonPackaged" Value Allow -ErrorAction SilentlyContinue }
           Copy-Item live/look/toasts.rs code/src-tauri/sys/examples/toasts.rs -Force
+          Copy-Item live/look/win.rs, live/look/lib.rs code/src-tauri/sys/src -Force
           Push-Location code/src-tauri/sys; cargo build -q --example toasts; Pop-Location
           $look = "$PWD\code\src-tauri\sys\target\debug\examples\toasts.exe"
           $ps5 = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -57,3 +58,9 @@ jobs:
           Start-Sleep 2
           Start-Process notepad; Start-Sleep 3
           & $look 'com.squirrel.AnthropicClaude.claude'
+          # окно свёрнуто, впереди «Блокнот»
+          Add-Type 'using System; using System.Runtime.InteropServices; public class W { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }'
+          [W]::ShowWindow((Get-Process claude).MainWindowHandle, 6) | Out-Null; Start-Sleep 1
+          & $look 'com.squirrel.AnthropicClaude.claude' | Select-Object -Last 1
+          Start-Process mspaint; Start-Sleep 4
+          & $look 'com.squirrel.AnthropicClaude.claude' | Select-Object -Last 2
