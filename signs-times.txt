@@ -1,0 +1,21 @@
+   13  warm
+   16  --- signs
+   31  110-indicators-start
+   32  111-caps-on
+   36  112-lang
+   45  113-download-going
+   49  113b-download-card
+   58  114-download-done
+   62  114b-download-done-card
+   66  114c-download-shelf
+   72  115-edge-download
+   84  116-toast
+   88  116b-toast-card
+  102  117-control
+  109  118-settings
+  128  119-quick-volume
+  130  119b-volume-toast
+  131  120-rest
+  135  120b-rest-card
+  139  120c-rest-timer
+  139  end
