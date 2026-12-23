@@ -1,0 +1,15 @@
+[package]
+name = "saar-voice"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "Слух Saar: превращает речь в текст прямо на ПК, без интернета"
+
+# Движок — transcribe.cpp (MIT), собирается из исходников crates.io; суммы закреплены в Cargo.lock.
+[dependencies]
+transcribe-cpp = { version = "=0.6.0", default-features = false }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+strip = true

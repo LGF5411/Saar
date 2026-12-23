@@ -1,0 +1,94 @@
+# Слух Saar: программа, которая превращает речь в текст на самом ПК (voice/), и модель к ней.
+# Собирает программу из исходников с закреплёнными суммами (Cargo.lock), берёт модель у её авторов, сверяет SHA-256
+# и меряет на Windows, насколько точно и быстро она слышит живую русскую и английскую речь (набор Google FLEURS, CC-BY-4.0).
+# Запускается отправкой ветки voice; в обычные проверки Saar не входит.
+name: voice
+on:
+  workflow_dispatch:
+  push:
+    branches: [voice]
+permissions:
+  contents: read
+concurrency:
+  group: voice-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      # Без отдельной библиотеки Microsoft (её может не быть) и с AVX2: на старом процессоре программа честно откажется.
+      RUSTFLAGS: -C target-feature=+crt-static
+      TRANSCRIBE_CMAKE_ARGS: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            voice/target
+            ~/.cargo/registry
+          key: voice-${{ runner.os }}-${{ hashFiles('voice/Cargo.lock', '.github/workflows/voice.yml') }}
+      - name: Собрать и проверить
+        shell: bash
+        run: |
+          cd voice
+          cargo test --release --locked
+          cargo build --release --locked
+          ls -l target/release/saar-voice.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice
+          path: voice/target/release/saar-voice.exe
+          retention-days: 7
+  measure:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, model: Q4_K_M }
+          - { os: windows-latest, model: Q5_K_M }
+          - { os: windows-latest, model: Q8_0 }
+          - { os: windows-2022, model: Q8_0 }
+    runs-on: ${{ matrix.os }}
+    env:
+      HF: https://huggingface.co
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: voice
+          path: bin
+      - name: Модель и записи речи
+        shell: bash
+        run: |
+          mkdir -p data && cd data
+          file=parakeet-ultra-${{ matrix.model }}.gguf
+          curl -fsSL --retry 3 "$HF/api/models/handy-computer/parakeet-ultra-gguf?blobs=true" -o repo.json
+          python - "$file" <<'P'
+          import json, sys
+          repo = json.load(open("repo.json"))
+          print("ревизия", repo["sha"], "лицензия", [t for t in repo.get("tags", []) if t.startswith("license")])
+          for f in repo["siblings"]:
+              if f["rfilename"].endswith(".gguf"):
+                  print(f["rfilename"], f.get("size"), (f.get("lfs") or {}).get("sha256"))
+              if f["rfilename"] == sys.argv[1]:
+                  open("sum.txt", "w", newline="\n").write(f"{f['lfs']['sha256']}  {f['rfilename']}\n")
+          P
+          curl -fsSL --retry 3 "$HF/handy-computer/parakeet-ultra-gguf/resolve/main/$file" -o "$file"
+          sha256sum -c sum.txt
+          for lang in ru_ru en_us; do
+            curl -fsSL --retry 3 "$HF/datasets/google/fleurs/resolve/main/data/$lang/test.tsv" -o $lang.tsv
+            mkdir -p $lang && curl -fsSL --retry 3 "$HF/datasets/google/fleurs/resolve/main/data/$lang/audio/test.tar.gz" | tar -xzf - -C $lang --strip-components=1
+            ls $lang | wc -l
+          done
+      - name: Замер
+        shell: bash
+        env:
+          PYTHONUTF8: 1
+        run: |
+          python -c "import platform; print(platform.processor())"; echo "$NUMBER_OF_PROCESSORS"
+          pwsh -c "(Get-CimInstance Win32_Processor).Name"
+          model=data/parakeet-ultra-${{ matrix.model }}.gguf
+          python voice/measure.py bin/saar-voice.exe $model data/ru_ru data/ru_ru.tsv 150 4
+          SHOW=5 python voice/measure.py bin/saar-voice.exe $model data/en_us data/en_us.tsv 80 4
+          SHOW=0 python voice/measure.py bin/saar-voice.exe $model data/ru_ru data/ru_ru.tsv 30 2
