@@ -66,6 +66,8 @@ module.exports = ({ open, check }) => {
       const p = await world(), at = async (why) => { await start(p); await end(p, 'done', { text: 'Перезапусти сервер', why }); return [await cap(p), await drop(p)]; };
       for (const [why, text] of [['moved', 'Окно сменилось'], ['admin', 'Сюда печатать нельзя'], ['desktop', 'Некуда печатать'], ['keys', 'Клавиши зажаты']]) {
         const [face, acts] = await at(why); check(`${why}: почему и что делать`, face.includes(text) && /вставь Ctrl\+V/.test(face) && acts === 'Спросить Claude,В заметку', [face, acts]);
+        // Капсула ещё тянется под слова: занятой машине мало полсекунды — мерить, когда ширина перестала меняться.
+        await p.w(async () => { for (let last = -1, n = 0; n < 40; n++) { const now = $('#island').getBoundingClientRect().width; if (now === last) return; last = now; await new Promise((r) => setTimeout(r, 120)); } });
         const fits = await p.w(() => { const t = $('#compact .c-label'); return [t.scrollWidth, t.clientWidth]; }); check(`${why}: слова помещаются`, fits[0] <= fits[1] + 1, fits);
       }
       await p.shot('talk-why', [130, 0, 560, 70]);

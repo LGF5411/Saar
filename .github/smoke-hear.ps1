@@ -65,7 +65,7 @@ Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAct
 Tap "open" 3; Tap "tab:live" 2; LogMark; Tap "live-stop" 1; Must 'выключились' (WaitLog '^hear off' 6); Say "$(LastLog '^hear off')"
 WaitLog '^ears closed' 45 | Out-Null; Must 'переводчик отпущен' (WaitLog '^ui: words rest' 15); Start-Sleep 1; Must 'распознавание закрылось' (-not (Get-Process saar-voice -ErrorAction SilentlyContinue))
 Cost "выключили" 8; Must 'память вернулась' ($script:rows[-1].mb -le 200)
-Tap "open" 3; Tap "mode:rest" 2; Shot "370-hear-tile"; Tap "collapse" 1
+Tap "open" 3; Tap "page:home" 1; Tap "mode:rest" 2; Shot "370-hear-tile"; Tap "collapse" 1
 Say "alive=$(-not $p.HasExited)"
 Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match '^(ui: )?(hear|live key|ears|words) ' } | Out-File -Encoding utf8 shots\hear.txt
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
