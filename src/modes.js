@@ -156,7 +156,7 @@ function mdPlace() {
   return mdTile(['page', 'places'], 'windows', 'Рабочие места', esc(list.map((x) => x.name).join(', ')), 'открыть одно из них', String(list.length));
 }
 
-// Игра: разбор прошлой, нагрузка на ПК, строка в игре, что закрывается перед ней, раздачи.
+// Игра: разбор прошлой, матчи CS2 (mdCs в cs.js; нет её — строка в игре), нагрузка на ПК, что закрывается перед игрой, раздачи.
 function mdPlay() {
   const p = S.plays[0];
   if (!p) return mdBox(['page', 'play'], mdHead('gauge', 'Разбор игры'), mdNone('Сыграй, и я разберу', 'во что игра упиралась и что убавить: от пяти минут на весь экран'), true);
@@ -216,7 +216,7 @@ function mdEve() {
 
 const MD_HOME = {
   work: () => [mdFocus, mdTodo, mdTalk, () => mdTile(['snip', 'area'], 'crop', 'Снимок', 'Область экрана', 'текст, перевод, пометки'), mdPlace],
-  game: () => [mdPlay, mdPc, mdBarTile, mdClose, mdFree],
+  game: () => (csShown() ? [mdPlay, mdCs, mdPc, mdClose, mdFree] : [mdPlay, mdPc, mdBarTile, mdClose, mdFree]),
   rest: () => [S.media ? mdPlayer : mdWeather, mdSubs, mdFree, mdDay, mdEve],
 };
 // Чем занято прямо сейчас: микрофон, полка; заряд мыши — в «Игре» всегда, иначе когда садится.

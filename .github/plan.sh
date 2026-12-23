@@ -23,7 +23,7 @@ windows-2022 screen+shelf+game
 windows-2022 free+live
 windows-2022 rec+scenes
 windows-2022 line+hear
-windows-2022 tr+coach
+windows-2022 tr+coach+cs
 windows-2022 day+phone
 windows-2022 seats+modes
 windows-latest talk

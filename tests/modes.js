@@ -2,7 +2,7 @@
 module.exports = ({ open, check }) => {
   const wait = (p, ms) => p.waitForTimeout(ms), card = (p) => p.text('#card'), cap = (p) => p.text('#compact');
   // Режим выбран давно и сам: дальше Saar волен его менять.
-  const world = (id = 'rest', saved = {}) => open({}, { saved: { md: { id, how: 'auto', at: 0 }, mdOn: true, nyOn: false, coachOn: false, ...saved } });
+  const world = (id = 'rest', saved = {}) => open({}, { saved: { md: { id, how: 'auto', at: 0 }, mdOn: true, ny: false, coachOn: false, ...saved } });
   const doing = (p, kind, name = 'Figma') => p.w(([k, n]) => W.emit('doing', { what: 'now', kind: k, name: n }), [kind, name]);
   const strange = (p, exe, name, game = false) => p.w(([e, n, g]) => W.emit('doing', { what: 'new', exe: e, name: n, game: g }), [exe, name, game]);
   const now = (p) => p.w(() => `${S.md.id} ${S.md.how}`), drop = (p) => p.w(() => (S.drop ? (S.drop.key === 'mode' ? '' : S.drop.key + ':') + S.drop.acts.map((a) => a.text).join() : ''));
@@ -117,14 +117,14 @@ module.exports = ({ open, check }) => {
       await p.fill('#ask', 'режим отдых'); await wait(p, 150); await p.press('#ask', 'Enter'); await wait(p, 300); check('Enter включает', (await now(p)) === 'rest hand' && /Режим «Отдых»/.test(await cap(p)), [await now(p), await cap(p)]);
     },
     async english() {
-      const p = await open({ region: { country: 'US' } }, { file: 'en/index.html', saved: { md: { id: 'rest', how: 'auto', at: 0 }, mdOn: true, nyOn: false, coachOn: false } }); await wait(p, 600);
+      const p = await open({ region: { country: 'US' } }, { file: 'en/index.html', saved: { md: { id: 'rest', how: 'auto', at: 0 }, mdOn: true, ny: false, coachOn: false } }); await wait(p, 600);
       const kinds = await p.w(() => ['relax mode', 'work mode', 'game mode'].map((t) => (quickTry(t) || {}).id)); check('слова в строке', kinds.join() === 'rest,work,game', kinds);
       await strange(p, 'lightburn.exe', 'LightBurn'); await wait(p, 300); check('вопрос', /LightBurn: is it for work\?/.test(await cap(p)) && (await drop(p)) === 'Yes,No', [await cap(p), await drop(p)]);
       await tap(p, 'yes'); await wait(p, 200); check('ответ', /Work mode/.test(await cap(p)) && (await now(p)) === 'work answer', await cap(p));
       check('ни слова по-русски', !(await p.w(() => /[А-Яа-я]/.test(document.body.innerText))));
     },
     async first() {
-      const p = await open({}, { saved: { nyOn: false } });
+      const p = await open({}, { saved: { ny: false } });
       const at = (iso) => p.w((x) => { const D = Date; const t = new D(x).getTime(); const F = function (...a) { return a.length ? new D(...a) : new D(t); }; F.now = () => t; F.prototype = D.prototype; const was = window.Date; window.Date = F; const id = mdFirst().id; window.Date = was; return id; }, iso);
       check('в первый раз — по часам', [await at('2026-12-23T11:00'), await at('2026-12-23T20:00'), await at('2026-12-26T11:00')].join() === 'work,rest,rest');
       const g = await world('rest', { mdAuto: { work: true } }); await g.w(() => { S.intro = { step: 0, did: {}, shows: 1 }; }); await doing(g, 'work'); await wait(g, 200); check('во время знакомства режим не скачет', (await now(g)) === 'rest auto');

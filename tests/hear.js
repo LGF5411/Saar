@@ -2,14 +2,16 @@
 const EARS = { ready: true, have: 490944928 }, SAYS = { 'Many people do not think': 'Многие люди не думают', 'Many people do not think about them as dinosaurs': 'Многие люди не думают о них как о динозаврах', 'They have feathers and can fly.': 'У них есть перья, и они умеют летать.', 'Yes, they can.': 'Да, умеют.' };
 module.exports = ({ open, check }) => {
   const wait = (p, ms) => p.waitForTimeout(ms), card = (p) => p.text('#card'), cap = (p) => p.text('#compact');
-  const world = (more, saved, opts) => open({ ears: EARS, ...more }, { saved: { nyOn: false, coachOn: false, ...saved }, ...opts });
+  const world = (more, saved, opts) => open({ ears: EARS, ...more }, { saved: { ny: false, coachOn: false, ...saved }, ...opts });
   const calls = (p, cmd) => p.w((c) => W.calls.filter((x) => x[0] === c).map((x) => x[1]), cmd), last = (p) => p.w(() => W.all.filter((x) => x[0] === 'hear_set').pop()[1]);
   const on = async (p) => { await p.w(() => W.emit('live-on', { app: '', ear: true })); await wait(p, 400); };
   const said = (p, n, src, out) => p.w((x) => W.emit('live-said', x), { n, src, out });
   // Окно субтитров: слова слуха приходят событием hear-text, перевод отвечает «островок».
   const film = (more, opts) => open({ live: { last: null, side: 'ear', key: true }, said: '…', dict: SAYS, ...more }, { file: 'live.html', size: [1100, 320], ...opts });
   const heard = async (p, n, text, open, ms = 160) => { await p.w((x) => W.emit('hear-text', x), { n, text, open }); await wait(p, ms); };
-  const seen = (p) => p.w(() => { const b = document.getElementById('say'); return { on: b.classList.contains('on'), wide: b.classList.contains('wide'), note: b.classList.contains('note'), was: document.getElementById('was').textContent, now: document.getElementById('txt').textContent }; });
+  // Окно показывается в следующем кадре (requestAnimationFrame), а занятая машина рисует его с опозданием: сначала дождаться двух кадров.
+  const frames = (p) => p.w(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+  const seen = async (p) => { await frames(p); return p.w(() => { const b = document.getElementById('say'); return { on: b.classList.contains('on'), wide: b.classList.contains('wide'), note: b.classList.contains('note'), was: document.getElementById('was').textContent, now: document.getElementById('txt').textContent }; }); };
   return {
     async page() {
       const p = await world(); await p.show('subs');

@@ -29,7 +29,7 @@ function Answer($shot, $secs, $mode) {
 StartSaar
 
 # --- Три «Главные»: выбрать режим руками ---
-Tap "open" 3; Shot "320-modes-first"
+Tap "open" 3; Tap "page:home" 1; Shot "320-modes-first"
 foreach ($mode in 'game', 'work', 'rest') { LogMark; Tap "mode:$mode" 2; WaitLog "mode $mode how=hand" 4 | Out-Null; Shot "321-home-$mode" }
 Tap "collapse" 1
 
@@ -73,7 +73,7 @@ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2
 StartSaar
 [M]::SetCursorPos(110, 330) | Out-Null; Start-Sleep -Milliseconds 300; Click
 $known = WaitLog 'doing Now .*Work.*lightburn' 40; $silent = -not (WaitLog 'doing New|drop mode' 1 -quiet)
-Tap "open" 2; $back = [bool](Pos "focus-start:25"); Shot "330-remembered"
+Tap "open" 2; Tap "page:home" 1; $back = [bool](Pos "focus-start:25"); Shot "330-remembered"
 Say "after restart: known=$known silent=$silent work-home=$back"
 Must "the answer is remembered" ($known -and $silent); Must "the mode is remembered" $back
 Tap "page:settings" 2; [M]::SetCursorPos($cx, 420) | Out-Null; Start-Sleep -Milliseconds 400

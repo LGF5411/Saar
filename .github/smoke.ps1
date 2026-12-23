@@ -72,7 +72,7 @@ function Pull($x0, $y0, $x1, $y1) {
 }
 # Нажать на кнопку островка по её имени: программа сама пишет в журнал, где какие кнопки (строка «ui: map»).
 # 0.30: пять вкладок по делам, остальные страницы — подвкладки внутри: нет страницы в карте — сначала её вкладка.
-$script:pageRoot = @{ weather = 'home'; city = 'home'; day = 'home'; ai = 'home'; add = 'home'; text = 'screen'; shelf = 'clip'; phone = 'clip'; control = 'pc'; game = 'pc'; scenes = 'pc'; ny = 'home'; free = 'game'; checkup = 'game'; play = 'game'; places = 'screen'; talk = 'note'; subs = 'screen' }
+$script:pageRoot = @{ weather = 'home'; city = 'home'; day = 'home'; ai = 'home'; add = 'home'; text = 'screen'; shelf = 'clip'; phone = 'clip'; control = 'pc'; game = 'pc'; scenes = 'pc'; ny = 'home'; free = 'game'; checkup = 'game'; play = 'game'; cs = 'game'; places = 'screen'; talk = 'note'; subs = 'screen' }
 function Tap($key, $wait = 2) {
   for ($i = 0; $i -lt 6; $i++) {      # кнопка могла только что появиться: карта пишется через 0,7 с после показа
     $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
@@ -247,7 +247,8 @@ function StartSaar {
   if (Select-String -Path shots\selftest.log -Pattern 'ui: hello shown' -Quiet) { $script:greeted = $true }
   $script:p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
   WaitLog 'ui: map' 60 | Out-Null
-  if (-not $script:greeted -and -not (Night) -and (WaitLog 'hello shown' 12)) { $script:greeted = $true; Start-Sleep 2; Tap "open" 3; TapFirst "dismiss:" 2 }
+  # Привет ждёт погоду до 12 с (helloCheck в app.js): когда она медлит, ждать его надо дольше.
+  if (-not $script:greeted -and -not (Night) -and (WaitLog 'hello shown' 25)) { $script:greeted = $true; Start-Sleep 2; Tap "open" 3; TapFirst "dismiss:" 2 }
   [M]::SetCursorPos(200, 600) | Out-Null; Start-Sleep 1
 }
 

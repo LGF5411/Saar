@@ -74,7 +74,7 @@ img { display: block; -webkit-user-drag: none; }
 .body.swap .tile:nth-child(2), .body.swap .tool:nth-child(2) { animation-delay: 0.07s; }
 .body.swap .app, .body.swap .hour, .body.swap .round, .body.swap .presets .cap, .body.swap .sf, .body.swap .cimg { animation: drop 0.5s var(--spring) both; animation-delay: calc(0.12s + var(--i, 0) * 0.028s); }
 #island[data-kind="idle"][data-mode="open"] { --accent: var(--system); }
-#island[data-kind="timer"], #island[data-kind="talk"] { --accent: var(--timer); }
+#island[data-kind="timer"], #island[data-kind="talk"], #island[data-kind="cs"] { --accent: var(--timer); }
 #island[data-kind="media"] { --accent: var(--media); }
 #island[data-kind="system"] { --accent: var(--system); }
 #island[data-kind="alarm"] { --accent: var(--alarm); }
@@ -1073,6 +1073,7 @@ button.telrow:active { scale: 0.98; }
 /* ---------- советы для игр: «Проверка ПК», «Разбор игры», «Отчёт для Claude» ---------- */
 .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .duo .devrow { margin-top: 8px; }
+.duo + .set, .devrow + .set { margin-top: 6px; }      /* подпись не липнет к кнопке над ней */
 .duo .devrow small { color: var(--muted); white-space: nowrap; }
 .duo .devrow.has svg:first-child, .duo .devrow.has small { color: var(--timer); }
 .set.ck { min-height: 52px; padding: 7px 2px; --tone: var(--system); }
@@ -1313,3 +1314,22 @@ html.reduce-motion .in-scene *::before { animation: none; }
 .sb-way .cap { margin-top: auto; }
 .sb-no { margin-top: auto; padding: 12px 0; color: var(--alarm); font-size: 12.5px; }
 .tiles:has(.sb-way) + .set, .tiles:has(.sb-way) ~ .tk-get + .set { margin-top: 10px; }
+
+/* ---------- матчи CS2 (0.46) ---------- */
+.cs-big { flex: none; font: 600 34px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.cs-facts { margin: 10px 0 4px; }
+/* Раунды по порядку: выигранный стоит над чертой, проигранный под ней. */
+.cs-rounds { display: flex; flex-wrap: wrap; gap: 10px 4px; margin-top: 14px; }
+.cs-rounds i { width: 14px; height: 28px; border-radius: 4px; background: linear-gradient(var(--media-base) 0 0) top / 100% 12px no-repeat, rgba(255, 255, 255, 0.07); }
+.cs-rounds i.lost { background: linear-gradient(var(--alarm) 0 0) bottom / 100% 12px no-repeat, rgba(255, 255, 255, 0.07); }
+.cs-rounds i.turn { margin-left: 12px; }
+/* Столбик на матч: победа — вверх, поражение — вниз, высота — насколько уверенно. */
+.cs-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 40px); justify-content: start; height: 76px; margin: 4px 0 2px; background: linear-gradient(rgba(255, 255, 255, 0.14) 0 0) center / 100% 1px no-repeat; }
+.cs-bar { position: relative; min-width: 0; border-radius: 10px; }
+.cs-bar i { position: absolute; left: 50%; width: 12px; margin-left: -6px; height: calc(var(--h) * 34px); bottom: 50%; border-radius: 5px 5px 2px 2px; background: var(--media-base); opacity: 0.62; transition: opacity 0.2s ease; }
+.cs-bar.lost i { top: 50%; bottom: auto; border-radius: 2px 2px 5px 5px; background: var(--alarm); }
+.cs-bar.even i { bottom: calc(50% - 3px); height: 6px; border-radius: 3px; background: var(--muted); }
+.cs-bar:hover i, .cs-bar.on i { opacity: 1; }
+.cs-bar.on { background: rgba(255, 255, 255, 0.09); }
+.cs-one { margin: 8px 0 10px; padding: 12px 14px 14px; border-radius: 20px; background: var(--fill); }
+.cs-when { flex: none; text-align: right; font-size: 11.5px; line-height: 1.45; color: var(--muted); white-space: nowrap; }

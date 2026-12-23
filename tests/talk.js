@@ -2,7 +2,7 @@
 const READY = { ready: true, have: 490944928 };
 module.exports = ({ open, check }) => {
   const wait = (p, ms) => p.waitForTimeout(ms), card = (p) => p.text('#card'), cap = (p) => p.text('#compact');
-  const world = (more, saved, opts) => open({ ears: READY, ...more }, { saved: { nyOn: false, coachOn: false, ...saved }, ...opts });
+  const world = (more, saved, opts) => open({ ears: READY, ...more }, { saved: { ny: false, coachOn: false, ...saved }, ...opts });
   const calls = (p, cmd) => p.w((c) => W.calls.filter((x) => x[0] === c).map((x) => x[1]), cmd);
   let n = 0;
   const say = (p, state, more) => p.w(([id, s, m]) => W.emit('talk', { id, state: s, ...m }), [n, state, more || {}]);
@@ -64,7 +64,7 @@ module.exports = ({ open, check }) => {
     },
     async why() {
       const p = await world(), at = async (why) => { await start(p); await end(p, 'done', { text: 'Перезапусти сервер', why }); return [await cap(p), await drop(p)]; };
-      for (const [why, text] of [['moved', 'Окно сменилось'], ['admin', 'Сюда печатать нельзя'], ['desktop', 'Некуда печатать'], ['keys', 'Клавиши зажаты']]) {
+      for (const [why, text] of [['moved', 'Окно сменилось'], ['admin', 'Сюда печатать нельзя'], ['desktop', 'Некуда печатать'], ['button', 'Некуда печатать'], ['keys', 'Клавиши зажаты']]) {
         const [face, acts] = await at(why); check(`${why}: почему и что делать`, face.includes(text) && /вставь Ctrl\+V/.test(face) && acts === 'Спросить Claude,В заметку', [face, acts]);
         // Капсула ещё тянется под слова: занятой машине мало полсекунды — мерить, когда ширина перестала меняться.
         await p.w(async () => { for (let last = -1, n = 0; n < 40; n++) { const now = $('#island').getBoundingClientRect().width; if (now === last) return; last = now; await new Promise((r) => setTimeout(r, 120)); } });

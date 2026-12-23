@@ -902,6 +902,9 @@ pub mod doing;
 /// Раздачи: что сейчас отдают бесплатно Epic и Steam (разбор ответов — чистая логика, тесты и на Linux).
 pub mod free;
 
+/// Counter-Strike 2: счёт и начало раундов из самой игры (приём и подсчёт без Windows API, тесты и на Linux).
+pub mod cs;
+
 /// Телефон и ПК: страница Saar для телефона в домашнем Wi-Fi (сервер без Windows API, тесты и на Linux).
 pub mod phone;
 
@@ -1068,6 +1071,8 @@ mod stub {
     pub fn running_apps() -> Vec<App> { Vec::new() }
     pub fn app_icon(_path: &str) -> Option<Vec<u8>> { None }
     pub fn launch_app(_path: &str) {}
+    pub fn show_app(_exe: &str) -> bool { false }
+    pub fn steam_dir() -> Option<std::path::PathBuf> { None }
     pub fn clipboard_seq() -> u32 { 0 }
     pub fn clipboard_text() -> Option<String> { None }
     pub fn clipboard_private() -> bool { false }

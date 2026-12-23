@@ -416,6 +416,25 @@ pub fn launch_app(path: &str) {
     }
 }
 
+/// Вывести вперёд окно открытой программы по имени её файла. false — такого окна нет: сама она отсюда не запускается.
+pub fn show_app(exe: &str) -> bool {
+    match app_windows().into_iter().find(|(_, path)| exe_name(path) == exe) {
+        Some((hwnd, _)) => {
+            bring_forward(hwnd);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Где стоит Steam.
+pub fn steam_dir() -> Option<std::path::PathBuf> {
+    use winreg::{enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}, RegKey};
+    let read = |root, key: &str, name: &str| RegKey::predef(root).open_subkey(key).and_then(|key| key.get_value::<String, _>(name)).ok();
+    let path = read(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath").or_else(|| read(HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"))?;
+    Some(path.replace('/', "\\").into())
+}
+
 /// Значок программы 64×64 в виде PNG.
 pub fn app_icon(path: &str) -> Option<Vec<u8>> {
     const N: i32 = 64;

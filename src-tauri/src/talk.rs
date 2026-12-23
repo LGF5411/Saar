@@ -141,8 +141,8 @@ static NOW: Mutex<Option<Arc<Talk>>> = Mutex::new(None);
 static COUNT: AtomicU64 = AtomicU64::new(0);
 /// Чья очередь печатать: можно нажать клавишу снова, пока прошлая фраза ещё превращается в текст, — лягут они по порядку.
 static TURN: (Mutex<u64>, Condvar) = (Mutex::new(1), Condvar::new());
-/// Куда и когда напечатано в прошлый раз: продолжение начнётся с пробела.
-static LAST: Mutex<Option<(isize, Instant)>> = Mutex::new(None);
+/// Куда напечатано за последние минуты: продолжение там же начнётся с пробела, даже если между фразами заглянули в другое окно.
+static LAST: Mutex<Vec<(isize, Instant)>> = Mutex::new(Vec::new());
 
 /// Клавиша диктовки нажата или отпущена.
 pub fn key(app: &AppHandle, down: bool) {
@@ -407,9 +407,18 @@ fn put(app: &AppHandle, id: u64, window: isize, text: &str) -> &'static str {
         std::thread::sleep(Duration::from_millis(15));
     }
     if why.is_empty() {
-        let next = LAST.lock().unwrap().is_some_and(|(last, at)| last == window && at.elapsed() < Duration::from_secs(300)) && !saar_sys::enter_pressed();
+        let next = {
+            // Enter — сообщение ушло, и следующее начинается заново.
+            let sent = saar_sys::enter_pressed();
+            let mut last = LAST.lock().unwrap();
+            last.retain(|(_, at)| !sent && at.elapsed() < Duration::from_secs(300));
+            last.iter().any(|(was, _)| *was == window)
+        };
         if saar_sys::type_text(window, &format!("{}{text}", if next { " " } else { "" })) {
-            *LAST.lock().unwrap() = Some((window, Instant::now()));
+            let mut last = LAST.lock().unwrap();
+            last.retain(|(was, _)| *was != window);
+            last.push((window, Instant::now()));
+            drop(last);
             saar_sys::enter_pressed();
             return "";
         }

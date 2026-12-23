@@ -289,6 +289,7 @@ function pagePlay() {
     <div class="pl-load">${bar('gpu', 'Graphics card', p.gpu)}${bar('cpu', 'Processor', p.cpu)}${bar('gpu', 'Video memory', p.vram)}${bar('ram', 'PC memory', p.ram)}${bar('temp', 'Temperature', p.temp, 90, '°')}</div>
     <div class="ck-list">${tips.length ? tips.map((t) => ckRow(t)).join('') : `<div class="set ck ${calm ? 'done' : ''}">${icon(calm ? 'check' : 'info', 18)}<span class="grow">${calm ? 'Nothing to lower<small>the game ran smoothly and nothing held it back' : p.fps ? 'Can\'t see what got in the way<small>frames dropped now and then, but the graphics card, processor and memory never hit their limits' : 'No clear bottleneck<small>the graphics card, processor and memory never hit their limits'}</small></span></div>`}</div>
     ${p.fps ? '' : playPerf()}
+    ${csPlayed(p)}
     ${others.length ? `<div class="sect">${icon('clock', 13)}Earlier</div><div class="chips">${others.map((x) => `<button class="cap small" data-a="play-open" data-v="${x.at}">${esc(cut(x.name, 22))}${x.fps ? ` · ${x.fps}` : ''}<small>${playDay(x.at)}</small></button>`).join('')}</div>` : ''}`;
 }
 // Без разрешения Windows FPS не видно — здесь это важнее всего.
@@ -303,7 +304,7 @@ function coachTop() {
   return `<div class="duo">
     <button class="devrow ${n ? 'has' : ''}" data-a="page" data-v="checkup">${icon(S.ck && !n ? 'check' : 'gauge', 16)}<span class="grow">PC check</span><small>${!S.ck ? '…' : n ? `${n} ${plural(n, ['tip', 'tips', 'tips'])}` : 'all good'}</small>${icon('chev', 14)}</button>
     <button class="devrow" data-a="page" data-v="play">${icon('chart', 16)}<span class="grow">Game report</span><small>${p ? esc(cut(p.name, 16)) : 'after a game'}</small>${icon('chev', 14)}</button>
-  </div>`;
+  </div>${csRow()}`;
 }
 // Строка в карточке «Игра закрыта · вернуть программы?».
 function playLine() {

@@ -15,6 +15,7 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 
 mod calls;
 mod coach;
+mod cs;
 mod hear;
 mod places;
 mod rest;
@@ -3995,6 +3996,23 @@ fn full_screen(app: &AppHandle, now: Option<saar_sys::Full>) {
     let _ = app.emit("game", serde_json::json!({ "on": false }));
 }
 
+/// Позвать поверх фильма на весь экран (начало раунда в CS2) и снова спрятаться. Без фильма ничего не меняет.
+#[tauri::command(async)]
+fn peek(app: AppHandle, on: bool) {
+    let Some(window) = app.get_webview_window("main").filter(|_| app.state::<Shared>().covered.load(Ordering::Relaxed)) else { return };
+    if on {
+        place(&app);
+        let _ = window.show();
+        if let Ok(hwnd) = window.hwnd() {
+            saar_sys::raise(hwnd.0 as isize);
+        }
+    } else {
+        let _ = window.hide();
+    }
+    selftest(format!("peek on={on}"));
+    let _ = app.emit_to("main", "unseen", !on);
+}
+
 fn tray(app: &tauri::App) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", either("Спрятать / показать  (Ctrl+Shift+Пробел)", "Hide / show  (Ctrl+Shift+Space)"), true, None::<&str>)?;
     let claude = MenuItem::with_id(app, "claude", either("Claude: открыть / закрыть  (Ctrl+Alt+Пробел)", "Claude: open / close  (Ctrl+Alt+Space)"), true, None::<&str>)?;
@@ -4184,7 +4202,8 @@ pub fn run() {
             places::places_go, places::places_back,
             seek::files_find, seek::files_close,
             talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop,
-            hear::hear_set, hear::hear_start
+            hear::hear_set, hear::hear_start,
+            cs::cs_state, cs::cs_connect, cs::cs_off, cs::cs_open, cs::cs_forget, peek
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
         .on_window_event(|window, event| {
@@ -4206,6 +4225,7 @@ pub fn run() {
         .setup(|app| {
             std::sync::LazyLock::force(&coach::START);
             coach::faults_watch(app.handle());
+            cs::start(app.handle());
             let marker = app.path().app_config_dir().map(|dir| dir.join("first-run-done"));
             let first_run = std::env::var("SAAR_SELFTEST").is_err() && marker.as_ref().is_ok_and(|file| !file.exists());
             FIRST_RUN.store(first_run, Ordering::Relaxed);
