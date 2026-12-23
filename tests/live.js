@@ -60,7 +60,7 @@ module.exports = ({ open, check }) => {
       check(`другая раскладка: ${t}`, await p.w(([t, kind, v]) => { const q = quickTry(t) || {}; return q.kind === kind && (v === undefined || q.v === v); }, [t, kind, v]), await p.w((t) => quickTry(t), t));
     // Как в настоящей Windows 11: у программ бывают имена, похожие на наши команды.
     const kept = await p.w(() => { const was = S.apps; S.apps = ['Live captions', 'Notepad', 'Steam', 'Yuzu', 'Phone Link', 'Mark Text', 'Focus To-Do', 'Free Download Manager', 'Claude', 'Калькулятор', 'Телефон', 'Звукозапись', 'Таймер Про'].map((name) => ({ id: name, name })); return !!was; });
-    for (const [t, want] of [['live', 'live'], ['дшму', 'live'], ['Дшму', 'live'], ['дшму сфз', 'app Live captions'], ['live cap', 'app Live captions'], ['captions', 'app Live captions'], ['ащсгы', 'focus'], ['акуу', 'free'], ['ьфкл', 'mark'], ['зрщту', 'phone'],
+    for (const [t, want] of [['live', 'live'], ['дшму', 'live'], ['Дшму', 'live'], ['дшму сфз', 'app Live captions'], ['live cap', 'app Live captions'], ['captions', 'hear'], ['ащсгы', 'focus'], ['акуу', 'free'], ['ьфкл', 'mark'], ['зрщту', 'phone'],
       ['ntktajy', 'phone'], ['nfqvth 5', 'timer'], ['yu', 'app Yuzu'], ['ыеуфь', 'app Steam'], ['тщеу', 'app Notepad'], ['rfkmrek', 'app Калькулятор'], ['сдфгву', 'app Claude'], ['claude', 'app Claude'], ['pderj', 'app Звукозапись'], ['ghbdtn', ''], ['купить хлеб', '']]) {
       const got = await p.w((t) => { const q = quickTry(t); return !q ? '' : q.kind === 'app' ? 'app ' + q.app.name : q.kind; }, t);
       check(`рядом программы: ${t} → ${want || 'поиск'}`, got === want, got);
@@ -161,17 +161,16 @@ module.exports = ({ open, check }) => {
   },
   async pages() {
     const p = await open({ words: false });
-    await p.w(() => { setMode('open'); go('screen'); }); await p.waitForTimeout(600);
-    check('строка на «Экране»', /Живой перевод субтитры и реплики в играх/.test(await p.text('#card')), await p.text('#card'));
+    await p.w(() => { setMode('open'); go('subs'); }); await p.waitForTimeout(600);
+    check('страница «Субтитры» — с экрана', /С экрана Игра или видео, где английский текст уже есть/.test(await p.text('#card')), await p.text('#card'));
     await p.shot('live-screen');
     await p.click('[data-a="live-move"]'); await p.waitForTimeout(300);
     check('«Выделить»', JSON.stringify(await p.w(() => W.calls.filter((c) => c[0] === 'snip_start'))) === '[["snip_start",{"mode":"live"}]]', await p.w(() => W.calls));
-    await p.w(() => { W.emit('live-on', { app: 'Terraria' }); setMode('open'); go('screen'); }); await p.waitForTimeout(400);
-    check('идёт — «Открыть»', /Слежу за текстом · Terraria/.test(await p.text('#card')), await p.text('#card'));
-    await p.click('[data-a="live-open"]'); await p.waitForTimeout(300); check('открылась карточка слежения', /Слежу за текстом/.test(await p.text('#card .title')), await p.text('#card'));
+    await p.w(() => { W.emit('live-on', { app: 'Terraria' }); setMode('open'); go('subs'); }); await p.waitForTimeout(400);
+    check('идёт — на её месте карточка слежения', /Слежу за текстом/.test(await p.text('#card .title')), await p.text('#card'));
     await p.w(() => go('settings')); await p.waitForTimeout(400);
-    const hot = () => p.w(() => { const b = [...document.querySelectorAll('.set')].find((e) => /Живой перевод/.test(e.textContent)); return b ? b.innerText.replace(/\s+/g, ' ').trim() : null; });
-    check('в «Настройках» — клавиша', /не уходя из неё · в первый раз выдели место Ctrl Alt Shift T/.test(await hot()), await hot());
+    const hot = () => p.w(() => { const b = [...document.querySelectorAll('.set')].find((e) => /Субтитры: включить/.test(e.textContent)); return b ? b.innerText.replace(/\s+/g, ' ').trim() : null; });
+    check('в «Настройках» — клавиша', /на слух или на том же месте экрана · работает и в игре, не уходя из неё Ctrl Alt Shift T/.test(await hot()), await hot());
     await p.w(() => { document.querySelector('[data-a="tr-key"]').scrollIntoView({ block: 'center' }); }); await p.waitForTimeout(200); await p.shot('live-settings-key');
     await p.click('[data-a="tr-key"]'); await p.waitForTimeout(200); check('клавиша выключена', /выключена вместе с Ctrl \+ Alt \+ T/.test(await hot()), await hot());
     await p.w(() => { W.keys = [true, false]; }); await p.click('[data-a="tr-key"]'); await p.waitForTimeout(200); check('клавиша занята', /занята другой программой/.test(await hot()), await hot());

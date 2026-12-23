@@ -183,7 +183,7 @@ fn place(window: &WebviewWindow) {
     let Some(monitor) = window.primary_monitor().ok().flatten() else { return };
     let (scale, top) = (monitor.scale_factor(), TOP.load(Ordering::Relaxed));
     let (sw, sh) = (monitor.size().width as f64 / scale, monitor.size().height as f64 / scale);
-    let (w, h) = ((sw * 0.62).clamp(560.0, 1100.0).min(sw - 24.0), (sh * 0.3).clamp(200.0, 320.0));
+    let (w, h) = ((sw * 0.62).clamp(560.0, 1300.0).min(sw - 24.0), (sh * 0.3).clamp(200.0, 320.0));
     let (x, y) = ((sw - w) / 2.0, if top { 64.0 } else { sh * 0.92 - h });
     let side = if top { "ear-top" } else { "ear" };
     pin_place(window, [x, y, w, h].map(|v| v * scale));

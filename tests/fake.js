@@ -60,7 +60,7 @@ function pretend([world, saved, base]) {
   };
   W.invoke = async (cmd, a = {}) => {
     W.all.push([cmd, a]);
-    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove)|talk_(start|stop|get|hold|remove)|mic_toggle)/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
+    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove)|talk_(start|stop|get|hold|remove)|hear_start|mic_toggle)/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
     const said = answers[cmd] ? await answers[cmd](a) : null;
     return said === undefined ? null : said;
   };
@@ -68,7 +68,7 @@ function pretend([world, saved, base]) {
     listen: async (n, fn) => { (W.handlers[n] = W.handlers[n] || []).push(fn); return () => {}; },
     emit: (n, p) => {
       W.sent.push([n, p]); W.emit(n, p);
-      if (n === 'words-ask' && W.said) setTimeout(() => W.emit('words-said', { id: p.id, out: p.lines.map(() => W.said) }), 40); // отвечает «островок»
+      if (n === 'words-ask' && W.said) setTimeout(() => W.emit('words-said', { id: p.id, out: p.lines.map((l) => (W.dict && W.dict[l]) || W.said) }), W.slow || 40); // отвечает «островок»
     } } };
 }
 

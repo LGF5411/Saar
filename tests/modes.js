@@ -35,7 +35,7 @@ module.exports = ({ open, check }) => {
     },
     async hand() {
       const p = await world('work', { mdAuto: { work: true, rest: true, game: true } }); await wait(p, 600);
-      await p.show('home'); await p.click('[data-a="mode"][data-v="rest"]'); await wait(p, 200); check('выбран руками', (await now(p)) === 'rest hand' && /Живой перевод/.test(await card(p)));
+      await p.show('home'); await p.click('[data-a="mode"][data-v="rest"]'); await wait(p, 200); check('выбран руками', (await now(p)) === 'rest hand' && /Субтитры/.test(await card(p)));
       check('палочка погасла: пока не меняет сам', await p.w(() => !document.querySelector('.md-self').classList.contains('on')));
       await p.w(() => setMode('compact')); await wait(p, 300);
       await doing(p, 'work'); await wait(p, 200); check('сразу после выбора молчит', (await drop(p)) === '' && (await now(p)) === 'rest hand');
@@ -96,10 +96,10 @@ module.exports = ({ open, check }) => {
       await p.show('home'); await has('игра со своим', '243', '118', 'упиралась в процессор', 'Chrome и ещё 1', 'Counter-Strike 2, потом верну');
       await p.click('[data-a="md-play"]'); await wait(p, 200); check('разбор открылся', (await p.w(() => S.page)) === 'play');
       await p.w(() => { S.weather = { stamp: 1, t: -3, feels: -8, code: 71, day: 1, rainIn: null, hours: [1, 2, 3, 4, 5, 6].map((h) => ({ h, t: -h, code: 3, day: 1, pp: 0 })), days: [{ d: Date.now(), code: 71, min: -5, max: -1 }] }; S.city = { name: 'Киев', lat: 50, lon: 30 }; mdSet('rest', 'hand'); });
-      await p.show('home'); await has('отдых без музыки — погода', 'Киев', '−3°', 'Снег', 'Субтитры по-русски', 'Сегодня', 'Вечер');
+      await p.show('home'); await has('отдых без музыки — погода', 'Киев', '−3°', 'Снег', 'Субтитры', 'Сегодня', 'Вечер');
       await p.w(() => { S.media = { title: 'Песня', artist: 'Группа', playing: true, position_ms: 30e3, duration_ms: 120e3 }; }); await p.show('home'); await wait(p, 600);
       await has('с музыкой — плеер', 'Песня', 'Группа'); check('и место в песне', (await p.w(() => document.querySelector('[data-b="mdsong"]').style.width)) === '25%');
-      await p.click('[data-a="live-move"]'); await wait(p, 250); check('субтитры — в одно нажатие', await p.w(() => W.calls.some((c) => c[0] === 'snip_start' && c[1].mode === 'live')));
+      await p.click('.md-t[data-v="subs"]'); await wait(p, 250); check('субтитры — в одно нажатие', (await p.w(() => S.page)) === 'subs');
       const tall = await p.w(async () => { const h = [], now = () => document.querySelector('#card').getBoundingClientRect().height; for (const id of ['work', 'game', 'rest']) { mdSet(id, 'hand'); setMode('open'); go('home'); render(); let was = -1; for (let i = 0, same = 0; i < 60 && same < 4; i++) { same = was === now() ? same + 1 : 0; was = now(); await new Promise((r) => setTimeout(r, 100)); } h.push(Math.round(now())); } return [...h, CARD_MAX]; });
       check('карточка у всех трёх одной высоты с окном', Math.max(...tall.slice(0, 3)) - Math.min(...tall.slice(0, 3)) < 14 && Math.max(...tall) === tall[3], tall);
     },

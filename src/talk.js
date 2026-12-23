@@ -28,7 +28,8 @@ function earsEvent(p) {
   if (p.state === 'ready') {
     e.ready = true;
     talkHot();
-    if (!(S.mode === 'open' && S.page === 'talk')) notify('talk', 'mic', 'Диктовка готова', S.talkKey ? `Держи ${talkKeyName()} и говори` : 'Открой «Заметки» → «Диктовка»', 10 * 60e3, true);
+    if (S.hearGet) hearGot();
+    else if (!(S.mode === 'open' && S.page === 'talk')) notify('talk', 'mic', 'Диктовка готова', S.talkKey ? `Держи ${talkKeyName()} и говори` : 'Открой «Заметки» → «Диктовка»', 10 * 60e3, true);
   }
   render();
 }
