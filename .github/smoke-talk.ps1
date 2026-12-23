@@ -145,7 +145,7 @@ Hover "drop:fix"; Tap "drop:fix" 1; Must 'микрофон включился' (
 # --- Страница: большая кнопка записывает сюда; другая клавиша ---
 Tap "open" 3; Tap "page:talk" 3; LogMark; Tap "talk-page" 1; [Snd]::Start("$speech\ru-1.wav") | Out-Null; Start-Sleep 6; Shot "353-talk-page"; Start-Sleep 4; Tap "talk-page" 0
 WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep 1; Shot "354-talk-list"; $line = LastLog '^talk (done|off)'; Must 'остаётся на странице' ($line -match 'put=page'); Checked 'ru-1' $line $null
-LogMark; Tap "talk-key:f8" 1; WaitLog '^hotkey talk f8 ok' 5 | Out-Null; Tap "collapse" 1; InField; $before = Field; $line = Hold 'ru-3' @(0x77); Say "F8: $($line -replace ' text=.*', '')"; Must 'F8 печатает' ((Added $before).Trim() -eq (LogText $line) -and $line -match 'put=typed')
+LogMark; Tap "talk-key:f8" 1; WaitLog '^hotkey talk f8 ok' 5 | Out-Null; Tap "collapse" 1; InField; $before = Field; $line = Hold 'ru-3' @(0x77); Say "F8: $($line -replace ' text=.*', '')"; Must 'F8 печатает' ((Added $before).Trim() -eq (LogText $line) -and $line -match 'put=typed'); Must 'вернулся в поле из других окон — продолжение через пробел' ((Added $before).StartsWith(' '))
 
 # --- В игре: говорит строка с FPS, текст — в буфере ---
 $game = GameOn .github\gameform.ps1; Start-Sleep 3; LogMark; Press @(0x77); Start-Sleep -Milliseconds 600; [Snd]::Start("$speech\ru-3.wav") | Out-Null; Start-Sleep 3; ShotTop "355-talk-game"; Start-Sleep 4; Release @(0x77)
