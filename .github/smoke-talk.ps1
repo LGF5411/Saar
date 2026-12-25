@@ -115,7 +115,11 @@ for ($i = 0; $i -lt 40 -and -not (& $page); $i++) { Start-Sleep 1 }
 # Браузер бывает и позади окна с полем: щелчок достался бы не ему.
 Start-Sleep 2; if (& $page) { [M]::Front((& $page).MainWindowHandle) }; Start-Sleep 1; [M]::SetCursorPos(500, 600) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1
 $line = Hold 'ru-4'; Start-Sleep 1; Shot "350-talk-site"; $text = LogText $line; $t = & $title; Checked 'ru-4' $line $null
-Say "сайт: $t"; Must 'на сайте весь текст' ($text.Length -gt 20 -and $t -like "*words=$(@($text -split '\s+').Count) end=$($text.Substring($text.Length - 16))*")
+function Whole($text) { "*words=$(@($text -split '\s+').Count) end=$($text.Substring([Math]::Max(0, $text.Length - 16)))*" }
+Say "сайт: $t"; Must 'на сайте весь текст' ($text.Length -gt 20 -and $t -like (Whole $text))
+# Всё в поле выделено — сказанное встаёт вместо него, как при печати руками: выделенное для Saar тоже «курсор в поле».
+Keys '^a' 1; $line = Hold 'en-5'; Start-Sleep 1; $text = LogText $line; $t = & $title
+Say "вместо выделенного: $line | $t"; Must 'сказанное вместо выделенного' ($text.Length -gt 20 -and $t -like (Whole $text))
 
 # --- Курсор не в поле: пустое место страницы, а потом список файлов. Буквы нажимали бы там клавиши сайта и прыгали по именам, а слова пропали бы ---
 [M]::SetCursorPos(500, 330) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1; Set-Clipboard 'old'
