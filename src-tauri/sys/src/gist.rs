@@ -162,6 +162,8 @@ const OTHER: i64 = 45_000;
 const ADS: i64 = 3 * 60_000;
 /// О том, что заиграло, узнаём с опозданием — не больше, чем на столько.
 const LATE: i64 = 10_000;
+/// Звук приходит к нам раньше, чем плеер его засчитал (наушники, виртуальная карта): слово чуть раньше начала — уже из этого видео.
+const EARLY: i64 = 400;
 /// Место в видео дальше от ожидаемого, чем на столько, — перемотали.
 const JUMP: i64 = 2_500;
 /// Реклама редко длиннее; и меньше этого видео смотрят, только если включили не то.
@@ -326,7 +328,7 @@ impl Watch {
     /// Слушаем это видео; `since` — когда оно началось.
     fn follow(&mut self, m: &Media, since: i64, now: i64) {
         *self = Self { title: m.title.clone(), who: m.artist.clone(), app: m.app.clone(), since, spoke: self.spoke, heard: self.heard, looked: now, ..Self::default() };
-        self.played.push((since, STILL));
+        self.played.push((since - EARLY, STILL));
         self.plays(m, now);
     }
 
@@ -402,7 +404,7 @@ impl Watch {
             return Whose::Ours;
         }
         match &self.other {
-            Some(o) if at >= o.since => Whose::Other,
+            Some(o) if at >= o.since - EARLY => Whose::Other,
             _ => Whose::Nobody,
         }
     }
@@ -590,8 +592,10 @@ mod tests {
         assert_eq!(whose(&w, &[81, 84, 85]), [Ours, Nobody, Alien]);
         w.tick(86_000, Some(&video("Вторая", 3, 700, true)));
         assert_eq!(whose(&w, &[81, 82, 83, 84, 85]), [Ours, Nobody, Alien, Alien, Alien]);
+        assert_eq!((w.whose(82_500), w.whose(82_700)), (Nobody, Alien), "первое слово слышно чуть раньше, чем видео началось");
         assert_eq!(play(&mut w, 87..160, "Вторая", 4, 700), [(97, Step::Rest(true)), (128, Step::Next)], "прежний готов, как только разобрано его последнее слово");
         assert_eq!((w.title.as_str(), w.place(83_000), w.place(100_000)), ("Вторая", 0, 17_000));
+        assert_eq!((w.whose(82_500), w.whose(82_700), w.place(82_700)), (Nobody, Ours, 0));
         assert_eq!(whose(&w, &[81, 82, 83, 200]), [Nobody, Nobody, Ours, Ours]);
         // Слова делятся ровно на границе, даже если их услышали одним куском.
         let mut w = Watch::default();
