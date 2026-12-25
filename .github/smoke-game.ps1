@@ -31,6 +31,12 @@ CtrlShift 0x27; CtrlShift 0x27; CtrlShift 0x26; Start-Sleep 3; ShotTop "84-game-
 CtrlShift 0x20 0; Start-Sleep 1; ShotTop "85-game-island-shown" 140
 CtrlShift 0x20 0; Start-Sleep 1; ShotTop "86-game-bar-again"
 WaitLog '^fps start' 1 | Out-Null; WaitLog '^fps now' 20 | Out-Null; WaitLog '^ping ms=' 1 | Out-Null      # счётчик и пинг — сразу, а не через минуту
+# Рядом со счётчиком — никого: консоль ему не нужна. А нагрузка — та же, что видит сама Windows.
+$counter = Get-CimInstance Win32_Process -Filter "Name='PresentMon.exe'" | Select-Object -First 1
+"fps counter: running=$([bool]$counter) alone=$(-not ($counter -and (Get-CimInstance Win32_Process -Filter "ParentProcessId=$($counter.ProcessId)")))" | Out-File -Append shots\info.txt
+$load = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match '^probe stats=' } | Select-Object -Last 1
+$ram = [double]([regex]::Match("$load", 'ram_total_gb: ([\d.]+)').Groups[1].Value + '0')
+"load: ram=$([math]::Abs($ram - (Get-CimInstance Win32_OperatingSystem).TotalVisibleMemorySize / 1MB) -lt 0.2) $load" | Out-File -Append -Encoding utf8 shots\info.txt
 Stop-Process -Id $gp.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep 5; ShotTop "87-after-game"
 # Кнопка «Разрешить» запускает копию Saar с правами администратора; здесь проверка и так от администратора — сразу копия.
