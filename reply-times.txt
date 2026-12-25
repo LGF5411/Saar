@@ -1,0 +1,19 @@
+   13  warm
+   16  --- reply
+   59  420-reply-quick
+   61  421-reply-first
+   63  422-reply-get
+   68  423-reply-ready
+   79  424-reply-listen
+   84  425-reply-typed
+  121  426-reply-free
+  185  427-reply-list
+  190  428-reply-page
+  197  429-reply-page-done
+  207  430-reply-game
+  213  431-reply-game-said
+  257  432-reply-broken
+  268  433-reply-lost
+  298  434-reply-ask
+  301  435-reply-removed
+  303  end

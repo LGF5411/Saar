@@ -1,0 +1,43 @@
+screen 1024x768
+warm: ready=True in 9 s
+reply: микрофон: Audiosrv open=00000000 HKLM=Allow HKCU=Deny HKCU=Allow policy=1
+tap open ok
+tap dismiss:n1798232081469 ok
+tap reply-get ok
+reply: скачано: ears=True words=True за 5 с
+tap collapse ok
+reply: ru-3 right=100% talk done secs=7.6 took=1494 put=typed | Do not desecrate this place by applying or scratching graffiti onto objects around.
+reply: ui: words-en loaded ruen ms=1184
+reply: ru-4 right=100% talk done secs=9.0 took=372 put=typed | The vectors are pigs, from which through mosquitoes the disease is then transmitted to a person.
+reply: без Shift: talk done secs=7.0 took=1844 put=typed | Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+reply: раскладка: kbd lang=0409 ENG caps=false show= переключений=0
+reply: Alt+Shift переключает: True
+reply: без рук, первая фраза:  Do not desecrate this place by wearing or scratching graffiti onto objects around.
+reply: без рук: talk off said secs=24.2  | Do not desecrate this place by wearing or scratching graffiti onto objects around. In all scientific matters, including psychology, the views of Aristotle were accepted.
+reply: reply только что говорили: 491 МБ (выделено 1074), процессор 1.29 %, переключений 183/с, dwm 0 %, процессов 9
+reply:    saar-voice.exe 378.2/380.4 МБ 0% · page 79.1/604 МБ 0.26% · browser 14/34.3 МБ 0% · conhost.exe 5.7/6.2 МБ 0% · NetworkService 5/11.8 МБ 0% · gpu 4.7/14.9 МБ 1.03% · saar 3.4/12.8 МБ 0% · StorageService 0.9/7.7 МБ 0% · crash 0.5/2.2 МБ 0%
+reply: reply отпустили: 68 МБ (выделено 148), процессор 0.38 %, переключений 4/с, dwm 0 %, процессов 7
+reply:    page 39.4/66.5 МБ 0% · browser 14.4/33.4 МБ 0% · gpu 4.8/14.9 МБ 0% · NetworkService 4.3/11.1 МБ 0.19% · saar 3.5/12.7 МБ 0.19% · StorageService 0.9/7.7 МБ 0% · crash 0.5/2.2 МБ 0%
+tap open ok
+tap page:note ok
+tap page:talk ok
+tap reply-try ok
+tap talk-page ok
+reply: ru-3 right=100% talk done secs=9.0 took=734 put=page | Do not desecrate this place by applying or scratching graffiti onto objects around.
+tap collapse ok
+reply: ru-3 right=100% talk done secs=7.9 took=393 put=game | Do not desecrate this place by applying or scratching graffiti onto objects around.
+reply: без файла: talk done secs=9.5 took=2007 put=words text=В частности, утверждается, что можно определить лжет для человека при помощи правильной интерпретации его микровыражений. from=В частности, утверждается, что можно определить лжет для человека при помощи правильной интерпретации его микровыражений. не прочитать файл: The system cannot find the file specified. (os error 2)
+tap open ok
+tap page:note ok
+tap page:talk ok
+tap reply-get ok
+tap collapse ok
+reply: ru-5 right=87% talk done secs=9.5 took=1932 put=typed | In particular, it is argued that it is possible to define a lie for a person through the correct interpretation of his microexpressions.
+tap open ok
+tap page:note ok
+tap page:talk ok
+tap reply-remove ok
+tap reply-remove ok
+tap collapse ok
+reply: alive=да
+time: reply 287 s
