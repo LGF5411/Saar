@@ -1,0 +1,21 @@
+   13  warm
+   16  --- lang
+   31  90-first-run
+   39  91-intro
+   46  91b-intro-modes
+   49  92-intro-moves
+   53  93-intro-capsule
+   60  94-intro-hidden
+   62  95-intro-back
+   68  96-intro-ask
+   72  97-intro-did
+   75  98-intro-set
+   79  99-en-home
+   84  99b-en-weather
+   91  99c-en-game
+   95  99d-en-settings
+  106  100-en-tr-hint
+  111  101-en-tr
+  127  102-lang-ru
+  142  102-lang-en
+  144  end

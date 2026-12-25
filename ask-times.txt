@@ -1,0 +1,17 @@
+   13  warm
+   16  --- ask
+   54  399-news-capsule
+   58  399b-news-card
+   60  399c-news-go
+   67  400-ask-first
+   75  401-ask-ready
+   84  402-ask-listen
+   89  403-ask-new
+  103  404-ask-open
+  109  405-ask-typed
+  116  406-ask-window
+  139  407-ask-keys
+  171  408-ask-clip
+  181  409-ask-slow
+  194  410-ask-page
+  196  end
