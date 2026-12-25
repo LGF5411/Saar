@@ -2667,13 +2667,14 @@ fn perf_grant() -> serde_json::Value {
     }
 }
 
+/// PresentMon — совсем без консоли (DETACHED_PROCESS). С CREATE_NO_WINDOW окна тоже нет, но всю игру рядом живёт conhost.exe, 6 МБ.
 #[cfg(windows)]
-fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+fn no_console(cmd: &mut std::process::Command) -> &mut std::process::Command {
     use std::os::windows::process::CommandExt;
-    cmd.creation_flags(0x0800_0000)      // CREATE_NO_WINDOW: без окна консоли
+    cmd.creation_flags(0x0000_0008)
 }
 #[cfg(not(windows))]
-fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+fn no_console(cmd: &mut std::process::Command) -> &mut std::process::Command {
     cmd
 }
 
@@ -2712,23 +2713,25 @@ fn fps_start(tool: &std::path::Path, target: &str, game: u32, lite: bool) -> Res
     if lite {
         cmd.args(["--no_track_display", "--no_track_gpu", "--no_track_input"]);
     }
-    no_window(&mut cmd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    no_console(&mut cmd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let feed = Arc::new(Mutex::new(FpsFeed::default()));
     if let Some(out) = child.stdout.take() {
         let feed = feed.clone();
         std::thread::spawn(move || {
-            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+            saar_sys::fps::in_batches(out, |text| {
                 let mut feed = feed.lock().unwrap();
-                if let Some(frames) = feed.frames.as_mut() {
-                    frames.push(&line);
-                } else if let Some(frames) = saar_sys::fps::FrameLog::from_header(&line) {
-                    selftest(format!("fps header: {}", line.chars().take(600).collect::<String>()));
-                    feed.frames = Some(frames);
-                } else if feed.notes.len() < 8 && !line.trim().is_empty() {
-                    feed.notes.push(line);
+                for line in text.lines() {
+                    if let Some(frames) = feed.frames.as_mut() {
+                        frames.push(line);
+                    } else if let Some(frames) = saar_sys::fps::FrameLog::from_header(line) {
+                        selftest(format!("fps header: {}", line.chars().take(600).collect::<String>()));
+                        feed.frames = Some(frames);
+                    } else if feed.notes.len() < 8 && !line.trim().is_empty() {
+                        feed.notes.push(line.to_string());
+                    }
                 }
-            }
+            });
         });
     }
     if let Some(err) = child.stderr.take() {
@@ -2760,7 +2763,7 @@ fn fps_stop(tool: &std::path::Path, mut run: FpsRun) {
     let _ = run.child.wait();
     let mut cmd = std::process::Command::new(tool);
     cmd.args(["--terminate_existing_session", "--session_name", FPS_SESSION]);
-    if let Ok(mut child) = no_window(&mut cmd)
+    if let Ok(mut child) = no_console(&mut cmd)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

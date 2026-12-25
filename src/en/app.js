@@ -1073,10 +1073,22 @@ function barHTML(mode, d) {
   if (d.talk) rows[0].unshift(d.talk);
   return rows.map((r) => r.filter(Boolean).join('')).filter(Boolean).map((r) => `<div class="gb-row">${r}</div>`).join('');
 }
+// Строка в игре меняется два-три раза в секунду, и почти всегда — только цифры: тогда они меняются на месте, а сама строка со
+// значками не собирается заново. Слова и цифры — это куски между тегами, их узлы лежат в barWords в том же порядке.
+const BAR_WORDS = />[^<]+</g;
+let barWords = [];
 function gameBar() {
   if (!S.game) return;
   const html = barHTML(S.barMode, { stats: S.stats, fps: S.fps, ping: S.ping, periph: S.periph, power: S.power, talk: talkBar() });
-  if (html !== barText) { barText = html; gamebar.innerHTML = html; syncBar(); }
+  if (html === barText) return;
+  if (barText && !html.includes('&') && html.replace(BAR_WORDS, '><') === barText.replace(BAR_WORDS, '><')) {
+    const was = barText.match(BAR_WORDS);
+    html.match(BAR_WORDS).forEach((word, i) => { if (word !== was[i]) barWords[i].data = word.slice(1, -1); });
+  } else {
+    gamebar.innerHTML = html; barWords = [];
+    for (const walk = document.createTreeWalker(gamebar, NodeFilter.SHOW_TEXT); walk.nextNode();) barWords.push(walk.currentNode);
+  }
+  barText = html; syncBar();
 }
 // Где строка стоит в окне: перевод с экрана и живой перевод свою же строку не читают (island_shapes в lib.rs).
 let boxSent = '0,0,0,0';

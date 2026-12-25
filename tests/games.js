@@ -14,6 +14,39 @@ module.exports = ({ open, check }) => ({
     await p.w(() => document.querySelector('.proc').scrollIntoView({ block: 'center' })); await p.waitForTimeout(200);
     await p.shot('games-procs');
   },
+  // Строка в игре: цифры меняются на месте, а сама строка собирается заново, только когда в ней что-то появилось или пропало.
+  async bar() {
+    const p = await open({}, { size: [620, 80] });
+    await p.w(() => {
+      window.fps = (n, more) => ({ state: 'ok', fps: n, low: n * 0.7, frame_ms: 1000 / n, latency_ms: 9, latency: 'pc', mode: 'Hardware: Independent Flip', frames: 200, total: n, ...more });
+      window.load = (cpu, more) => ({ cpu, core: 80, ram: 61, ram_used_gb: 19.4, ram_total_gb: 32, gpu: { name: 'RTX 4070', load: 90, temp: 61, vram: 44 }, down: 41000, up: 900, ...more });
+      W.emit('game', { on: true, exe: 'cs2.exe', pid: 7 }); W.emit('stats', load(41)); W.emit('ping', { ms: 21 }); W.emit('fps', fps(243));
+    });
+    const kept = await p.w(() => {
+      const icon = gamebar.querySelector('svg'), number = gamebar.querySelector('b'), before = gamebar.innerText;
+      W.emit('fps', fps(251)); W.emit('stats', load(47)); W.emit('ping', { ms: 34 });
+      return [icon.isConnected && icon === gamebar.querySelector('svg') && number === gamebar.querySelector('b'), before.replace(/\s+/g, ' '), gamebar.innerText.replace(/\s+/g, ' ')];
+    });
+    check('цифры новые, а строка та же', kept[0] && /^243/.test(kept[1]) && /^251/.test(kept[2]) && /47%/.test(kept[2]) && /34/.test(kept[2]), kept);
+    const red = await p.w(() => { W.emit('fps', fps(24)); return [...gamebar.querySelectorAll('.hot')].map((e) => e.innerText.trim()); });
+    check('мало кадров — цифра краснеет', red.length === 1 && /^24/.test(red[0]), red);
+    // Что бы ни пришло и в каком порядке, строка такая же, как собранная с нуля.
+    const wrong = await p.w(() => {
+      const pick = (...of) => of[Math.floor(Math.random() * of.length)], clean = document.createElement('div'), bad = [];
+      for (let i = 0; i < 600; i++) {
+        pick(() => W.emit('fps', pick(fps(20 + Math.random() * 300), fps(144, { latency_ms: null }), fps(60, { low: 0 }), { state: 'wait' })),
+          () => W.emit('stats', load(Math.round(Math.random() * 100), pick({}, { gpu: null }, { down: null }, { ram: 95 }))),
+          () => W.emit('ping', { ms: pick(null, 12, 140) }), () => { S.power = pick(null, { has_battery: true, percent: 11, plugged: false }, { has_battery: true, percent: 80, plugged: true }); gameBar(); },
+          () => { if (Math.random() < 0.2) setBarMode(pick('modest', 'standard', 'info')); })();
+        clean.innerHTML = barHTML(S.barMode, { stats: S.stats, fps: S.fps, ping: S.ping, periph: S.periph, power: S.power, talk: talkBar() });
+        if (clean.innerHTML !== gamebar.innerHTML) bad.push([i, clean.innerText, gamebar.innerText]);
+      }
+      return bad.slice(0, 3);
+    });
+    check('600 перемен подряд — строка всегда верная', !wrong.length, wrong);
+    await p.w(() => { S.power = null; setBarMode('info'); W.emit('stats', load(41)); W.emit('ping', { ms: 21 }); W.emit('fps', fps(243)); }); await p.waitForTimeout(200);
+    await p.shot('games-bar');
+  },
   async last() {
     let p = await open({}, { saved: { lastGame: 'saar.exe' } });
     check('Saar из последней игры убран', (await p.w(() => [S.gameExe, store.get('lastGame', '-')])).join('|') === '|', await p.w(() => [S.gameExe, store.get('lastGame', '-')]));

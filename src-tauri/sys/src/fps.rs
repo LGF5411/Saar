@@ -3,6 +3,28 @@
 //! Колонки ищутся по названию: у разных версий PresentMon их набор и порядок различаются.
 use serde::Serialize;
 use std::collections::VecDeque;
+use std::time::Duration;
+
+/// Столько PresentMon копит кадры между чтениями.
+const PAUSE: Duration = Duration::from_millis(100);
+
+/// Вывод PresentMon — пачками целых строк, до самого конца. Он отдаёт каждый кадр отдельно, и чтение «как только есть» будило Saar
+/// на каждый: в CS2 это 250 раз в секунду, больше, чем всё остальное вместе. Поэтому забираем всё, что набралось, и ждём.
+pub fn in_batches(mut out: impl std::io::Read, mut batch: impl FnMut(&str)) {
+    // Канал вмещает столько же. Полный остановил бы PresentMon, так что при тысячах кадров в секунду читаем чаще.
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut len = 0;
+    while let Ok(n @ 1..) = out.read(&mut buf[len..]) {
+        len += n;
+        // Недописанная строка ждёт следующего раза (длиннее всего буфера строк не бывает, но застрять на такой нельзя).
+        let end = buf[..len].iter().rposition(|b| *b == b'\n').map_or(if len == buf.len() { len } else { 0 }, |i| i + 1);
+        batch(&String::from_utf8_lossy(&buf[..end]));
+        buf.copy_within(end..len, 0);
+        len -= end;
+        std::thread::sleep(if n < buf.len() / 4 { PAUSE } else { PAUSE / 10 });
+    }
+    batch(&String::from_utf8_lossy(&buf[..len]));
+}
 
 /// Что показывают игровая строка и вкладка «Игра».
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -307,8 +329,8 @@ impl FrameLog {
         // видно рывки, которых не видно в среднем). Меньше 50 кадров — рано судить.
         let low = if self.frames.len() >= 50 {
             let mut times: Vec<f32> = self.frames.iter().map(|f| f.between).collect();
-            times.sort_by(|a, b| b.total_cmp(a));
             let k = ((times.len() as f32 * 0.01).ceil() as usize).max(1);
+            times.select_nth_unstable_by(k - 1, |a, b| b.total_cmp(a));
             let slow = times[..k].iter().sum::<f32>() / k as f32;
             if slow > 0.0 { 1000.0 / slow } else { 0.0 }
         } else {
@@ -335,6 +357,62 @@ mod tests {
     /// Заголовок консольного PresentMon 2.6.0 с параметрами, с которыми его запускает Saar
     /// (CsvOutput.cpp: WriteCsvHeader<FrameMetrics>, время по умолчанию — в миллисекундах).
     const PM26: &str = "Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,TimeInMs,MsBetweenSimulationStart,MsBetweenPresents,MsBetweenDisplayChange,MsInPresentAPI,MsRenderPresentLatency,MsUntilDisplayed,CPUStartTimeInMs,MsBetweenAppStart,MsCPUBusy,MsCPUWait,MsGPULatency,MsGPUTime,MsGPUBusy,MsGPUWait,MsAnimationError,AnimationTime,MsFlipDelay,MsAllInputToPhotonLatency,MsClickToPhotonLatency";
+
+    /// Вывод, который приходит кусками; считает, сколько раз его читали.
+    struct Pieces(std::collections::VecDeque<Vec<u8>>, std::rc::Rc<std::cell::Cell<u32>>);
+    impl std::io::Read for Pieces {
+        fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+            self.1.set(self.1.get() + 1);
+            let Some(piece) = self.0.front_mut() else { return Ok(0) };
+            let n = piece.len().min(to.len());
+            to[..n].copy_from_slice(&piece[..n]);
+            piece.drain(..n);
+            if piece.is_empty() {
+                self.0.pop_front();
+            }
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn frames_come_in_batches() {
+        let rows: Vec<String> = (0..900).map(|i| row(i as f64 * 4.0, 4.0, None, Some(9.0))).collect();
+        let text = format!("{PM26}\r\n{}\r\nwarning: имя \u{fffd} без конца", rows.join("\r\n"));
+        // Куски рвут строки где попало, один — посреди русской буквы; в другом — байт не из UTF-8.
+        let mut bytes = text.replace('\u{fffd}', "?").into_bytes();
+        let bad = bytes.iter().rposition(|b| *b == b'?').unwrap();
+        bytes[bad] = 0xFF;
+        let cut = [10, PM26.len() + 1, 40_000, bad - 4, bytes.len()];
+        let pieces = cut.iter().scan(0, |from, to| Some(bytes[std::mem::replace(from, *to)..*to].to_vec())).collect();
+        let reads = std::rc::Rc::new(std::cell::Cell::new(0));
+        let (mut lines, mut log, mut batches) = (Vec::new(), None::<FrameLog>, 0);
+        in_batches(Pieces(pieces, reads.clone()), |batch| {
+            batches += 1;
+            for line in batch.lines() {
+                lines.push(line.to_string());
+                match log.as_mut() {
+                    Some(log) => log.push(line),
+                    None => log = FrameLog::from_header(line),
+                }
+            }
+        });
+        assert_eq!(lines, text.lines().collect::<Vec<_>>());
+        assert_eq!(log.unwrap().now().total, 900);
+        // Девятьсот кадров — но читали вывод не девятьсот раз: по разу на кусок (большие — в несколько приёмов) и раз в конце.
+        assert!(reads.get() <= 9 && batches <= 10, "{} {batches}", reads.get());
+    }
+
+    /// Строка длиннее всего буфера ломает только саму себя, а не чтение.
+    #[test]
+    fn endless_line_does_not_stop_the_reading() {
+        let text = format!("{}\nкадр\n", "x".repeat(200_000));
+        let (mut got, mut last) = (0, String::new());
+        in_batches(text.as_bytes(), |batch| {
+            got += batch.len();
+            last = batch.lines().last().map_or(std::mem::take(&mut last), str::to_string);
+        });
+        assert_eq!((got, last.as_str()), (text.len(), "кадр"));
+    }
 
     fn na(v: Option<f32>) -> String {
         v.map(|v| format!("{v:.4}")).unwrap_or_else(|| "NA".into())
