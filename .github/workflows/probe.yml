@@ -1,22 +1,31 @@
-# Разовый опыт: какие модели перевода с русского на английский отдаёт Mozilla. К Saar не относится.
+# Разовый опыт: счётчик кадров без консоли и чтение его вывода пачками. К Saar не относится.
 name: probe
 on: { push: { branches: [probe] } }
+permissions: { contents: read }
 jobs:
-  models:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  counter:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-2022] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
     steps:
-      - run: |
-          B="https://storage.googleapis.com/storage/v1/b/moz-fx-translations-data--303e-prod-translations-data/o"
-          echo "=== runs"
-          for d in ru-en en-ru; do echo "-- $d"; curl -fsSL "$B?prefix=models/$d/&delimiter=/&fields=prefixes" | jq -r '.prefixes[]'; done
-          echo "=== exported"
-          for run in $(curl -fsSL "$B?prefix=models/ru-en/&delimiter=/&fields=prefixes" | jq -r '.prefixes[]'); do
-            curl -fsSL "$B?prefix=${run}exported/&fields=items(name,size,updated)" | jq -r '.items[]? | "\(.size) \(.updated[0:10]) \(.name)"'
-            curl -fsSL "$B?prefix=${run}evaluation/&fields=items(name)&maxResults=1000" | jq -r '.items[]?.name' | grep -E "quantized-flores-devtest.*metrics.json|quantized-sacrebleu-wmt21_B.*metrics.json" | while read -r f; do echo "$f"; curl -fsSL "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/$f" | tr -d '\n' | cut -c1-900; echo; done
-          done
-          echo "=== firefox"
-          for c in translations-models translations-models-v2; do
-            echo "-- $c"
-            curl -fsSL "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/$c/records" | jq -r '.data[] | select(((.fromLang // .sourceLanguage) == "ru" and (.toLang // .targetLanguage) == "en") or ((.fromLang // .sourceLanguage) == "en" and (.toLang // .targetLanguage) == "ru")) | "\(.name) \(.version) \(.fileType) size=\(.attachment.size) hash=\(.attachment.hash) arch=\(.architecture // "-") filter=\(.filter_expression // "-")"' || true
-          done
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: quiet, path: saar, persist-credentials: false }
+      - name: Опыт
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download v2.6.0 --repo GameTechDev/PresentMon --pattern PresentMon-2.6.0-x64.exe --output pm.exe
+          if ((Get-FileHash pm.exe -Algorithm SHA256).Hash.ToLower() -ne 'b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af') { throw 'SHA-256' }
+          # Тот самый fps.rs из Saar, только без serde.
+          (Get-Content saar\src-tauri\sys\src\fps.rs -Raw -Encoding utf8).Replace('use serde::Serialize;', '').Replace(', Serialize)]', ')]') | Set-Content fps.rs -Encoding utf8
+          rustc --version; rustc -O --edition 2021 counter.rs; if ($LASTEXITCODE) { exit 1 }
+          foreach ($rate in 250, 1000, 0) {
+            foreach ($way in 'old', 'new') {
+              $game = Start-Process powershell.exe -PassThru -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', 'game.ps1', $rate, 16
+              Start-Sleep 4
+              .\counter.exe .\pm.exe $game.Id $way 6
+              Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue
+            }
+          }
