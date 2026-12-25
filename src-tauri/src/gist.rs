@@ -4,7 +4,7 @@
 //! только когда человек сам вставит его в чат и отправит.
 use super::*;
 use saar_sys::captions::{Captions, Said};
-use saar_sys::gist::{Card, Gist, Step, Watch};
+use saar_sys::gist::{Card, Gist, Step, Watch, Whose};
 use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -94,30 +94,31 @@ pub fn gist_save(app: AppHandle, name: String, text: String) -> Result<String, S
 /// Один конспект и то, что нужно, чтобы его писать.
 struct Notes {
     gist: Gist,
-    /// С какого места прослушивания он начался, мс.
-    start: i64,
-    /// Слова из видео с другим названием: реклама — выбросить, следующее видео — с них начнётся новый конспект.
+    /// Слова из того, что включилось вместо видео: реклама — выбросить, следующее видео — с них начнётся новый конспект.
     ahead: Vec<(i64, String)>,
     watch: Watch,
     saved: (u32, Instant),
 }
 
 impl Notes {
-    fn new(start: i64, watch: Watch) -> Self {
-        Self { gist: Gist::new(unix_ms(), &watch.title, &watch.who), start, ahead: Vec::new(), watch, saved: (0, Instant::now()) }
+    fn new(watch: Watch) -> Self {
+        Self { gist: Gist::new(unix_ms(), &watch.title, &watch.who), ahead: Vec::new(), watch, saved: (0, Instant::now()) }
     }
 
-    /// Договорили. Ответ — стало ли слов больше.
-    fn add(&mut self, at: i64, now: i64, text: String) -> bool {
-        if text.is_empty() {
-            return false;
-        }
-        if !self.watch.spoke(at, now) {
-            self.ahead.push((at, text));
-            return false;
-        }
+    /// Договорили: слова и когда сказано каждое. Ответ — стало ли в конспекте слов больше.
+    fn add(&mut self, said: &[(i64, String)], now: i64) -> bool {
         let words = self.gist.card.words;
-        self.gist.add(self.watch.place(at, self.start), at, &text);
+        for (whose, said) in self.watch.split(said) {
+            match whose {
+                Whose::Nobody => continue,
+                Whose::Other => self.ahead.extend_from_slice(said),
+                Whose::Ours => {
+                    let text: Vec<&str> = said.iter().map(|(_, word)| word.as_str()).collect();
+                    self.gist.add(self.watch.place(said[0].0), said[0].0, &text.join(" "));
+                }
+            }
+            self.watch.spoke(now);
+        }
         self.gist.card.words > words
     }
 
@@ -137,6 +138,12 @@ impl Notes {
         let _ = app.emit_to("main", "gist", serde_json::json!({ "state": state, "why": why, "error": error, "card": card, "tail": self.gist.tail(3) }));
     }
 
+    /// Это была реклама перед видео: ни слов её, ни файла не нужно.
+    fn forget(self, app: &AppHandle) {
+        selftest(format!("gist forget words={} title={}", self.gist.card.words, self.gist.card.title));
+        let _ = dir(app).map(|dir| std::fs::remove_file(saar_sys::gist::file(&dir, self.gist.card.id)));
+    }
+
     /// Готово: на диске, и островок об этом знает. Слов почти нет — и хранить нечего.
     fn done(mut self, app: &AppHandle, why: &str, error: &str) {
         self.save(app);
@@ -145,9 +152,19 @@ impl Notes {
     }
 }
 
+/// Договорили — и это слова, а не вздох.
+fn finished(said: &Said) -> bool {
+    matches!(said, Said::Done(text) if !text.is_empty())
+}
+
+/// Для проверки: за каким видео следим и что о нём говорит плеер.
+fn seen(media: Option<&saar_sys::Media>) {
+    selftest(format!("gist video {:?}", media.map(|m| (&m.title, &m.app, m.position_ms, m.duration_ms, m.speed))));
+}
+
 fn run(app: &AppHandle, job: u32) {
     saar_sys::init_thread();
-    let mut notes = Notes::new(0, Watch::default());
+    let mut notes = Notes::new(Watch::default());
     let mut ear = match hear::Ear::open() {
         Ok(ear) => ear,
         Err(deaf) => return notes.done(app, if deaf == saar_sys::voice::Deaf::None { "sound" } else { "error" }, &deaf.name()),
@@ -160,18 +177,14 @@ fn run(app: &AppHandle, job: u32) {
     while NOW.load(Ordering::Relaxed) == job {
         std::thread::sleep(LOOK);
         let mut more = false;
-        if ear.read(&mut new) {
-            if let Some(Said::Done(text)) = captions.push(&new) {
-                more |= notes.add(captions.done_at(), captions.now(), text);
-            }
+        if ear.read(&mut new) && captions.push(&new).as_ref().is_some_and(finished) {
+            more |= notes.add(captions.done_words(), captions.now());
         }
         match waiting.as_ref().map(Receiver::try_recv) {
             Some(Ok(Ok(heard))) => {
                 (waiting, broken) = (None, 0);
-                for said in captions.answer(&heard) {
-                    if let Said::Done(text) = said {
-                        more |= notes.add(captions.done_at(), captions.now(), text);
-                    }
+                if captions.answer(&heard).iter().any(finished) {
+                    more |= notes.add(captions.done_words(), captions.now());
                 }
             }
             Some(answer @ (Ok(Err(_)) | Err(TryRecvError::Disconnected))) => {
@@ -190,19 +203,23 @@ fn run(app: &AppHandle, job: u32) {
         if waiting.is_none() && !talk::busy() {
             waiting = captions.ask().map(|sound| talk::hear(app, sound, true));
         }
+        if more {
+            resting = false;
+        }
         if looked.elapsed() >= Duration::from_secs(1) {
             looked = Instant::now();
-            let media = player.now();
             let title = notes.watch.title.clone();
+            let media = player.with(&title);
+            notes.watch.heard(captions.heard_until());
             match notes.watch.tick(captions.now(), media.as_ref()) {
-                Step::Next => {
-                    let (start, ahead) = (notes.ahead.first().map_or(captions.now(), |(at, _)| *at), std::mem::take(&mut notes.ahead));
-                    let watch = std::mem::take(&mut notes.watch);
-                    std::mem::replace(&mut notes, Notes::new(start, watch)).done(app, "next", "");
-                    for (at, text) in ahead {
-                        notes.add(at, captions.now(), text);
-                    }
-                    more = true;
+                step @ (Step::Next | Step::Anew) => {
+                    let (ahead, watch) = (std::mem::take(&mut notes.ahead), std::mem::take(&mut notes.watch));
+                    let before = std::mem::replace(&mut notes, Notes::new(watch));
+                    if step == Step::Next { before.done(app, "next", "") } else { before.forget(app) }
+                    seen(media.as_ref());
+                    // Что успели сказать, пока было неясно, реклама это или нет.
+                    notes.add(&ahead, captions.now());
+                    (resting, more) = (false, true);
                 }
                 Step::Over(end) => {
                     why = end;
@@ -218,6 +235,7 @@ fn run(app: &AppHandle, job: u32) {
                 _ => {}
             }
             if notes.watch.title != title {
+                seen(media.as_ref());
                 (notes.gist.card.title, notes.gist.card.who) = (notes.watch.title.trim().into(), notes.watch.who.trim().into());
                 more = true;
             }
@@ -225,7 +243,7 @@ fn run(app: &AppHandle, job: u32) {
                 notes.ahead.clear();      // это была реклама
             }
         }
-        if more {
+        if more && !resting {
             notes.tell(app, "on", "", "");
         }
         if notes.saved.1.elapsed() >= SAVE {
@@ -242,8 +260,12 @@ fn run(app: &AppHandle, job: u32) {
         let mut at = captions.now() - rest.iter().map(|s| s.len() as i64).sum::<i64>() * 1000 / saar_sys::voice::RATE as i64;
         for sound in rest {
             let long = sound.len() as i64 * 1000 / saar_sys::voice::RATE as i64;
-            if let Ok(Ok(heard)) = talk::hear(app, sound, true).recv_timeout(LAST) {
-                notes.add(at + heard.words.first().map_or(0, |w| w.0), at + long, saar_sys::captions::words(&heard.text));
+            match talk::hear(app, sound, true).recv_timeout(LAST) {
+                Ok(Ok(heard)) if !saar_sys::captions::words(&heard.text).is_empty() => {
+                    let said: Vec<_> = heard.words.into_iter().map(|w| (at + w.0, w.2)).collect();
+                    notes.add(&said, at + long);
+                }
+                _ => {}
             }
             at += long;
         }

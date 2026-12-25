@@ -1,6 +1,7 @@
 # Часть 36 (0.49): конспект видео. Страница, как у видеосайта (lecture.html), говорит живой речью (ветка speech) в виртуальную звуковую карту, а Saar
-# слушает и пишет: скачать распознавание, длинный текст — в чат через буфер, кнопка в плеере, видео на весь экран, следующее видео, диктовка посреди
-# лекции, «спросить главное», время в тексте, файл, память, удаление. Запускается из smoke.ps1; Shot, Full, Tap, WaitLog, [M] — оттуда.
+# слушает и пишет: скачать распознавание, длинный текст — в чат через буфер, кнопка в плеере, видео на весь экран, реклама до видео и посреди него,
+# следующее видео, диктовка посреди лекции, «спросить главное», время в тексте, файл, память, удаление. Запускается из smoke.ps1; Shot, Full, Tap,
+# WaitLog, [M] — оттуда.
 # Написанное сверяется с тем, что сказано. Окно Claude открывает claude-page.html: настоящий чат без входа не показать.
 "--- gist ---" | Out-File -Append -Encoding utf8 shots\selftest.log
 Remove-Item Env:SAAR_DEMO -ErrorAction SilentlyContinue
@@ -18,13 +19,15 @@ function Lecture($name, $before, $files, $after) {
   $all.SetLength($all.Length + 32000 * $after); Write-Wav $name $all.ToArray()
 }
 Lecture 'lecture-1' 300 $ru 0; $two = $en + $en + $en[0..2]; Lecture 'lecture-2' 0 $two 235; Lecture 'lecture-3' 300 ('ru-3', 'ru-5', 'ru-1') 0
-$first = @{ file = 'lecture-1'; title = 'Как устроена память'; who = 'Лекторий'; from = 300 }; $second = @{ file = 'lecture-2'; title = 'How Memory Works'; who = 'Open Lectures'; from = 0 }
-$third = @{ file = 'lecture-3'; title = 'Как быстро всё забыть?'; who = 'Лекторий'; from = 300 }
+# Реклама: посреди первой — под своим названием, между третьей и четвёртой фразой; перед третьей — под названием самого видео.
+Lecture 'advert' 0 ('en-3', 'en-4', 'en-5', 'en-6') 0; $break = 300 + ($ru[0..2] | ForEach-Object { ((Get-Item "$speech\$_.wav").Length - 44) / 32000 } | Measure-Object -Sum).Sum
+$first = @{ file = 'lecture-1'; title = 'Как устроена память'; who = 'Лекторий'; from = 300; ad = @{ file = 'en-5'; title = 'Big Sale Today'; at = $break } }; $second = @{ file = 'lecture-2'; title = 'How Memory Works'; who = 'Open Lectures'; from = 0 }
+$third = @{ file = 'lecture-3'; title = 'Как быстро всё забыть?'; who = 'Лекторий'; from = 300; rate = 1.25; ad = @{ file = 'advert'; at = 0 } }
 function Show($list, $more = '') {
-  $url = "file:///" + ("$PSScriptRoot\lecture.html" -replace '\\', '/') + "?dir=file:///$($speech -replace '\\', '/')&list=$([Uri]::EscapeDataString((ConvertTo-Json @($list) -Compress)))$more"
+  $url = "file:///" + ("$PSScriptRoot\lecture.html" -replace '\\', '/') + "?dir=file:///$($speech -replace '\\', '/')&list=$([Uri]::EscapeDataString((ConvertTo-Json @($list) -Compress -Depth 5)))$more"
   Start-Process $edge -ArgumentList '--no-first-run', '--no-default-browser-check', "--user-data-dir=$env:TEMP\saar-edge-gist", '--autoplay-policy=no-user-gesture-required', '--window-position=0,0', '--window-size=1000,740', "`"$url`""
-  for ($i = 0; $i -lt 60 -and (Title) -notmatch ' at \d'; $i++) { Start-Sleep -Milliseconds 500 }
-  Must 'страница с лекцией' ((Title) -match ' at \d'); Start-Sleep 2
+  for ($i = 0; $i -lt 60 -and (Title) -notmatch ' a[td] \d'; $i++) { Start-Sleep -Milliseconds 500 }
+  Must 'страница с лекцией' ((Title) -match ' a[td] \d'); Start-Sleep 2
 }
 # Окна ещё нет — пустая строка, а не «ничего»: «ничего» -notmatch отвечает не «да», а пустотой, и ожидание кончалось сразу.
 function Title { "$(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Saar lecture*' } | Select-Object -First 1 -ExpandProperty MainWindowTitle)" }
@@ -43,10 +46,10 @@ function Gist($title) {
 }
 function Secs($stamp) { $n = 0; foreach ($x in $stamp -split ':') { $n = $n * 60 + [int]$x }; $n }
 function Written($title, $files, $from, $least = 80) {
-  $g = Gist $title; $right = Right (($files | ForEach-Object { $said[$_] }) -join ' ') ($g.text -replace '\[[\d:]+\] ', '')
+  $all = ($files | ForEach-Object { $said[$_] }) -join ' '; $g = Gist $title; $right = Right $all ($g.text -replace '\[[\d:]+\] ', '')
   $first = if ($g.text -match '^\[([\d:]+)\]') { Secs $Matches[1] } else { -1 }
   Say "$title right=$right% первые слова на $first с, $($g.card.words) слов, $($g.card.secs) с, $($g.card.who) | $($g.text -replace '\s+', ' ')"
-  Must "$title слова" ($right -ge $least); Must "$title время" ([Math]::Abs($first - $from) -le 4); Must "$title канал" $g.card.who
+  Must "$title слова" ($right -ge $least); Must "$title чужие слова" ($g.card.words -le 1.1 * (Words $all).Count); Must "$title время" ([Math]::Abs($first - $from) -le 4); Must "$title канал" $g.card.who
 }
 function Notes { Tap "open" 3; Tap "page:gist" 3 }
 $chat = "$env:TEMP\saar-chat.txt"; [IO.File]::WriteAllText($chat, '')
@@ -82,7 +85,7 @@ Tap "drop:open" 2; Shot "458-gist-first-text"; Tap "gist-back" 1; Shot "459-gist
 $ctrlAltD = 0x11, 0x12, 0x44; LogMark; foreach ($k in $ctrlAltD) { [M]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; Start-Sleep 5; foreach ($k in 0x44, 0x12, 0x11) { [M]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
 WaitLog '^talk (done|off)' 30 200 | Out-Null; Say "диктовка посреди лекции: $(LastLog '^talk (done|off)')"; Must 'диктовка работает и посреди лекции' ((LastLog '^talk (done|off)') -match '^talk done'); Start-Sleep 5
 Notes; Shot "449-gist-now"; LogMark; Tap "gist-end" 0; Must 'дописал последние слова' (WaitLog '^gist done stop' 25 200); Must 'вопрос в чате' (WaitLog '^mini_open claude q=true' 6 200); $url = LastLog '^mini_open claude'; Start-Sleep 4; Shot "450-gist-asked"
-$g = Gist 'How Memory Works'; Written 'How Memory Works' $two 0 70; Say "$url"; Must 'короткий текст — прямо в вопросе' ($url -match 'len=(\d+)' -and [int]$Matches[1] -gt $g.text.Length)
+$g = Gist 'How Memory Works'; Written 'How Memory Works' $two 0; Say "$url"; Must 'короткий текст — прямо в вопросе' ($url -match 'len=(\d+)' -and [int]$Matches[1] -gt $g.text.Length)
 Chat-Off
 
 # --- Время в тексте: то же видео ещё открыто — нажал, и оно встало на это место ---
@@ -93,8 +96,8 @@ $pads = @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object Id)
 $bytes = [IO.File]::ReadAllBytes($path); $all = [IO.File]::ReadAllText($path); Say "$path, байт $($bytes.Length), начало: $($all.Substring(0, [Math]::Min(120, $all.Length)) -replace '\r?\n', ' / ')"
 Must 'файл как у людей' ($bytes[0] -eq 0xEF -and $all.StartsWith("How Memory Works`r`nOpen Lectures · ", 'Ordinal') -and ($all -replace "`r").TrimEnd().EndsWith($g.text, 'Ordinal')); Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $pads } | Stop-Process -Force; Remove-Item $path; Shut
 
-# --- Из строки, и видео просто кончилось: сказал сам, одна кнопка до вопроса ---
-Show @($third); AltSpace; Start-Sleep 2; Keys "video notes" 2; Shot "453-gist-quick"; LogMark; Keys "{ENTER}" 0; Must 'начал из строки' (WaitLog '^gist on' 10 200); Start-Sleep 1; Skip-Intro
+# --- Из строки, посреди рекламы: её слова не нужны. А видео просто кончилось: сказал сам, одна кнопка до вопроса ---
+Show @($third); AltSpace; Start-Sleep 2; Keys "video notes" 2; Shot "453-gist-quick"; LogMark; Keys "{ENTER}" 0; Must 'начал из строки' (WaitLog '^gist on' 10 200); Must 'реклама перед видео — не конспект' (WaitLog '^gist forget' 40 200); Start-Sleep 2; Say "скорость: $(LastLog '^gist video')"; Skip-Intro
 Must 'видео кончилось — сказал сам' (WaitLog '^gist rest end' 60 200); Start-Sleep 1; Shot "454-gist-over"; Written 'Как быстро всё забыть?' ('ru-3', 'ru-5', 'ru-1') 300
 LogMark; Tap "drop:main" 0; Must '«Главное» — вопрос в чате' (WaitLog '^mini_open claude q=true' 6 200); Must 'и конспект закончен' (WaitLog '^gist done stop' 10 200); Start-Sleep 3; Shot "455-gist-main"; Chat-Off; Shut
 # Закончили — распознавание закрылось, память вернулась.

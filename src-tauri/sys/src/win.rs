@@ -75,6 +75,21 @@ impl Player {
         }
         read_media(self.0.as_ref()?.0.GetCurrentSession().ok()?)
     }
+
+    /// То же, но следим за видео с этим названием: Windows показывает один плеер, а играть могут и два. Играет наше —
+    /// значит, оно; молчат все — тоже оно, даже если последним трогали другой.
+    pub fn with(&mut self, title: &str) -> Option<Media> {
+        let now = self.now();
+        if title.is_empty() || now.as_ref().is_some_and(|m| m.title == title) {
+            return now;
+        }
+        let all = self.0.as_ref().and_then(|(manager, _)| manager.GetSessions().ok());
+        let ours = all.and_then(|all| all.into_iter().filter_map(read_media).find(|m| m.title == title));
+        match ours {
+            Some(ours) if ours.playing || !now.as_ref().is_some_and(|m| m.playing) => Some(ours),
+            _ => now,
+        }
+    }
 }
 
 fn read_media(s: Session) -> Option<Media> {
@@ -85,11 +100,9 @@ fn read_media(s: Session) -> Option<Media> {
     }
     let artist = props.Artist().map(|a| a.to_string()).unwrap_or_default();
     let app = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
-    let playing = s
-        .GetPlaybackInfo()
-        .and_then(|i| i.PlaybackStatus())
-        .map(|st| st == Status::Playing)
-        .unwrap_or(false);
+    let info = s.GetPlaybackInfo();
+    let playing = info.as_ref().is_ok_and(|i| i.PlaybackStatus() == Ok(Status::Playing));
+    let speed = info.and_then(|i| i.PlaybackRate()).and_then(|r| r.Value()).unwrap_or(0.0).max(0.0);
 
     let mut position_ms = 0u64;
     let mut duration_ms = 0u64;
@@ -108,7 +121,8 @@ fn read_media(s: Session) -> Option<Media> {
                 let then = updated.UniversalTime / 10_000;
                 let delta = now - then;
                 if delta > 0 && delta < 24 * 3600 * 1000 {
-                    pos += delta as u64;
+                    // Браузер говорит о месте только при перемотке и паузе, поэтому дальше считаем сами — с его скоростью.
+                    pos += (delta as f64 * if speed > 0.0 { speed } else { 1.0 }) as u64;
                 }
             }
         }
@@ -116,7 +130,7 @@ fn read_media(s: Session) -> Option<Media> {
         position_ms = if end > 0 { pos.min(end) } else { 0 };
     }
 
-    Some(Media { title, artist, app, playing, position_ms, duration_ms })
+    Some(Media { title, artist, app, playing, position_ms, duration_ms, speed })
 }
 
 /// Обложка текущего трека (байты PNG или JPEG), если плеер её отдаёт.

@@ -43,7 +43,7 @@ const GIST_OFF = { sound: 'No sound: no speakers or headphones', stop: 'No speec
 function gistEvent(p) {
   const was = S.gist;
   if (p.state === 'on' || p.state === 'rest' || p.state === 'write') {
-    if (p.state === 'on' && was && was.state === 'rest') { S.gistTold = 0; gistHush(); }      // видео просто стояло на паузе
+    if (p.state === 'on' && was && was.state === 'rest' && was.card.id === p.card.id) { S.gistTold = 0; gistHush(); }      // видео просто стояло на паузе
     S.gist = { state: was && was.state === 'write' ? 'write' : p.state, why: p.why, card: p.card, tail: p.tail || [] };
     if (p.state === 'rest' && p.card.words >= GIST_FEW) { gistsLoad(); gistReady(p.card, p.why); }
     return render();
@@ -52,8 +52,9 @@ function gistEvent(p) {
   const next = p.why === 'next', then = next ? '' : S.gistThen;
   if (!next) { S.gist = null; S.gistThen = ''; if (S.current === 'gist') S.current = null; flow(1200); }
   if (p.state === 'none') {
+    if (next) return render();      // в прежнем ничего не сказали, а новое уже пишется
     const text = p.why === 'error' ? `Speech recognition didn't answer${p.error ? ': ' + p.error : ''}` : GIST_OFF[p.why] || GIST_OFF.stop;
-    if (S.mode === 'open') S.gistBad = text; else if (!next) talkSay('gist', text, 6000);
+    if (S.mode === 'open') S.gistBad = text; else talkSay('gist', text, 6000);
     return render();
   }
   gistsLoad();
@@ -117,7 +118,7 @@ async function gistAsk(id, kind) {
   if (!g) return gistsLoad();
   S.gistTold = g.card.id;
   gistHush();
-  if (S.gist && S.gist.state === 'rest' && S.gist.card.id === g.card.id) gistStop();      // видео кончилось, и ждать больше нечего
+  if (S.gist && S.gist.state === 'rest' && S.gist.card.id === g.card.id && !(S.media && S.media.playing)) gistStop();      // видео кончилось, и ждать больше нечего
   const ask = gistPrompt(kind, g.card), all = `${ask}\n\n${g.text}`;
   if (all.length <= GIST_SHORT) return tellClaude(all, 'gist');
   ownCopy = g.text;

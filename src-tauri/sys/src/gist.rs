@@ -147,7 +147,7 @@ pub fn read(dir: &Path, id: u64) -> Option<(Card, String)> {
 /* ---------- когда видео кончилось ---------- */
 
 /// Видео дошло до конца, если до него осталось не больше стольких миллисекунд.
-const NEAR_END: u64 = 15_000;
+const NEAR_END: i64 = 15_000;
 /// Кончилось и молчит столько — конспект готов; ещё столько ждём, не начнётся ли следующее.
 const END: i64 = 8_000;
 const AFTER_END: i64 = 45_000;
@@ -156,12 +156,24 @@ const PAUSE: i64 = 3 * 60_000;
 const LEFT: i64 = 15 * 60_000;
 /// Играет, а не говорят: столько — и дальше слушать незачем.
 const MUTE: i64 = 10 * 60_000;
-/// Другое название держится столько — это другое видео, а не реклама.
+/// Другое видео держится столько — это следующее. Раньше решать нельзя: последние слова прежнего ещё разбираются.
 const OTHER: i64 = 45_000;
+/// А короткое посреди недосмотренного — скорее всего реклама, и бывает её несколько подряд: столько ждём, что видео вернётся.
+const ADS: i64 = 3 * 60_000;
+/// О том, что заиграло, узнаём с опозданием — не больше, чем на столько.
+const LATE: i64 = 10_000;
+/// Место в видео дальше от ожидаемого, чем на столько, — перемотали.
+const JUMP: i64 = 2_500;
+/// Реклама редко длиннее; и меньше этого видео смотрят, только если включили не то.
+const MINUTE: i64 = 60_000;
 /// Короче — скорее всего клип: конспект для него сам не начинается, если только и первое видео не было коротким.
-const LECTURE: u64 = 8 * 60_000;
+const LECTURE: i64 = 5 * 60_000;
+/// Песня короче стольких; в браузере по длине не понять, но и песни там включают реже, чем видео.
+const SONG: u64 = 20 * 60_000;
 /// Дольше подряд не слушаем: забыли выключить.
 const FORGOTTEN: i64 = 5 * 3600_000;
+/// Играет и сейчас.
+const STILL: i64 = i64::MAX;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
@@ -171,8 +183,56 @@ pub enum Step {
     Rest(bool),
     /// Началось следующее видео: прежний конспект готов, дальше — новый.
     Next,
+    /// То же, но до него была только реклама или включили не то: написанное не нужно.
+    Anew,
     /// Дальше слушать незачем: end, quiet, long.
     Over(&'static str),
+}
+
+/// Чьи слова.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Whose {
+    /// Из видео.
+    Ours,
+    /// Из того, что включилось вместо него: реклама это или следующее видео, станет ясно чуть позже.
+    Other,
+    /// Видео в это время не играло, а говорили: реклама, созвон, игра. В конспекте им делать нечего.
+    Nobody,
+}
+
+/// Видео играет подряд: с этого времени, с этого места и во столько раз быстрее обычного.
+#[derive(Clone, Copy, Debug)]
+struct Leg {
+    from: i64,
+    place: i64,
+    speed: f64,
+}
+
+impl Leg {
+    /// Как сейчас; плеер не знает длины — не знает и места.
+    fn now(m: &Media, now: i64) -> Option<Self> {
+        (m.duration_ms > 0).then(|| Self { from: now, place: m.position_ms as i64, speed: if m.speed > 0.0 { m.speed } else { 1.0 } })
+    }
+
+    /// Где видео в это время.
+    fn at(&self, time: i64) -> i64 {
+        self.place + ((time - self.from) as f64 * self.speed) as i64
+    }
+
+    /// Когда оно на этом месте.
+    fn when(&self, place: i64) -> i64 {
+        self.from + ((place - self.place) as f64 / self.speed) as i64
+    }
+}
+
+/// Что играет вместо видео.
+struct Other {
+    media: Media,
+    /// Когда мы это заметили и когда оно на самом деле началось.
+    seen: i64,
+    since: i64,
+    /// Когда началось первое из таких, если они идут одно за другим; пауза не в счёт.
+    first: i64,
 }
 
 /// Следит за плеером: что играет, где в видео мы сейчас, не кончилось ли оно. Время — сколько уже слушаем, мс.
@@ -181,45 +241,64 @@ pub struct Watch {
     pub title: String,
     pub who: String,
     app: String,
-    length: u64,
-    /// Когда последний раз говорили.
+    length: i64,
+    /// С какого времени это видео: следующее начинается не с начала прослушивания.
+    since: i64,
+    /// Когда последний раз говорили и до какого времени всё уже разобрано.
     spoke: i64,
-    /// Играет что-то с другим названием: что, с какого времени и та же ли это программа.
-    other: Option<(Media, i64, bool)>,
-    /// Где мы в видео: с этого времени место отличается от времени на столько.
-    places: Vec<(i64, i64)>,
+    heard: i64,
+    /// Когда видео играло: с какого времени и по какое.
+    played: Vec<(i64, i64)>,
+    /// Как играло: новый отрезок — после паузы, перемотки и смены скорости.
+    legs: Vec<Leg>,
+    /// Что плеер сказал в последний раз, пока видео играло, и место, на котором оно остановилось.
+    last: Option<Leg>,
+    stop: i64,
+    other: Option<Other>,
+    /// Когда смотрели на плеер в прошлый раз.
+    looked: i64,
 }
 
 impl Watch {
     /// Раз в секунду: что сейчас с плеером.
     pub fn tick(&mut self, now: i64, media: Option<&Media>) -> Step {
         let playing = media.filter(|m| m.playing);
-        if let Some(m) = playing {
-            if self.title.is_empty() {
-                self.follow(m);
-            }
-            if m.title == self.title {
-                self.other = None;
-                self.length = m.duration_ms;
-                if m.duration_ms > 0 {
-                    let off = m.position_ms as i64 - now;
-                    if self.places.last().is_none_or(|(_, was)| (was - off).abs() > 2_500) {
-                        self.places.push((now, off));
-                    }
-                }
-            } else if self.other.as_ref().is_none_or(|(o, ..)| o.title != m.title) {
-                self.other = Some((m.clone(), now, m.app == self.app));
-            }
+        let passed = now - std::mem::replace(&mut self.looked, now);
+        if let Some(o) = self.other.as_mut().filter(|_| playing.is_none()) {
+            o.first += passed;
         }
-        if let Some((m, since, same)) = self.other.clone().filter(|_| playing.is_some()) {
-            if now - since >= OTHER {
-                // Похоже на следующую лекцию — слушаем дальше; клип или музыка из другой программы — прежнее видео, значит, кончилось.
-                if !same || m.duration_ms > 0 && m.duration_ms < LECTURE.min(self.length / 3).max(60_000) {
-                    return Step::Over("end");
+        // Уже говорят, а плеера не было — это вебинар или созвон, и видео, которое включат посреди него, тут ни при чём.
+        if let Some(m) = playing.filter(|m| self.title.is_empty() && self.spoke == 0 && !song(m)) {
+            self.follow(m, 0, now);
+        }
+        let ours = media.filter(|m| self.ours(m, now));
+        match (ours, playing) {
+            (Some(m), Some(_)) => self.plays(m, now),
+            (Some(m), None) => {
+                // На паузе плеер знает место точно — значит, и время, когда её нажали.
+                let place = m.position_ms as i64;
+                if self.playing() {
+                    self.stops(self.last.map(|l| l.when(place)).filter(|at| (now - LATE..=now).contains(at)).unwrap_or(now));
                 }
-                self.follow(&m);
-                (self.other, self.places) = (None, Vec::new());
-                return Step::Next;
+                self.stop = place;
+            }
+            (None, Some(m)) if !self.title.is_empty() => self.gives_way(m, now),
+            _ => self.stops(now),
+        }
+        if let Some(o) = self.other.as_ref().filter(|_| playing.is_some()) {
+            let length = o.media.duration_ms as i64;
+            let clip = length > 0 && length < LECTURE.min(self.length / 3).max(MINUTE);
+            if o.media.app == self.app && !clip {
+                // Похоже на следующую лекцию — слушаем дальше. А если до неё была реклама, ждать нечего.
+                let ad = self.brief() && length >= self.length * 4;
+                if ad || now - o.since >= OTHER && self.heard >= o.since {
+                    let vain = ad || !self.watched() && o.since - self.since < MINUTE;
+                    let (media, since) = (o.media.clone(), o.since);
+                    self.follow(&media, since, now);
+                    return if vain { Step::Anew } else { Step::Next };
+                }
+            } else if now - o.first >= if self.watched() && !self.brief() { OTHER * 2 } else { ADS } {
+                return Step::Over("end");      // клип после лекции или музыка из другой программы
             }
         }
         if now >= FORGOTTEN {
@@ -227,10 +306,14 @@ impl Watch {
         }
         let quiet = now - self.spoke;
         if playing.is_some() {
-            return if quiet >= MUTE { Step::Over("quiet") } else { Step::Go };
+            // Досмотрели, и дальше само включилось другое: этот конспект готов, даже если следующее ещё под вопросом.
+            let ready = self.watched() && !self.brief() && self.other.as_ref().is_some_and(|o| self.heard + 1_000 >= o.since);
+            return if quiet >= MUTE { Step::Over("quiet") } else if ready { Step::Rest(true) } else { Step::Go };
         }
-        // Плеера не стало или он дошёл до конца. А если его и не было (программа о нём не сообщает), конец — просто тишина.
-        let ended = !self.title.is_empty() && media.is_none_or(|m| m.title != self.title || m.duration_ms > 0 && m.position_ms + NEAR_END >= m.duration_ms);
+        // Плеера не стало или он дошёл до конца (реклама на паузе — ещё не конец). А если его и не было — программа о нём
+        // не сообщает, — конец — просто тишина.
+        let ad = self.other.as_ref().is_some_and(|o| o.media.app == self.app && media.is_some_and(|m| m.title == o.media.title));
+        let ended = !self.title.is_empty() && (self.watched() || ours.is_none() && !ad);
         match quiet {
             _ if ended && quiet >= AFTER_END => Step::Over("end"),
             _ if ended && quiet >= END => Step::Rest(true),
@@ -240,8 +323,72 @@ impl Watch {
         }
     }
 
-    fn follow(&mut self, m: &Media) {
-        (self.title, self.who, self.app, self.length) = (m.title.clone(), m.artist.clone(), m.app.clone(), m.duration_ms);
+    /// Слушаем это видео; `since` — когда оно началось.
+    fn follow(&mut self, m: &Media, since: i64, now: i64) {
+        *self = Self { title: m.title.clone(), who: m.artist.clone(), app: m.app.clone(), since, spoke: self.spoke, heard: self.heard, looked: now, ..Self::default() };
+        self.played.push((since, STILL));
+        self.plays(m, now);
+    }
+
+    /// То же ли это видео. У рекламы внутри него бывает и его название, но длина своя, короткая. А название порой меняется
+    /// само («(1) Лекция»), зато длина та же и место идёт дальше — если только видео не кончилось.
+    fn ours(&self, m: &Media, now: i64) -> bool {
+        if m.title == self.title {
+            return !self.title.is_empty() && alike(m.duration_ms as i64, self.length);
+        }
+        let there = self.last.filter(|_| self.playing()).map_or(self.stop, |l| l.at(now));
+        let here = Leg::now(m, now).filter(|_| m.app == self.app && (m.duration_ms as i64 - self.length).abs() <= 1_000);
+        here.is_some_and(|l| (l.place - there).abs() <= JUMP && l.place + JUMP < self.length)
+    }
+
+    fn playing(&self) -> bool {
+        self.played.last().is_some_and(|(_, to)| *to == STILL)
+    }
+
+    /// Досмотрели почти до конца.
+    fn watched(&self) -> bool {
+        self.length > 0 && self.stop + NEAR_END >= self.length
+    }
+
+    /// Такое короткое, что скорее реклама, чем видео.
+    fn brief(&self) -> bool {
+        (1..=MINUTE).contains(&self.length)
+    }
+
+    fn plays(&mut self, m: &Media, now: i64) {
+        let (here, mut from) = (Leg::now(m, now), now);
+        if !self.playing() {
+            // Включили снова или кончилась реклама: с тех пор видео ушло дальше места, на котором остановилось.
+            let again = here.map(|l| l.when(self.stop)).filter(|at| (now - LATE..=now).contains(at)).unwrap_or(now - 1_000);
+            from = again.max(self.played.last().map_or(0, |(_, to)| *to));
+            self.played.push((from, STILL));
+        }
+        self.other = None;
+        if let Some(here) = here {
+            (self.length, self.last) = (m.duration_ms as i64, Some(here));
+            if self.legs.last().is_none_or(|was| was.speed != here.speed || (was.at(now) - here.place).abs() > JUMP) {
+                self.legs.push(Leg { from, place: here.at(from), ..here });
+            }
+        }
+    }
+
+    /// Видео больше не играет — с этого времени.
+    fn stops(&mut self, at: i64) {
+        if let Some((from, to)) = self.played.last_mut().filter(|(_, to)| *to > at) {
+            *to = at.max(*from);
+            self.stop = self.last.map_or(0, |l| l.at(at));
+        }
+    }
+
+    /// Вместо видео играет другое. Название приходит позже звука, но где оно сейчас, плеер говорит точно — значит, и когда началось.
+    fn gives_way(&mut self, m: &Media, now: i64) {
+        let was = self.other.take();
+        let first = was.as_ref().map(|o| o.first);
+        let same = was.filter(|o| o.media.title == m.title && alike(o.media.duration_ms as i64, m.duration_ms as i64));
+        let (seen, since) = same.map_or((now, now), |o| (o.seen, o.since));
+        let since = Leg::now(m, now).map(|l| l.when(0)).filter(|at| (seen - LATE..since).contains(at)).unwrap_or(since);
+        self.stops(since);
+        self.other = Some(Other { media: m.clone(), seen, since, first: first.unwrap_or(since) });
     }
 
     /// Ничего другого сейчас не играет.
@@ -249,17 +396,52 @@ impl Watch {
         self.other.is_none()
     }
 
-    /// Договорили кусок, начатый в `at`. Куда его: true — в этот конспект, false — это уже другое видео (или реклама, или чужая музыка).
-    pub fn spoke(&mut self, at: i64, now: i64) -> bool {
-        self.spoke = now;
-        self.other.as_ref().is_none_or(|(_, since, _)| at < *since)
+    /// Чьи слова сказаны в это время. Плеер о себе не сообщает — тогда всё, что слышно, и есть видео.
+    pub fn whose(&self, at: i64) -> Whose {
+        if self.title.is_empty() || self.played.iter().any(|(from, to)| (*from..*to).contains(&at)) {
+            return Whose::Ours;
+        }
+        match &self.other {
+            Some(o) if at >= o.since => Whose::Other,
+            _ => Whose::Nobody,
+        }
     }
 
-    /// Место в видео. Плеер о нём молчит — сколько слушаем с `start`.
-    pub fn place(&self, at: i64, start: i64) -> i64 {
-        let known = self.places.iter().rev().find(|(from, _)| *from <= at).or(self.places.first());
-        known.map_or(at - start, |(_, off)| at + off).max(0)
+    /// Сказанное подряд — по частям: слова видео и чужие, до перемотки и после.
+    pub fn split<'a>(&self, said: &'a [(i64, String)]) -> Vec<(Whose, &'a [(i64, String)])> {
+        let part = |at: i64| (self.whose(at), self.legs.partition_point(|l| l.from <= at));
+        said.chunk_by(|a, b| part(a.0) == part(b.0)).map(|run| (self.whose(run[0].0), run)).collect()
     }
+
+    /// Говорят.
+    pub fn spoke(&mut self, now: i64) {
+        self.spoke = now;
+    }
+
+    /// До этого времени всё разобрано: пока слова прежнего видео ещё в работе, следующее подождёт.
+    pub fn heard(&mut self, until: i64) {
+        self.heard = until;
+    }
+
+    /// Место в видео. Плеер о нём молчит — сколько слушаем это видео.
+    pub fn place(&self, at: i64) -> i64 {
+        let leg = self.legs.iter().rev().find(|l| l.from <= at).or(self.legs.first());
+        leg.map_or(at - self.since, |l| l.at(at)).max(0)
+    }
+}
+
+/// Одна ли это длина: реклама короче видео в разы. Не сказали — поверим названию.
+fn alike(a: i64, b: i64) -> bool {
+    a.min(b) == 0 || a.max(b) / 4 <= a.min(b)
+}
+
+/// Песня, а не видео: у музыкальной программы есть и исполнитель, и длина в несколько минут. Её название конспекту ни к чему.
+fn song(m: &Media) -> bool {
+    // Те же, что в GIST_SITES на странице (gist.js).
+    const BROWSERS: [&str; 10] = ["chrome", "edge", "firefox", "mozilla", "opera", "brave", "vivaldi", "browser", "zen", "308046b0af4a39cb"];
+    let app = m.app.to_lowercase();
+    // Windows 10 не всегда говорит, чей это плеер: Edge там без имени.
+    !app.is_empty() && !BROWSERS.iter().any(|b| app.contains(b)) && !m.artist.is_empty() && m.duration_ms > 0 && m.duration_ms < SONG
 }
 
 #[cfg(test)]
@@ -267,7 +449,7 @@ mod tests {
     use super::*;
 
     fn video(title: &str, at: u64, length: u64, playing: bool) -> Media {
-        Media { title: title.into(), artist: "MIT".into(), app: "chrome".into(), playing, position_ms: at * 1000, duration_ms: length * 1000 }
+        Media { title: title.into(), artist: "MIT".into(), app: "chrome".into(), playing, position_ms: at * 1000, duration_ms: length * 1000, speed: 1.0 }
     }
 
     fn folder(name: &str) -> PathBuf {
@@ -332,17 +514,40 @@ mod tests {
         assert_eq!(file_name(&"я".repeat(200)).chars().count(), 80);
     }
 
+    /// Видео играет, и в нём говорят: от одной секунды до другой, `at` — место в начале. Разбирают на 14 с позже.
+    /// Ответ — когда шаг стал другим, кроме «слушаем дальше».
+    fn play(w: &mut Watch, secs: std::ops::Range<i64>, title: &str, at: i64, length: u64) -> Vec<(i64, Step)> {
+        let from = secs.start;
+        let mut step = |t: i64| {
+            let step = w.tick(t * 1000, Some(&video(title, (at + t - from) as u64, length, true)));
+            w.spoke(t * 1000);
+            w.heard(t * 1000 - 14_000);
+            (t, step)
+        };
+        let mut steps: Vec<(i64, Step)> = secs.map(&mut step).collect();
+        steps.dedup_by(|next, was| next.1 == was.1);
+        steps.retain(|(_, step)| *step != Step::Go);
+        steps
+    }
+
+    fn whose(w: &Watch, secs: &[i64]) -> Vec<Whose> {
+        secs.iter().map(|t| w.whose(t * 1000)).collect()
+    }
+
+    use Whose::{Nobody, Other as Alien, Ours};
+
     #[test]
     fn a_video_that_ends() {
         let mut w = Watch::default();
         assert_eq!(w.tick(1_000, None), Step::Go, "ещё ничего не включили");
         assert_eq!(w.tick(2_000, Some(&video("Лекция", 100, 1200, true))), Step::Go);
-        assert!(w.spoke(3_000, 9_000));
-        assert_eq!((w.title.as_str(), w.who.as_str(), w.place(3_000, 0)), ("Лекция", "MIT", 101_000));
+        w.spoke(9_000);
+        assert_eq!((w.title.as_str(), w.who.as_str(), w.whose(500), w.place(3_000)), ("Лекция", "MIT", Ours, 101_000));
+        assert_eq!(play(&mut w, 3..1101, "Лекция", 101, 1200), []);
         let end = video("Лекция", 1200, 1200, false);
-        w.spoke(1_090_000, 1_100_000);
         assert_eq!(w.tick(1_103_000, Some(&end)), Step::Go, "только что договорили");
         assert_eq!(w.tick(1_109_000, Some(&end)), Step::Rest(true));
+        assert_eq!(whose(&w, &[1_101, 1_105]), [Ours, Nobody], "после конца говорит уже не оно");
         assert_eq!(w.tick(1_146_000, Some(&end)), Step::Over("end"));
         // Закрыли вкладку.
         assert_eq!(w.tick(1_109_000, None), Step::Rest(true));
@@ -351,59 +556,187 @@ mod tests {
     #[test]
     fn a_pause_is_not_the_end() {
         let mut w = Watch::default();
-        w.tick(0, Some(&video("Лекция", 0, 1200, true)));
-        w.spoke(50_000, 60_000);
+        play(&mut w, 0..61, "Лекция", 0, 1200);
         let stop = video("Лекция", 60, 1200, false);
-        assert_eq!(w.tick(120_000, Some(&stop)), Step::Go);
+        assert_eq!(w.tick(62_000, Some(&stop)), Step::Go);
+        // Паузу нажали на шестидесятой секунде, а не когда мы её заметили; перемотка на паузе этого не меняет.
+        w.tick(63_000, Some(&video("Лекция", 55, 1200, false)));
+        assert_eq!(whose(&w, &[59, 60, 61]), [Ours, Nobody, Nobody]);
         assert_eq!(w.tick(245_000, Some(&stop)), Step::Rest(false));
         assert_eq!(w.tick(300_000, Some(&video("Лекция", 61, 1200, true))), Step::Go, "включили снова");
-        assert_eq!(w.place(301_000, 0), 62_000, "место в видео, а не время");
-        assert_eq!(w.place(20_000, 0), 20_000);
+        assert_eq!((w.place(301_000), w.place(20_000)), (62_000, 20_000), "место в видео, а не время");
+        assert_eq!(whose(&w, &[298, 299, 300]), [Nobody, Ours, Ours], "на секунду раньше, чем заметили");
         assert_eq!(w.tick(961_000, Some(&stop)), Step::Over("quiet"));
-        // Плеер о себе не сообщает: конец — тишина.
-        let mut w = Watch::default();
-        w.spoke(0, 5_000);
-        assert_eq!((w.tick(60_000, None), w.tick(190_000, None), w.tick(906_000, None)), (Step::Go, Step::Rest(false), Step::Over("quiet")));
-        assert_eq!(w.place(8_000, 2_000), 6_000);
     }
 
     #[test]
-    fn the_next_video_and_an_ad() {
+    fn a_player_that_says_nothing() {
         let mut w = Watch::default();
-        w.tick(0, Some(&video("Первая", 0, 2700, true)));
-        // Реклама со своим названием: её слова в конспект не идут.
-        w.tick(100_000, Some(&video("Реклама", 0, 20, true)));
-        assert!(w.spoke(95_000, 110_000) && !w.spoke(105_000, 115_000));
-        assert_eq!(w.tick(121_000, Some(&video("Первая", 100, 2700, true))), Step::Go);
-        assert!(w.spoke(122_000, 130_000));
-        // Следующая лекция — новый конспект.
-        w.spoke(2_680_000, 2_695_000);
-        assert_eq!(w.tick(2_700_000, Some(&video("Вторая", 0, 2400, true))), Step::Go);
-        assert!(!w.spoke(2_705_000, 2_720_000));
-        assert_eq!(w.tick(2_746_000, Some(&video("Вторая", 46, 2400, true))), Step::Next);
-        assert_eq!(w.title, "Вторая");
-        assert_eq!(w.tick(2_747_000, Some(&video("Вторая", 47, 2400, true))), Step::Go);
-        assert!(w.spoke(2_746_500, 2_750_000));
-        // А клип после лекции — уже не лекция; и музыка из другой программы тоже.
-        for next in [video("Клип", 0, 200, true), Media { app: "spotify".into(), ..video("Песня", 0, 900, true) }] {
-            w.spoke(4_980_000, 4_990_000);
-            w.tick(5_000_000, Some(&next));
-            assert_eq!(w.tick(5_046_000, Some(&next)), Step::Over("end"), "{}", next.title);
-            w.tick(5_047_000, Some(&video("Вторая", 48, 2400, true)));
+        w.spoke(5_000);
+        assert_eq!((w.tick(60_000, None), w.tick(190_000, None), w.tick(906_000, None)), (Step::Go, Step::Rest(false), Step::Over("quiet")));
+        assert_eq!((w.place(8_000), w.whose(8_000)), (8_000, Ours));
+        // Посреди вебинара показали ролик — это не повод ни назвать конспект его именем, ни закончить.
+        assert_eq!(play(&mut w, 10..60, "Ролик", 0, 90), []);
+        assert_eq!((w.tick(110_000, None), w.title.as_str(), w.whose(61_000)), (Step::Go, "", Ours));
+    }
+
+    #[test]
+    fn the_next_video_starts_before_its_title() {
+        let mut w = Watch::default();
+        play(&mut w, 0..80, "Первая", 0, 82);
+        w.tick(82_500, Some(&video("Первая", 82, 82, false)));
+        // Название приходит через две секунды после звука, а место поначалу ещё от прошлого видео.
+        w.tick(85_000, Some(&video("Вторая", 82, 82, true)));
+        assert_eq!(whose(&w, &[81, 84, 85]), [Ours, Nobody, Alien]);
+        w.tick(86_000, Some(&video("Вторая", 3, 700, true)));
+        assert_eq!(whose(&w, &[81, 82, 83, 84, 85]), [Ours, Nobody, Alien, Alien, Alien]);
+        assert_eq!(play(&mut w, 87..160, "Вторая", 4, 700), [(97, Step::Rest(true)), (128, Step::Next)], "прежний готов, как только разобрано его последнее слово");
+        assert_eq!((w.title.as_str(), w.place(83_000), w.place(100_000)), ("Вторая", 0, 17_000));
+        assert_eq!(whose(&w, &[81, 82, 83, 200]), [Nobody, Nobody, Ours, Ours]);
+        // Слова делятся ровно на границе, даже если их услышали одним куском.
+        let mut w = Watch::default();
+        play(&mut w, 0..80, "Первая", 0, 80);
+        w.tick(82_000, Some(&video("Вторая", 2, 700, true)));
+        let said: Vec<(i64, String)> = [78_000, 79_500, 80_300, 81_000].iter().zip(["the", "end.", "How", "memory"]).map(|(at, w)| (*at, w.into())).collect();
+        assert_eq!(w.split(&said), [(Ours, &said[..2]), (Alien, &said[2..])]);
+    }
+
+    #[test]
+    fn ads_in_the_middle() {
+        // У одной рекламы своё название, у другой — название видео, но своя длина; идут подряд.
+        let mut w = Watch::default();
+        play(&mut w, 0..100, "Лекция", 0, 2700);
+        assert_eq!(play(&mut w, 101..121, "Реклама", 1, 20), []);
+        assert_eq!(play(&mut w, 121..151, "Лекция", 1, 30), []);
+        assert!(!w.alone());
+        assert_eq!(whose(&w, &[99, 101, 119, 125]), [Ours, Nobody, Nobody, Alien], "первая реклама уж точно не следующая лекция");
+        assert_eq!(play(&mut w, 151..170, "Лекция", 101, 2700), []);
+        assert!(w.alone());
+        assert_eq!(whose(&w, &[99, 101, 119, 125, 149, 151, 180]), [Ours, Nobody, Nobody, Nobody, Nobody, Ours, Ours]);
+        assert_eq!((w.place(98_000), w.place(160_000)), (98_000, 110_000));
+        // Паузу нажали посреди рекламы — это пауза, а не конец.
+        assert_eq!(play(&mut w, 170..180, "Реклама", 0, 20), []);
+        assert_eq!((w.tick(181_000, Some(&video("Реклама", 10, 20, false))), w.tick(300_000, Some(&video("Реклама", 10, 20, false)))), (Step::Go, Step::Go));
+        assert_eq!(w.tick(400_000, Some(&video("Реклама", 10, 20, false))), Step::Rest(false));
+        assert_eq!(play(&mut w, 400..410, "Реклама", 10, 20), []);
+        assert_eq!(play(&mut w, 410..420, "Лекция", 120, 2700), []);
+        assert_eq!(whose(&w, &[165, 175, 300, 405, 415]), [Ours, Nobody, Nobody, Nobody, Ours]);
+        // Видео так и не вернулось.
+        assert_eq!(play(&mut w, 420..610, "Клип", 0, 240)[0], (600, Step::Over("end")));
+    }
+
+    #[test]
+    fn an_ad_before_the_video() {
+        // Со своим названием, с названием видео и две подряд: как только пошло само видео, начинаем заново.
+        for ads in [&["Реклама"][..], &["Лекция"], &["Реклама", "Ещё одна"]] {
+            let (mut w, mut now) = (Watch::default(), 0);
+            for ad in ads {
+                assert_eq!(play(&mut w, now..now + 20, ad, 0, 20), []);
+                now += 20;
+            }
+            assert_eq!(play(&mut w, now + 1..now + 100, "Лекция", 1, 1200), [(now + 1, Step::Anew)], "{ads:?}");
+            assert_eq!((w.title.as_str(), whose(&w, &[now - 1, now, now + 50])), ("Лекция", vec![Nobody, Ours, Ours]));
+            assert_eq!(w.place(now * 1000 + 50_000), 50_000);
         }
+        // Включили не то и сразу другое.
+        let mut w = Watch::default();
+        play(&mut w, 0..30, "Не то", 0, 900);
+        assert_eq!(play(&mut w, 30..100, "Лекция", 0, 1200), [(75, Step::Anew)]);
+    }
+
+    #[test]
+    fn after_the_lecture() {
+        let mut w = Watch::default();
+        play(&mut w, 0..2700, "Первая", 0, 2700);
+        assert_eq!(play(&mut w, 2700..5100, "Вторая", 0, 2400), [(2714, Step::Rest(true)), (2745, Step::Next)]);
+        // Слух был занят диктовкой: пока конец прежней не разобран, следующая ждёт.
+        let mut w = Watch::default();
+        play(&mut w, 0..2400, "Первая", 0, 2400);
+        assert_eq!((w.tick(2_400_000, Some(&video("Вторая", 0, 1200, true))), w.tick(2_460_000, Some(&video("Вторая", 60, 1200, true)))), (Step::Go, Step::Go));
+        w.heard(2_400_000);
+        assert_eq!(w.tick(2_461_000, Some(&video("Вторая", 61, 1200, true))), Step::Next);
+        // Клип после лекции — уже не лекция; и музыка из другой программы тоже.
+        for next in [video("Клип", 0, 200, true), Media { app: "spotify".into(), ..video("Песня", 0, 900, true) }] {
+            let mut w = Watch::default();
+            play(&mut w, 0..2400, "Лекция", 0, 2400);
+            assert_eq!(w.tick(2_401_000, Some(&next)), Step::Go);
+            assert_eq!(w.tick(2_490_000, Some(&next)), Step::Go, "ещё не всё разобрано, а перед следующей лекцией бывает реклама");
+            w.heard(2_401_000);
+            assert_eq!(w.tick(2_490_000, Some(&next)), Step::Rest(true));
+            assert_eq!(w.tick(2_492_000, Some(&next)), Step::Over("end"), "{}", next.title);
+        }
+        // Реклама, а за ней следующая лекция.
+        let mut w = Watch::default();
+        play(&mut w, 0..2400, "Первая", 0, 2400);
+        assert_eq!(play(&mut w, 2400..2460, "Реклама", 0, 60), [(2414, Step::Rest(true))]);
+        assert_eq!(play(&mut w, 2460..2600, "Вторая", 0, 2400), [(2474, Step::Rest(true)), (2505, Step::Next)]);
+        assert_eq!(whose(&w, &[2399, 2430, 2459, 2460]), [Nobody, Nobody, Nobody, Ours]);
         // Короткие уроки идут друг за другом.
         let mut w = Watch::default();
-        w.tick(0, Some(&video("Урок 1", 0, 300, true)));
-        w.tick(300_000, Some(&video("Урок 2", 0, 240, true)));
-        assert_eq!(w.tick(346_000, Some(&video("Урок 2", 46, 240, true))), Step::Next);
+        play(&mut w, 0..300, "Урок 1", 0, 300);
+        assert_eq!(play(&mut w, 300..400, "Урок 2", 0, 240), [(314, Step::Rest(true)), (345, Step::Next)]);
+    }
+
+    #[test]
+    fn other_voices() {
+        // Вкладку закрыли и заговорили по телефону: в конспекте этого нет, и он всё равно кончается.
+        let mut w = Watch::default();
+        play(&mut w, 0..101, "Лекция", 0, 1200);
+        assert_eq!((w.tick(100_000, None), w.whose(99_000), w.whose(101_000)), (Step::Go, Ours, Nobody));
+        assert_eq!((w.tick(109_000, None), w.tick(146_000, None)), (Step::Rest(true), Step::Over("end")));
+        // Лекция на паузе, а в другой программе играет песня: ждём дольше, чем одну рекламу.
+        let mut w = Watch::default();
+        play(&mut w, 0..100, "Лекция", 0, 1200);
+        w.tick(100_000, Some(&video("Лекция", 100, 1200, false)));
+        let song = Media { app: "Spotify.exe".into(), ..video("Песня", 0, 200, true) };
+        assert_eq!((w.tick(110_000, Some(&song)), w.whose(111_000)), (Step::Go, Alien));
+        assert_eq!(w.tick(200_000, Some(&song)), Step::Go);
+        assert_eq!(w.tick(210_000, Some(&video("Лекция", 101, 1200, true))), Step::Go);
+        assert_eq!(whose(&w, &[111, 205, 212]), [Nobody, Nobody, Ours]);
+        // Музыка в своей программе конспекту имени не даёт.
+        let mut w = Watch::default();
+        w.tick(1_000, Some(&song));
+        assert_eq!((w.title.as_str(), w.whose(2_000)), ("", Ours));
+        w.tick(5_000, Some(&video("Лекция", 0, 1200, true)));
+        assert_eq!(w.title, "Лекция");
+    }
+
+    #[test]
+    fn a_title_that_changes() {
+        let mut w = Watch::default();
+        play(&mut w, 0..100, "Лекция", 0, 1200);
+        assert_eq!(play(&mut w, 100..200, "(1) Лекция", 100, 1200), []);
+        assert!(w.alone() && whose(&w, &[50, 150]) == [Ours, Ours] && w.title == "Лекция");
+        assert_eq!(w.tick(200_000, Some(&video("(2) Лекция", 200, 1200, false))), Step::Go);
+        assert_eq!(whose(&w, &[199, 201]), [Ours, Nobody]);
+    }
+
+    #[test]
+    fn speed_and_seeking() {
+        let mut w = Watch::default();
+        let fast = |at: u64| Media { speed: 1.5, ..video("Лекция", at, 3600, true) };
+        for t in 0..200 {
+            w.tick(t * 2_000, Some(&fast(t as u64 * 3)));
+        }
+        assert_eq!((w.place(10_000), w.place(300_000), w.legs.len()), (15_000, 450_000, 1));
+        // Перемотали — дальше другое место, и слова до и после не склеиваются.
+        w.tick(400_000, Some(&fast(60)));
+        assert_eq!((w.place(398_000), w.place(402_000)), (597_000, 63_000));
+        let said: Vec<(i64, String)> = [399_000, 400_500].iter().map(|at| (*at, "слово".into())).collect();
+        assert_eq!(w.split(&said), [(Ours, &said[..1]), (Ours, &said[1..])]);
+        // Вернули обычную скорость.
+        w.tick(410_000, Some(&video("Лекция", 75, 3600, true)));
+        assert_eq!((w.place(405_000), w.place(420_000)), (67_500, 85_000));
     }
 
     #[test]
     fn nobody_speaks() {
         let mut w = Watch::default();
-        let film = video("Рыбки", 5, 36_000, true);
-        assert_eq!((w.tick(5_000, Some(&film)), w.tick(599_000, Some(&film)), w.tick(600_000, Some(&film))), (Step::Go, Step::Go, Step::Over("quiet")));
-        w.spoke(17_999_000, 17_999_500);
-        assert_eq!(w.tick(18_000_000, Some(&film)), Step::Over("long"));
+        let film = |now: i64| video("Рыбки", now as u64 / 1000, 36_000, true);
+        for (now, step) in [(5_000, Step::Go), (599_000, Step::Go), (600_000, Step::Over("quiet"))] {
+            assert_eq!(w.tick(now, Some(&film(now))), step);
+        }
+        w.spoke(17_999_500);
+        assert_eq!(w.tick(18_000_000, Some(&film(18_000_000))), Step::Over("long"));
     }
 }

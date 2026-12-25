@@ -59,7 +59,7 @@ module.exports = ({ open, check }) => {
       check('и больше ничего не говорит', !(await notes(q)) && !(await q.w(() => S.gist)));
     },
     async end() {
-      const p = await world(); await begin(p); await say(p, 'rest', 'end', 1260); await p.calm(); check('видео кончилось: готов, с кнопками', /Конспект готов · 13 мин/.test(await cap(p)) && (await p.text('#drop')) === 'Главное', [await cap(p), await p.text('#drop')]); await p.shot('gist-ready-cap', [130, 0, 500, 70]);
+      const p = await world(); await begin(p); await video(p, { playing: false }); await say(p, 'rest', 'end', 1260); await p.calm(); check('видео кончилось: готов, с кнопками', /Конспект готов · 13 мин/.test(await cap(p)) && (await p.text('#drop')) === 'Главное', [await cap(p), await p.text('#drop')]); await p.shot('gist-ready-cap', [130, 0, 500, 70]);
       check('одним кружком, а не двумя', (await p.w(() => stack().filter((a) => a.kind === 'gist').length)) === 0 && await fits(p));
       await p.click('#drop [data-v="main"]'); await wait(p, 400); const u = await url(p); check('«Главное» — вопрос в чате, ждать дальше незачем', !!u && u.clip && /5–7 главных мыслей/.test(u.q) && (await calls(p, 'gist_stop')).length === 1, u);
       await say(p, 'done', 'stop', 1260); await wait(p, 300); check('второй раз не говорит', !(await notes(p)) && !/Конспект/.test(await cap(p)), await cap(p));
@@ -89,6 +89,11 @@ module.exports = ({ open, check }) => {
       const o = await world(); await begin(o); await say(o, 'done', 'next', 1260); await say(o, 'on', '', 20, { card: { id: now, title: 'Лекция 5', who: '', secs: 12, words: 20 } }); await wait(o, 400); await o.click('#drop [data-v="open"]'); await wait(o, 600); check('«Открыть текст» — прежнего видео, а не нового', /Как устроена память/.test(await card(o)) && /между нейронами/.test(await card(o)), (await card(o)).slice(0, 200));
       await o.click('[data-a="gist-back"]'); await wait(o, 300); check('назад — к тому, что пишется', /Лекция 5 Пишу: 1 мин, 20 слов/.test(await card(o)), (await card(o)).slice(0, 200)); await o.w((id) => gistShown(id), now - 60e3); await wait(o, 400); await o.w(() => setMode('compact')); await wait(o, 500); await o.click('#compact .c-main'); await wait(o, 600); check('свернул и нажал на капсулу — то, что пишется', /Лекция 5 Пишу/.test(await card(o)), (await card(o)).slice(0, 200));
       const q = await world(); await begin(q); await say(q, 'none', 'next', 4); await wait(q, 200); check('прежний пуст — молча дальше', !(await notes(q)) && !!(await q.w(() => S.gist)) && !/Речи/.test(await cap(q)), await cap(q));
+      await q.show('gist'); await say(q, 'none', 'next', 4); await wait(q, 200); check('и на странице — молча', !/Речи/.test(await card(q)) && /Пишу/.test(await card(q)), (await card(q)).slice(0, 200));
+      // Видео кончилось, и само включилось другое: прежний готов сразу, а новый начнётся, когда станет ясно, что это не реклама.
+      const five = { card: { id: now, title: 'Лекция 5', who: '', secs: 12, words: 20 } }, r = await world(); await begin(r); await video(r, { title: 'Лекция 5', position_ms: 9e3 }); await say(r, 'rest', 'end', 1260); await wait(r, 300); await say(r, 'done', 'next', 1260); await say(r, 'on', '', 20, five); await wait(r, 400);
+      check('начался новый — кнопки прежнего на месте', (await notes(r)) === 1 && (await r.text('#drop')) === 'Главное' && (await r.w(() => S.gist.card.title)) === 'Лекция 5' && (await r.w(() => S.notices.find((n) => n.key === 'gist').gist.title)) === TITLE, [await notes(r), await r.text('#drop')]);
+      const a = await world(); await begin(a); await video(a, { title: 'Лекция 5', position_ms: 9e3 }); await say(a, 'rest', 'end', 1260); await wait(a, 300); await a.click('#drop [data-v="main"]'); await wait(a, 400); check('спросили о прежнем — новое всё равно слушает', !!(await url(a)) && !(await calls(a, 'gist_stop')).length);
     },
     async nothing() {
       for (const [why, text] of [['sound', /Звука нет: ни колонок/], ['stop', /Речи не было слышно/], ['quiet', /долго не было речи/], ['end', /речи в нём не слышно/], ['error', /Распознавание не ответило: движок <1>/]]) {
