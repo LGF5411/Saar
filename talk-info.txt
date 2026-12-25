@@ -1,0 +1,59 @@
+screen 1024x768
+warm: ready=True in 10 s
+talk: микрофон для программ: open=80070005 HKLM=Allow HKCU=Deny HKCU=Allow policy=
+tap open ok
+tap page:note ok
+tap page:talk ok
+tap talk-get ok
+tap talk-hold ok
+talk: paused: ears get загрузка остановлена part=280 MB
+tap talk-get ok
+talk: download: ears get ready in 9 s, files: parakeet-ultra-Q4_K_M.gguf=486280096 saar-voice.exe=4664832
+tap collapse ok
+talk: закрыт: open=80070005 HKLM=Allow HKCU=Deny HKCU=Allow policy=
+talk: открыть: Audiosrv
+talk: открыт: open=00000000 HKLM=Allow HKCU=Deny HKCU=Allow policy=1
+talk: ru-1 right=100% talk done secs=9.7 took=1552 put=typed | Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+talk: ears ready ms=361 memory=381 MB working=846 MB
+talk: соскользнул: talk done secs=16.1 took=1397 put=typed right=100% | Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля. Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk: подряд: talk done secs=8.8 took=1016 put=typed
+talk: подряд: talk done secs=6.9 took=1414 put=typed
+talk: подряд: right=100% | В различных местах Рима были установлены большие телевизионные экраны, с помощью которых люди могли наблюдать за церемонией. Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk: тишина: talk off silence secs=2.2 
+talk: шум: talk off silence secs=4.1 
+talk: без рук, первая фраза до конца диктовки:  Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk: без рук: talk off said secs=21.9  right=92% | Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг. В частности, утверждается, что можно определить лжет для человека при помощи правильной интерпретации его микровыражений.
+talk: замолчал: закончил сам через 13 с, по-английски right=94% | In some areas, boiling water for a minute is enough and others several minutes are needed.
+talk: из строки: talk off said secs=12.0  right=91% | Переносщиками являются свиньи, от которых через комаров болезнь затем передается человеку.
+tap open ok
+tap mode:work ok
+tap talk-go ok
+talk: с плитки: right=100% | Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk: ru-4 right=91% talk done secs=9.1 took=830 put=typed | Переносщиками являются свиньи, от которых через комаров болезнь затем передается человеку.
+talk: сайт: Saar talk page words=11 end=дается человеку. - Profile 1 - Microsoft​ Edge
+talk: вместо выделенного: talk done secs=6.8 took=18 put=typed text=In some areas, boiling water for a minute is enough and others several minutes are needed. | Saar talk page words=16 end=utes are needed. - Profile 1 - Microsoft​ Edge
+talk: мимо поля: talk done secs=7.0 took=1185 put=field text=Не оскверняйте это место, но нося или выцарапывая граффити на объекты вокруг. | Saar talk page words=16 end=utes are needed. - Profile 1 - Microsoft​ Edge
+talk: поверх фильма: talk done secs=9.7 took=0 put=field text=In some areas, boiling water for a minute is enough in others several minutes are needed.
+talk: список файлов: talk done secs=6.8 took=120 put=field text=In some areas, boiling water for a minute is enough and others several minutes are needed.
+talk: рабочий стол: talk done secs=7.0 took=1281 put=desktop text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+tap drop:note ok
+talk: вопрос с кнопками: окно=True talk done secs=6.7 took=117 put=button text=In some areas, boiling water for a minute is enough and others several minutes are needed.
+tap drop:fix ok
+tap open ok
+tap page:note ok
+tap page:talk ok
+tap talk-page ok
+tap talk-page ok
+talk: ru-1 right=100% talk done secs=12.0 took=0 put=page | Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+tap talk-key:f8 ok
+tap collapse ok
+talk: F8: talk done secs=7.1 took=2116 put=typed
+talk: в игре: talk done secs=7.9 took=830 put=game text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+tap open ok
+tap page:note ok
+tap page:talk ok
+tap talk-remove ok
+tap talk-remove ok
+tap collapse ok
+talk: alive=True
+time: talk 407 s

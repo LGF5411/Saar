@@ -1,0 +1,257 @@
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=Some(0.0)
+probe mic=[] muted=Some(false) clip_seq=0
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(512,384) rect=(132,0,0,0)
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=Some(Audio { volume: 100, muted: false, device: "CABLE Input (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{82f0cbc6-2df1-466d-b5fc-6bf2efff21a5}", name: "CABLE Input (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+ui: mood=calm
+probe media=None
+probe fullscreen=false cursor=Some((512, 384))
+bar on=false side=right room=60x20
+ui: started kind=timer stack=2
+ui: motion on=false windows-off=true chosen=null
+mini open=None full=false
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: mood=happy
+ui: lyrics probe ok lines=21
+ui: rates ok 166
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-25","film":false,"first":"","game":0,"idle":115,"last":"","music":0,"off":false,"pc":0,"streak":115}
+ui: weather ok city=Утрехт t=11.5 code=51 hours=8 days=7 rainIn=null
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: translate probe ok to=ru len=22
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+--- ask ---
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe mic=[] muted=Some(false) clip_seq=0
+probe meter=Some(0.0)
+toasts access=denied
+toasts watch=true
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=Some(Audio { volume: 100, muted: false, device: "CABLE Input (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{82f0cbc6-2df1-466d-b5fc-6bf2efff21a5}", name: "CABLE Input (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,600) rect=(132,0,0,0)
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 600))
+ui: mood=calm
+bar on=false side=right room=60x20
+mini open=None full=false
+ui: started kind=idle stack=0
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+hotkey tr ok
+hotkey live ok
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+perf access=ok tool=true
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: rates ok 166
+ui: lyrics probe ok lines=21
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-25","film":false,"first":"","game":0,"idle":132,"last":"","music":0,"off":false,"pc":0,"streak":132}
+screens []
+ui: scene evening start screens=0 from={} to=40
+ui: weather ok city=Утрехт t=11.5 code=51 hours=8 days=7 rainIn=null
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[404,26],"claude":[262,26]}
+probe stats=Stats { cpu: 2, core: 4, ram: 19, ram_used_gb: 3.0444794, ram_total_gb: 15.994869, gpu: None, down: 19590, up: 9722 }
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: update checking 
+update: latest 0.48.0 newer=false size=5256898 sha256=true
+ui: update latest 0.48.0
+ui: map {"open":[404,26],"claude":[262,26]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: mood=happy
+ui: news shown gist,reply,ask,cs,hear,talk
+ui: map {"open":[404,26],"claude":[217,26]}
+hit: inside=true cursor=(536,26) rect=(324,0,375,50)
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"news-go:gist":[218,223],"news-go:reply":[543,223],"news-go:ask":[218,329],"news-go:cs":[543,329],"news-go:hear":[218,435],"news-go:talk":[543,435],"dismiss:n1798240938966":[380,517],"tab:n1798240938966":[82,578],"page:new":[132,578],"collapse":[600,578],"hide":[678,578]}
+ui: news go hear
+ui: page=subs
+ui: mood=calm
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"hear-get":[218,293],"live-move":[543,293],"hear-top":[590,363],"hear-top:1":[665,363],"page:new":[82,532],"collapse":[600,532],"hide":[678,532]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:subs":[266,118],"page:text":[365,118],"page:places":[478,118],"hear-get":[218,293],"live-move":[543,293],"hear-top":[590,363],"hear-top:1":[665,363],"page:new":[82,532],"collapse":[600,532],"hide":[678,532]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(732,532) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+hit: inside=true cursor=(394,26) rect=(370,0,285,50)
+ui: mood=love
+ui: mood=listen
+ui: page=talk
+ui: mode=open kind=idle
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-get":[380,367],"page:new":[82,428],"collapse":[600,428],"hide":[678,428]}
+ui: mood=calm
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-hold":[635,412],"page:new":[82,473],"collapse":[600,473],"hide":[678,473]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-hold":[635,412],"page:new":[82,473],"collapse":[600,473],"hide":[678,473]}
+ears get ready
+hotkey talk ctrl+alt+d ok
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"reply-get":[630,301],"talk-key:ctrl+alt+d":[486,390],"talk-key:f8":[568,390],"talk-key":[649,390],"talk-remove":[651,435],"page:new":[82,496],"collapse":[600,496],"hide":[678,496]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(732,496) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+hit: inside=true cursor=(394,26) rect=(370,0,285,50)
+ui: mood=listen
+ears ready ms=323
+ui: map {"talk-stop":[463,26],"claude":[262,26]}
+ui: map {"talk-stop":[499,26],"claude":[262,26]}
+ui: mood=think
+ui: map {"talk-stop":[463,26],"claude":[262,26]}
+talk heard level=-33 words=true text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk done secs=8.1 took=1474 put=claude text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+ui: mood=calm
+ui: claude ask len=76
+ui: mood=love
+mini_open claude q=true len=442
+mini open=None full=false
+mini open=Some("claude") full=false
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"open":[404,26],"claude":[189,26]}
+ui: mood=curious
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: mood=listen
+ui: map {"talk-stop":[463,26],"claude":[262,26]}
+ui: map {"talk-stop":[499,26],"claude":[262,26]}
+ui: map {"talk-stop":[463,26],"claude":[262,26]}
+ui: mood=think
+talk heard level=-31 words=true text=Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+ui: map {"talk-stop":[463,26],"claude":[262,26]}
+talk heard level=-67 words=false text=
+talk done secs=10.8 took=1506 put=claude text=Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+ui: mood=curious
+ask put=typed place=field len=78
+ui: mood=love
+ui: map {"open":[404,26],"claude":[189,26]}
+hit: inside=false cursor=(349,64) rect=(296,0,431,50)
+ui: mood=curious
+ui: mood=listen
+ui: map {"talk-stop":[404,26],"claude":[203,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[203,26]}
+ui: mood=think
+ui: map {"talk-stop":[404,26],"claude":[203,26]}
+talk heard level=-33 words=true text=В различных местах Рима были установлены большие телевизионные экраны, с помощью которых люди могли наблюдать за церемонией.
+talk done secs=10.1 took=788 put=claude text=В различных местах Рима были установлены большие телевизионные экраны, с помощью которых люди могли наблюдать за церемонией.
+ui: mood=curious
+ask put=typed place=more len=124
+ui: mood=love
+ui: map {"open":[404,26],"claude":[189,26]}
+ui: mood=curious
+ui: map {"open":[404,26],"claude":[262,26]}
+foreground=Some(("Notepad", false, true, false))
+ui: mood=listen
+ui: map {"talk-stop":[404,26],"claude":[203,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: mood=think
+ui: map {"talk-stop":[404,26],"claude":[203,26]}
+talk heard level=-33 words=true text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk done secs=7.5 took=1067 put=claude text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+ui: mood=curious
+ask put=typed place=more len=76
+ui: mood=love
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"open":[404,26],"claude":[189,26]}
+ui: mood=curious
+ui: map {"open":[404,26],"claude":[262,26]}
+hit: inside=true cursor=(394,26) rect=(370,0,285,50)
+ui: mood=listen
+ui: map {"talk-stop":[463,26],"claude":[262,26]}
+hit: inside=false cursor=(60,560) rect=(370,0,403,50)
+ui: map {"talk-stop":[499,26],"claude":[262,26]}
+day now {"date":"2026-12-25","film":false,"first":"23:22","game":0,"idle":5,"last":"23:23","music":0,"off":false,"pc":120,"streak":252}
+ui: mood=think
+ui: map {"talk-stop":[463,26],"claude":[262,26]}
+talk heard level=-34 words=true text=В различных местах Рима были установлены большие телевизионные экраны, с помощью которых люди могли наблюдать за церемонией.
+talk done secs=9.0 took=2252 put=claude text=В различных местах Рима были установлены большие телевизионные экраны, с помощью которых люди могли наблюдать за церемонией.
+ui: mood=curious
+ask put=typed place=more len=124
+ui: mood=love
+ui: map {"open":[404,26],"claude":[189,26]}
+ui: mood=curious
+clip len=3 own=false
+ui: drop clip acts=claude,google,note
+ui: map {"open":[346,26],"drop:claude":[521,26],"drop:google":[555,26],"drop:note":[589,26],"claude":[171,26]}
+hit: inside=true cursor=(303,26) rect=(279,0,466,50)
+ui: mood=listen
+ui: map {"talk-stop":[372,26],"claude":[171,26]}
+ui: map {"talk-stop":[408,26],"claude":[171,26]}
+ui: mood=think
+ui: map {"talk-stop":[372,26],"claude":[171,26]}
+talk heard level=-33 words=true text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk done secs=7.2 took=2014 put=claude text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+ui: mood=curious
+clip own ok=true ms=1
+ask put=clip place=chat len=76
+ui: mood=love
+ui: claude clip text
+ask claude ok=true same=false text=true
+hit: inside=false cursor=(303,26) rect=(370,0,285,50)
+clip len=76 own=true
+ui: map {"open":[404,26],"claude":[262,26]}
+mini open=None full=false
+foreground=Some(("Notepad", false, true, false))
+ui: mood=calm
+ui: map {"open":[404,26],"claude":[262,26]}
+mini open=Some("claude") full=false
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: mood=curious
+hit: inside=true cursor=(394,26) rect=(370,0,285,50)
+ui: mood=wink
+mini open=None full=false
+ui: mood=love
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: mood=listen
+talk off silence secs=0.6 
+ui: mood=think
+ui: mood=listen
+ui: mood=wink
+mini open=Some("claude") full=false
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: mood=curious
+ui: mood=love
+mini open=None full=false
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: mode=open kind=idle
+ui: open how=click page=home why=home
+ui: mood=calm
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[476,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+ui: page=note
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[107,165],"note-new:text":[201,165],"note-new:list":[287,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: page=talk
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"talk-copy:6":[564,275],"talk-claude:6":[610,275],"talk-note:6":[656,275],"talk-copy:5":[564,342],"talk-claude:5":[610,342],"talk-note:5":[656,342],"talk-copy:4":[564,409],"talk-claude:4":[610,409],"talk-note:4":[656,409],"talk-copy:3":[564,476],"talk-claude:3":[610,476],"talk-note:3":[656,476],"talk-copy:2":[564,543],"talk-claude:2":[610,543],"talk-note:2":[656,543],"talk-copy:1":[564,609],"talk-claude:1":[610,609],"talk-note:1":[656,609],"reply-get":[630,469],"talk-key:ctrl+alt+d":[486,558],"talk-key:f8":[568,558],"talk-key":[649,558],"talk-remove":[651,603],"page:new":[82,664],"collapse":[600,664],"hide":[678,664]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(732,664) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}

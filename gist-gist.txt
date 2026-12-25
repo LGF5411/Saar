@@ -1,0 +1,42 @@
+ears get ready
+mini_open claude q=true len=1843
+gist on  words=0 secs=0 title= 
+gist video Some(("Как устроена память", "MSEdge", 9093, 346320, 1.0))
+gist on  words=0 secs=0 title=Как устроена память 
+ears ready ms=212
+gist on  words=10 secs=4 title=Как устроена память 
+gist on  words=38 secs=11 title=Как устроена память 
+gist on  words=49 secs=31 title=Как устроена память 
+gist on  words=79 secs=39 title=Как устроена память 
+gist rest end words=79 secs=39 title=Как устроена память 
+gist done next words=79 secs=39 title=Как устроена память 
+gist video Some(("How Memory Works", "MSEdge", 45857, 319040, 1.0))
+gist video Some(("How Memory Works", "MSEdge", 45857, 319040, 1.0))
+gist on  words=113 secs=4 title=How Memory Works 
+ui: drop gist acts=main,open
+gist on  words=138 secs=41 title=How Memory Works 
+talk heard level=-54 words=true text=In some areas, boiling water for a minute is enough, and in others several minutes are needed.
+talk done secs=5.2 took=0 put=field text=In some areas, boiling water for a minute is enough, and in others several minutes are needed.
+gist on  words=169 secs=44 title=How Memory Works 
+gist write stop words=169 secs=44 title=How Memory Works 
+gist done stop words=215 secs=55 title=How Memory Works 
+mini_open claude q=true len=3476
+gist saved C:\Users\runneradmin\Documents\Saar\How Memory Works.txt
+ears closed
+gist on  words=0 secs=0 title= 
+gist video Some(("Как быстро всё забыть?", "MSEdge", 6576, 25480, 1.0))
+gist on  words=0 secs=0 title=Как быстро всё забыть? 
+ears ready ms=212
+gist on  words=15 secs=4 title=Как быстро всё забыть? 
+gist on  words=31 secs=9 title=Как быстро всё забыть? 
+gist forget words=31 title=Как быстро всё забыть?
+gist video Some(("Как быстро всё забыть?", "MSEdge", 129, 322920, 1.25))
+gist on  words=0 secs=0 title=Как быстро всё забыть? 
+gist on  words=26 secs=4 title=Как быстро всё забыть? 
+gist on  words=36 secs=16 title=Как быстро всё забыть? 
+gist rest end words=36 secs=16 title=Как быстро всё забыть? 
+ui: drop gist acts=main,open
+mini_open claude q=true len=3362
+gist write stop words=36 secs=16 title=Как быстро всё забыть? 
+gist done stop words=36 secs=16 title=Как быстро всё забыть? 
+ears closed
