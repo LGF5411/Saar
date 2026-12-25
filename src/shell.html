@@ -112,8 +112,9 @@ bug.addEventListener('pointerdown', (e) => {
   if (asking) { asking = false; invoke('talk_ask', { down: false, mouse: false }); }
 }));
 // Снимок (или длинный текст) для Claude лежит в буфере: жучок машет и подсказывает Ctrl+V. Вставляет и отправляет он сам — Saar в сайт ничего не вводит.
+const HINTS = { paste: 'вставить снимок <span>· и спрашивай</span>', 'paste-text': 'вставить текст <span>· и спрашивай</span>', 'paste-gist': 'вставить расшифровку <span>· потом Enter</span>' };
 function hint(kind) {
-  hintEl.innerHTML = `<kbd>Ctrl+V</kbd>${kind === 'paste-text' ? 'вставить текст' : 'вставить снимок'} <span>· и спрашивай</span>`;
+  hintEl.innerHTML = `<kbd>Ctrl+V</kbd>${HINTS[kind] || HINTS.paste}`;
   hintEl.classList.add('on');
   clearTimeout(hintTimer); hintTimer = setTimeout(hideHint, 14000);
   drawBug();

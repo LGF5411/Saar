@@ -93,6 +93,11 @@ impl Phrases {
         (self.sounds(0) >= WORD).then_some(&self.sound[..])
     }
 
+    /// Сколько отсчётов сейчас в руках: вместе с тишиной, с которой начнётся слово.
+    pub fn held(&self) -> usize {
+        self.sound.len()
+    }
+
     /// Больше ничего не скажут: последняя фраза, если она есть. Здесь хватает и короткого тихого «да»: слушать просили нарочно.
     pub fn finish(&mut self) -> Option<Vec<f32>> {
         let any = self.voiced(0, self.loud.len()) >= WORD / 2;

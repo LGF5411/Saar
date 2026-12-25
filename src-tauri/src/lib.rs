@@ -16,6 +16,7 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, ShortcutState};
 mod calls;
 mod coach;
 mod cs;
+mod gist;
 mod hear;
 mod places;
 mod rest;
@@ -49,10 +50,8 @@ const SHELL_PAD: f64 = 8.0;
 const CLAUDE_URL: &str = "https://claude.ai/new";
 /// «Спросить Claude про экран»: было ли окно Claude открыто, когда начали выделять (тогда вернётся тот же разговор).
 static ASK_CLAUDE: AtomicBool = AtomicBool::new(false);
-/// Когда снимок для Claude лёг в буфер (мс от 1970): только что открытая оболочка сама спросит и покажет подсказку Ctrl+V.
-static ASK_HINT_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// В буфере для Claude не снимок, а длинный текст (капля после копирования): подсказка «вставить текст».
-static ASK_HINT_TEXT: AtomicBool = AtomicBool::new(false);
+/// Что для Claude лежит в буфере и когда легло (мс от 1970): только что открытая оболочка сама спросит и покажет подсказку Ctrl+V.
+static ASK_HINT: Mutex<(u64, &str)> = Mutex::new((0, ""));
 
 #[derive(Default)]
 struct Shared {
@@ -516,8 +515,9 @@ fn mini_toggle(app: AppHandle, id: String, url: String, title: String) {
 }
 
 /// Открыть мини-окно на нужном адресе (поиск, вопрос к ИИ): уже созданное окно переходит на новый адрес.
+/// `gist` — к вопросу в адресе идёт расшифровка видео, она уже в буфере: подсказать Ctrl+V.
 #[tauri::command]
-fn mini_open(app: AppHandle, id: String, url: String, title: String) {
+fn mini_open(app: AppHandle, id: String, url: String, title: String, gist: Option<bool>) {
     std::thread::spawn(move || {
         if !url.starts_with("https://") {
             return;
@@ -527,6 +527,9 @@ fn mini_open(app: AppHandle, id: String, url: String, title: String) {
         mini_go(&app, &id, &url);
         if !mini_current(&app).map(|c| c.0 == id).unwrap_or(false) {
             mini_toggle_now(&app, &id, &url, &title);
+        }
+        if gist == Some(true) {
+            paste_hint(&app, "paste-gist");
         }
     });
 }
@@ -766,17 +769,17 @@ fn salute_end(app: AppHandle) {
     let _ = app.emit_to("main", "salute-end", ());
 }
 
-/// Оболочка мини-окна только что открылась: показать ли подсказку Ctrl+V — «paste» (снимок), «paste-text» или ничего.
+/// Подсказка Ctrl+V над окном: «paste» — снимок, «paste-text» — текст, «paste-gist» — расшифровка видео.
+fn paste_hint(app: &AppHandle, kind: &'static str) {
+    *ASK_HINT.lock().unwrap() = (unix_ms(), kind);
+    let _ = app.emit_to("shell", "shell-hint", kind);
+}
+
+/// Оболочка мини-окна только что открылась: показать ли подсказку Ctrl+V и какую.
 #[tauri::command]
 fn shell_hint() -> &'static str {
-    let at = ASK_HINT_AT.swap(0, Ordering::Relaxed);
-    if at == 0 || unix_ms().saturating_sub(at) >= 10_000 {
-        ""
-    } else if ASK_HINT_TEXT.load(Ordering::Relaxed) {
-        "paste-text"
-    } else {
-        "paste"
-    }
+    let (at, kind) = std::mem::take(&mut *ASK_HINT.lock().unwrap());
+    if unix_ms().saturating_sub(at) < 10_000 { kind } else { "" }
 }
 
 /// Капля после скриншота (или длинного текста): «Спросить Claude» — то, что нужно, уже в буфере.
@@ -809,9 +812,7 @@ fn ask_show(app: &AppHandle, ok: bool, text: bool) {
         mini_toggle_now(app, "claude", CLAUDE_URL, "Claude");
     }
     if ok {
-        ASK_HINT_TEXT.store(text, Ordering::Relaxed);
-        ASK_HINT_AT.store(unix_ms(), Ordering::Relaxed);
-        let _ = app.emit_to("shell", "shell-hint", if text { "paste-text" } else { "paste" });
+        paste_hint(app, if text { "paste-text" } else { "paste" });
     }
     selftest(format!("ask claude ok={ok} same={same} text={text}"));
 }
@@ -2030,6 +2031,7 @@ fn wind_up(app: &AppHandle) {
     if let Some(rec) = app.state::<Shared>().recorder.lock().unwrap().take() {
         let _ = rec.stop();
     }
+    gist::leave();
     days_save(app);
     if QUIET_OURS.swap(false, Ordering::Relaxed) {
         // Своим потоком: у главного другой режим COM.
@@ -4239,6 +4241,7 @@ pub fn run() {
             seek::files_find, seek::files_close,
             talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop, talk::talk_ask, talk::talk_said, talk::ask_put,
             hear::hear_set, hear::hear_start,
+            gist::gist_start, gist::gist_stop, gist::gist_list, gist::gist_read, gist::gist_remove, gist::gist_save,
             cs::cs_state, cs::cs_connect, cs::cs_off, cs::cs_open, cs::cs_forget, peek
         ])
         // Крестик у развёрнутого мини-окна не закрывает его насовсем, а прячет — вход в аккаунт сохраняется.
