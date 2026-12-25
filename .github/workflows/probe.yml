@@ -1,12 +1,16 @@
-# Разовый опыт: видно ли снаружи, что в чужой программе стоит курсор. К Saar не относится.
+# Разовый опыт: какие модели перевода с русского на английский отдаёт Mozilla. К Saar не относится.
 name: probe
 on: { push: { branches: [probe] } }
 jobs:
-  caret:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-2022] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - shell: powershell
-        run: ./caret.ps1
+      - run: |
+          echo "=== store"
+          curl -fsSL "https://storage.googleapis.com/storage/v1/b/moz-fx-translations-data--303e-prod-translations-data/o?prefix=models/ru-en/&fields=items(name,size,updated)&maxResults=400" | jq -r '.items[] | select(.name | test("exported|metadata|eval")) | "\(.size) \(.updated[0:10]) \(.name)"' | head -80
+          echo "=== firefox"
+          for c in translations-models translations-models-v2; do
+            echo "-- $c"
+            curl -fsSL "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/$c/records" | jq -r '.data[] | select((.fromLang // .sourceLanguage) == "ru" and (.toLang // .targetLanguage) == "en") | "\(.name) \(.version) \(.fileType) size=\(.attachment.size) hash=\(.attachment.hash) arch=\(.architecture // "-") filter=\(.filter_expression // "-")"' || true
+          done
