@@ -44,6 +44,16 @@ function Speech {
   }
   foreach ($f in $args) { Invoke-WebRequest "$from/$($f -replace '-', '/').wav" @again -OutFile "$speech\$f.wav" }
 }
+# Сыграть запись до конца. Звуковая карта сборочной машины изредка не отвечает, и записи не слышно (25.12): тогда ещё раз, а не проверять
+# диктовку на тишине.
+function Play-Wav($name) {
+  $secs = ((Get-Item "$speech\$name.wav").Length - 44) / 32000
+  for ($i = 0; $i -lt 3; $i++) {
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $ok = [Snd]::Play("$speech\$name.wav"); $took = $clock.Elapsed.TotalSeconds
+    if ($ok -and $took -gt $secs - 1) { return }
+    Say "$name играла $([Math]::Round($took, 1)) с вместо $([Math]::Round($secs, 1)), ещё раз"
+  }
+}
 # Запись 16 кГц, моно, 16 бит — такие же, как в ветке speech.
 function Write-Wav($name, [byte[]]$data) {
   $w = New-Object IO.BinaryWriter ([IO.File]::Create("$speech\$name.wav"))

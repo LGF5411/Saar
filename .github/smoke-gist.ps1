@@ -81,9 +81,11 @@ Must 'следующее видео — новый конспект' (WaitLog '^
 LogMark; Keys '{ESC}' 0; Must 'свернули видео — кнопки' (WaitLog '^ui: drop gist acts=main,open' 8 200); Start-Sleep 1; Shot "448-gist-offer"
 # «Открыть текст» — прежнего видео, хотя пишется уже новое; назад — к новому.
 Tap "drop:open" 2; Shot "458-gist-first-text"; Tap "gist-back" 1; Shot "459-gist-second"; Tap "collapse" 1
-# Диктуют посреди лекции: слух сейчас нужнее им, а конспект потом догонит.
-$ctrlAltD = 0x11, 0x12, 0x44; LogMark; foreach ($k in $ctrlAltD) { [M]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; Start-Sleep 5; foreach ($k in 0x44, 0x12, 0x11) { [M]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
-WaitLog '^talk (done|off)' 30 200 | Out-Null; Say "диктовка посреди лекции: $(LastLog '^talk (done|off)')"; Must 'диктовка работает и посреди лекции' ((LastLog '^talk (done|off)') -match '^talk done'); Start-Sleep 5
+# Диктуют посреди лекции: слух сейчас нужнее им, а конспект потом догонит. Пятая фраза лекции начинается на 55-й секунде.
+for ($i = 0; $i -lt 60 -and (Title) -match ' at (\d+)' -and [int]$Matches[1] -lt 55; $i++) { Start-Sleep -Milliseconds 100 }
+$ctrlAltD = 0x11, 0x12, 0x44; $from = Title; LogMark; foreach ($k in $ctrlAltD) { [M]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; Start-Sleep 5; foreach ($k in 0x44, 0x12, 0x11) { [M]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
+WaitLog '^talk (done|off)' 30 200 | Out-Null; $line = LastLog '^talk (done|off)'; $right = Right $said['en-5'] ($line -replace '^talk (done|off).*?( text=|$)', '')
+Say "диктовка посреди лекции: right=$right% $line | $($from -replace ' - .*', '') | $(LastLog '^talk heard')"; Must 'диктовка работает и посреди лекции' ($right -ge 50); Start-Sleep 5
 Notes; Shot "449-gist-now"; LogMark; Tap "gist-end" 0; Must 'дописал последние слова' (WaitLog '^gist done stop' 25 200); Must 'вопрос в чате' (WaitLog '^mini_open claude q=true' 6 200); $url = LastLog '^mini_open claude'; Start-Sleep 4; Shot "450-gist-asked"
 $g = Gist 'How Memory Works'; Written 'How Memory Works' $two 0; Say "$url"; Must 'короткий текст — прямо в вопросе' ($url -match 'len=(\d+)' -and [int]$Matches[1] -gt $g.text.Length)
 Chat-Off

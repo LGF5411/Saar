@@ -30,7 +30,7 @@ function LogText($line) { ($line -replace '^talk done .*? text=', '').Trim() }
 # Держать клавиши, сказать, отпустить; ответ — что вышло по журналу Saar.
 function Hold($what, $keys = $ctrlAltD, $shot = '') {
   LogMark; Press $keys; Start-Sleep -Milliseconds 700
-  if ($shot) { [Snd]::Start("$speech\$what.wav") | Out-Null; Start-Sleep -Milliseconds 5200; Shot $shot; Start-Sleep -Milliseconds 3300 } else { [Snd]::Play("$speech\$what.wav") | Out-Null }
+  if ($shot) { [Snd]::Start("$speech\$what.wav") | Out-Null; Start-Sleep -Milliseconds 5200; Shot $shot; Start-Sleep -Milliseconds 3300 } else { Play-Wav $what }
   Start-Sleep -Milliseconds 150; Release $keys
   WaitLog '^talk (done|off)' 45 200 | Out-Null
   return LastLog '^talk (done|off)'
@@ -78,13 +78,13 @@ function Ends($count) {
   for ($i = 0; $i -lt 90; $i++) { $all = @(Get-Content shots\selftest.log -Encoding utf8 | Select-Object -Skip $script:mark | Where-Object { $_ -match '^talk (done|off)' }); if ($all.Count -ge $count) { break }; Start-Sleep -Milliseconds 500 }
   Start-Sleep -Milliseconds 400; return $all
 }
-$before = Field; LogMark; Press $ctrlAltD; Start-Sleep -Milliseconds 600; [Snd]::Play("$speech\ru-1.wav") | Out-Null; Release $ctrlAltD; Start-Sleep -Milliseconds 90
-Press $ctrlAltD; Start-Sleep -Milliseconds 300; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep -Milliseconds 100; Release $ctrlAltD
+$before = Field; LogMark; Press $ctrlAltD; Start-Sleep -Milliseconds 600; Play-Wav 'ru-1'; Release $ctrlAltD; Start-Sleep -Milliseconds 90
+Press $ctrlAltD; Start-Sleep -Milliseconds 300; Play-Wav 'ru-3'; Start-Sleep -Milliseconds 100; Release $ctrlAltD
 $one = @(Ends 1); $new = (Added $before); $right = Right "$($said['ru-1']) $($said['ru-3'])" $new
 Say "соскользнул: $($one[0] -replace ' text=.*', '') right=$right% |$new"; Must 'продолжение с пробела' ($new -match '^ \S'); Must 'соскользнул — сказано всё' ($right -ge 80)
 # Следующую можно говорить, пока прошлая ещё пишется: лягут по порядку.
-$before = Field; LogMark; Press $ctrlAltD; Start-Sleep -Milliseconds 600; [Snd]::Play("$speech\ru-2.wav") | Out-Null; Release $ctrlAltD; Start-Sleep -Milliseconds 450
-Press $ctrlAltD; Start-Sleep -Milliseconds 600; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep -Milliseconds 100; Release $ctrlAltD
+$before = Field; LogMark; Press $ctrlAltD; Start-Sleep -Milliseconds 600; Play-Wav 'ru-2'; Release $ctrlAltD; Start-Sleep -Milliseconds 450
+Press $ctrlAltD; Start-Sleep -Milliseconds 600; Play-Wav 'ru-3'; Start-Sleep -Milliseconds 100; Release $ctrlAltD
 $two = @(Ends 2); $two | ForEach-Object { Say "подряд: $($_ -replace ' text=.*', '')" }
 $new = (Added $before); Must 'по порядку' ($two.Count -eq 2 -and $new.Trim() -eq "$(LogText $two[0]) $(LogText $two[1])"); Say "подряд: right=$(Right "$($said['ru-2']) $($said['ru-3'])" $new)% |$new"
 
@@ -93,18 +93,18 @@ $before = Field; LogMark; Press $ctrlAltD; Start-Sleep 2; Release $ctrlAltD; Wai
 $line = Hold 'noise'; Say "шум: $line"; Must 'в шуме слов нет' ($line -match '^talk off silence'); Must 'поле не тронуто' ((Field) -eq $before)
 
 # --- Без рук: фраза ложится сразу, на паузе; второе нажатие — конец; замолчал — закончит сам ---
-$before = Field; LogMark; Short; Start-Sleep -Milliseconds 500; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep 3; $first = (Added $before); Shot "346-talk-free"
+$before = Field; LogMark; Short; Start-Sleep -Milliseconds 500; Play-Wav 'ru-3'; Start-Sleep 3; $first = (Added $before); Shot "346-talk-free"
 Say "без рук, первая фраза до конца диктовки: $first"; Must 'фраза легла на паузе' ((Right $said['ru-3'] $first) -ge 80)
-[Snd]::Play("$speech\ru-5.wav") | Out-Null; Start-Sleep 3; Short; WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep -Milliseconds 500; $all = (Added $before)
+Play-Wav 'ru-5'; Start-Sleep 3; Short; WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep -Milliseconds 500; $all = (Added $before)
 Say "без рук: $(LastLog '^talk (done|off)') right=$(Right "$($said['ru-3']) $($said['ru-5'])" $all)% |$all"; Must 'обе фразы' ((Right "$($said['ru-3']) $($said['ru-5'])" $all) -ge 80); Must 'напечатано один раз' (([regex]::Matches($all, 'граффити')).Count -eq 1)
-$before = Field; LogMark; Short; Start-Sleep -Milliseconds 500; [Snd]::Play("$speech\en-5.wav") | Out-Null; $sw.Restart(); WaitLog '^talk off said' 30 200 | Out-Null
+$before = Field; LogMark; Short; Start-Sleep -Milliseconds 500; Play-Wav 'en-5'; $sw.Restart(); WaitLog '^talk off said' 30 200 | Out-Null
 $all = (Added $before); Say "замолчал: закончил сам через $([int]$sw.Elapsed.TotalSeconds) с, по-английски right=$(Right $said['en-5'] $all)% |$all"; Must 'английский без переключения' ((Right $said['en-5'] $all) -ge 80)
 
 # --- Из строки: карточка сворачивается, фокус возвращается в поле ---
-InField; $before = Field; AltSpace; Start-Sleep 2; Keys "dictation" 2; Shot "347-talk-quick"; LogMark; Keys "{ENTER}" 1; Start-Sleep 1; Shot "348-talk-from-quick"; [Snd]::Play("$speech\ru-4.wav") | Out-Null; Start-Sleep 2; Short
+InField; $before = Field; AltSpace; Start-Sleep 2; Keys "dictation" 2; Shot "347-talk-quick"; LogMark; Keys "{ENTER}" 1; Start-Sleep 1; Shot "348-talk-from-quick"; Play-Wav 'ru-4'; Start-Sleep 2; Short
 WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep -Milliseconds 500; $all = (Added $before); Say "из строки: $((LastLog '^talk (done|off)') -replace ' text=.*', '') right=$(Right $said['ru-4'] $all)% |$all"; Must 'из строки — в то же поле' ((Right $said['ru-4'] $all) -ge 80)
 # То же с плитки в «Работе».
-$before = Field; Tap "open" 3; Tap "mode:work" 2; Shot "349-talk-tile"; LogMark; Tap "talk-go" 1; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep 2; Short
+$before = Field; Tap "open" 3; Tap "mode:work" 2; Shot "349-talk-tile"; LogMark; Tap "talk-go" 1; Play-Wav 'ru-3'; Start-Sleep 2; Short
 WaitLog '^talk (done|off)' 30 200 | Out-Null; Start-Sleep -Milliseconds 500; $all = (Added $before); Say "с плитки: right=$(Right $said['ru-3'] $all)% |$all"; Must 'с плитки — в то же поле' ((Right $said['ru-3'] $all) -ge 80)
 
 # --- Поле на сайте ---

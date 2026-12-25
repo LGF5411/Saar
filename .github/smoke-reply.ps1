@@ -35,7 +35,7 @@ function Hold($what, $keys = $replyKeys, $shot = '') {
   if ($shot) {
     $secs = ((Get-Item "$speech\$what.wav").Length - 44) / 32000; $clock = [Diagnostics.Stopwatch]::StartNew(); [Snd]::Start("$speech\$what.wav") | Out-Null
     Start-Sleep -Milliseconds ([int]($secs * 700)); Shot $shot; while ($clock.Elapsed.TotalSeconds -lt $secs + 0.5) { Start-Sleep -Milliseconds 50 }
-  } else { [Snd]::Play("$speech\$what.wav") | Out-Null }
+  } else { Play-Wav $what }
   Start-Sleep -Milliseconds 150; Release $keys; Ended
 }
 # Перевод верный: по-английски нет русских букв, а у каждого расслышанного слова из этих есть его английское. Распознавание порой ослышится
@@ -77,9 +77,9 @@ Say "раскладка: $(LastLog '^kbd lang=') переключений=$($mov
 LogMark; Press 0x12, 0x10; Start-Sleep -Milliseconds 80; Release 0x12, 0x10; $by = WaitLog '^kbd lang=0419' 4 200 -quiet; Say "Alt+Shift переключает: $by"; if ($by) { Press 0x12, 0x10; Start-Sleep -Milliseconds 80; Release 0x12, 0x10; Start-Sleep 1 }
 
 # --- Без рук: каждая фраза ложится переведённой на паузе ---
-InField; $before = Field; LogMark; Press $replyKeys; Start-Sleep -Milliseconds 120; Release $replyKeys; Start-Sleep -Milliseconds 500; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep 4; $first = Added $before; Shot "426-reply-free"
+InField; $before = Field; LogMark; Press $replyKeys; Start-Sleep -Milliseconds 120; Release $replyKeys; Start-Sleep -Milliseconds 500; Play-Wav 'ru-3'; Start-Sleep 4; $first = Added $before; Shot "426-reply-free"
 Say "без рук, первая фраза: $first"; Must 'фраза легла на паузе' ($first -match 'graffiti' -and $first -notmatch '[а-яё]')
-[Snd]::Play("$speech\ru-1.wav") | Out-Null; Start-Sleep 4; Press $replyKeys; Start-Sleep -Milliseconds 120; Release $replyKeys; Ended | Out-Null; $all = Added $before
+Play-Wav 'ru-1'; Start-Sleep 4; Press $replyKeys; Start-Sleep -Milliseconds 120; Release $replyKeys; Ended | Out-Null; $all = Added $before
 Say "без рук: $(LastLog '^talk (done|off)') |$all"; Must 'обе фразы по-английски, каждая один раз' (([regex]::Matches($all, 'graffiti')).Count -eq 1 -and $all -match 'Aristotle' -and $all -notmatch '[а-яё]')
 Cost "только что говорили" 6
 # Полминуты тишины — переводчик отпущен вместе с распознаванием.

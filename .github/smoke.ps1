@@ -75,9 +75,11 @@ function Pull($x0, $y0, $x1, $y1) {
 $script:pageRoot = @{ weather = 'home'; city = 'home'; day = 'home'; ai = 'home'; add = 'home'; text = 'screen'; shelf = 'clip'; phone = 'clip'; control = 'pc'; game = 'pc'; scenes = 'pc'; ny = 'home'; free = 'game'; checkup = 'game'; play = 'game'; cs = 'game'; places = 'screen'; talk = 'note'; gist = 'note'; subs = 'screen' }
 function Tap($key, $wait = 2) {
   for ($i = 0; $i -lt 6; $i++) {      # кнопка могла только что появиться: карта пишется через 0,7 с после показа
-    $line = Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
+    $log = @(Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -like 'ui: map *' -or $_ -like 'ui: mode=*' })
+    $line = $log | Where-Object { $_ -like 'ui: map *' } | Select-Object -Last 1
     $map = if ($line) { $line.Substring(8) | ConvertFrom-Json } else { $null }
     $pt = if ($map) { $map.$key } else { $null }
+    if ($line -and $log[-1] -like 'ui: mode=*' -and $i -lt 5) { Start-Sleep -Milliseconds 300; continue }      # карточку только что открыли или свернули, а карта ещё прежняя
     if ($pt -or $key -like 'page:*' -or ($key -eq 'open' -and $map.'page:home') -or ($key -eq 'collapse' -and $map.open)) { break }
     Start-Sleep -Milliseconds 300
   }
