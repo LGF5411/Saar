@@ -15,7 +15,7 @@ publish=no
 # на одной машине подряд; сложены так, чтобы все машины заканчивали примерно вместе (сколько шла каждая — в times.txt).
 full='
 windows-2022 talk
-windows-2022 signs+lang+update
+windows-2022 signs+lang+reply
 windows-2022 base+quick+mark
 windows-2022 tools+find+calls
 windows-2022 drop+ny
@@ -25,15 +25,15 @@ windows-2022 rec+scenes
 windows-2022 line+hear
 windows-2022 tr+coach+cs
 windows-2022 day+phone+ask
-windows-2022 seats+modes
+windows-2022 seats+modes+update
 windows-latest talk
 windows-latest rec+hear+update
 windows-latest base+seats+quick
 windows-latest tr+game+live
 windows-latest mark+scenes
 windows-latest calls+coach
-windows-latest shelf+find+lang
-windows-latest signs+modes'
+windows-latest signs+shelf+lang
+windows-latest find+modes+reply'
 
 case "${OS:-both}" in both | '') systems='["windows-latest","windows-2022"]' ;; *) systems="[\"$OS\"]" ;; esac
 if [ "$GITHUB_REF" = refs/heads/main ]; then

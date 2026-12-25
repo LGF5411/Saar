@@ -47,8 +47,16 @@ async function replySay({ id, text }) {
       if (pair !== store.get('replyPair', 'ruen')) store.set('replyPair', pair);
       return wordsAway.translate(lines, pair);
     }) };
-  } catch (e) { answer = { error: String((e && e.message) || e) }; }
+  } catch (e) {
+    answer = { error: String((e && e.message) || e) };
+    replyLost();
+  }
   invoke('talk_said', { id, ...answer });
+}
+// Не вышло — может, файла уже нет на диске (чистка, антивирус). Клавиша остаётся: в ответ на неё Saar скажет, что не так, а не промолчит.
+async function replyLost() {
+  const w = await invoke('words_state', { to: 'en' }).catch(() => null);
+  if (w && !w.ready && !w.busy && replyWords()) { S.wordsEn = { lost: true }; render(); }
 }
 
 /* ---------- страница «Диктовка», строка, кнопки ---------- */
@@ -60,12 +68,12 @@ function replyFirst() {
 function replySet() {
   const w = S.wordsEn || {}, ask = S.confirm === 'reply';
   const sub = w.busy ? `скачиваю переводчик: ${w.pct || 0} %` : w.ready ? (S.replyHot === false ? 'клавиша занята другой программой, выбери другую' : 'держи и говори по-русски или по-украински')
-    : w.error ? `переводчик не скачался: ${esc(w.error)}` : 'говоришь по-русски или по-украински, а в чат печатается по-английски';
-  const buttons = w.busy ? '' : !w.ready ? `<button class="cap small" data-a="reply-get">${icon('download', 14)}${w.error ? 'Ещё раз' : `Скачать · ${mbOf(REPLY_SIZE)} МБ`}</button>`
+    : w.lost ? 'переводчик пропал с диска, скачай его ещё раз' : w.error ? `переводчик не скачался: ${esc(w.error)}` : 'говоришь по-русски или по-украински, а в чат печатается по-английски';
+  const buttons = w.busy ? '' : !w.ready ? `<button class="cap small" data-a="reply-get">${icon('download', 14)}${w.error || w.lost ? 'Ещё раз' : `Скачать · ${mbOf(REPLY_SIZE)} МБ`}</button>`
     : `${ask ? '' : `${S.talkKey && S.replyHot !== false ? replyKeyName().split(' + ').map((k) => `<kbd>${k}</kbd>`).join('') : ''}<button class="cap small" data-a="reply-try">${icon('mic', 14)}Попробовать</button>`}<button class="cap small ${ask ? 'ask' : ''}" data-a="reply-remove" aria-label="Удалить переводчик" title="Удалить переводчик, ${mbOf(REPLY_SIZE)} МБ">${icon('trash', 14)}${ask ? 'Точно удалить?' : ''}</button>`;
   return `<div class="set">${icon('translate', 18)}<span class="grow">Ответ по-английски<small>${sub}</small></span>${buttons}</div>`;
 }
-const replySig = () => [S.replyHot, S.wordsEn && [S.wordsEn.ready, S.wordsEn.busy, S.wordsEn.pct, S.wordsEn.error], S.talkWant];
+const replySig = () => [S.replyHot, S.wordsEn && [S.wordsEn.ready, S.wordsEn.busy, S.wordsEn.pct, S.wordsEn.error, S.wordsEn.lost], S.talkWant];
 // Без рук в ту программу, где был курсор.
 function replyGo() {
   setMode('compact');

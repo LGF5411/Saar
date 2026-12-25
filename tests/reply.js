@@ -91,11 +91,24 @@ module.exports = ({ open, check }) => {
       await p.click('#card [data-a="reply-go"]'); await wait(p, 500); check('нажал — слушает', (await calls(p, 'talk_start')).length === 2 && (await p.w(() => S.mode)) === 'compact');
       check('подсказка жучка ведёт на страницу', await p.w(() => { const h = HINTS.find((x) => x.id === 'reply'); return h.when() && !!h.run; }));
     },
+    async lost() {
+      // Файл переводчика пропал с диска: сказать об этом и дать кнопку, клавишу не отнимать.
+      const p = await world(); await p.route('**/model/**', (r) => r.abort()); await p.w(() => { W.wordsEn = false; });
+      const a = await ask(p, 'Построим дом'); check('ответ — ошибка', !!a.error && !a.text, a);
+      await p.show('talk'); await start(p, { page: true, free: true }); await say(p, 'done', { text: 'Построим дом', why: 'words', error: a.error }); await wait(p, 300);
+      check('на странице — что случилось и кнопка', /переводчик пропал с диска, скачай его ещё раз Ещё раз$/.test(await row(p)) && /Файл переводчика пропал с диска/.test(await card(p)), [await row(p), await card(p)]);
+      check('клавиша осталась', !(await keys(p)).endsWith('-') && (await p.w(() => S.replyHot)) === true, await keys(p)); await p.shot('reply-lost');
+      await p.click('[data-a="reply-get"]'); await p.w(() => { W.wordsEn = true; W.emit('words-en', { state: 'ready' }); }); await wait(p, 300); check('скачан — всё как было', /держи и говори/.test(await row(p)), await row(p));
+    },
     // Язык чатов: что достаётся движку вместо «го ещё катку». Сам движок здесь — эхо.
     async slang() {
       const p = await world(), to = (t) => p.w((t) => toEnglish(t, async (lines, pair) => lines.map((l) => `${pair}:${l}`)), t);
       for (const [ru, en] of [['Го в кс вечером', 'Ruen:Давай сыграем в CS2 вечером'], ['Скинь скрин', 'Ruen:Отправь мне скриншот'], ['Они пофиксили баг', 'Ruen:Они исправили баг'], ['Спокойной ночи, до завтра!', 'Good night, see you tomorrow!'], ['щас', 'Just a second'],
         ['Дякую, зараз повернуся', "Thanks, I'll be right back"], ['Дуже дякую за допомогу', 'Uken:Дуже дякую за допомогу'], ["Я буду за п'ять хвилин", "Uken:Я буду за п'ять хвилин"], ['Меня зовут Андрей', 'Ruen:Меня зовут Andrey'], ['У меня лагает интернет', 'Ruen:Мой интернет лагает'], ['Минус два', 'Two down'], ['Всё нормально', 'Everything is fine']]) check(ru, (await to(ru)) === en, await to(ru));
+      // По-украински — свой переводчик, свои слова чатов и свои готовые ответы. Узнаётся и без букв «і», «ї», «є».
+      for (const [uk, en] of [['Го ще одну катку', 'One more game'], ['Мене викинуло з гри', 'Uken:Мене відключило від гри'], ['Прикрий мене', 'Cover me'], ['Дорого, давай за двадцять', 'Uken:Це занадто дорого, давай за двадцять'], ['Він читер, кидай репорт', "He's a cheater, report him"],
+        ['У мене лагає інтернет', 'Uken:Мій інтернет повільний'], ['Граємо в доту сьогодні?', 'Uken:Граємо в Dota сьогодні?'], ['Зайди в діскорд', 'Uken:Зайди в Discord'], ['Гра закрилася сама', 'Uken:Ця гра закрилася сама'], ['Кинь скрін', 'Send me a screenshot'], ['Не чую тебе', "I can't hear you"]]) check(uk, (await to(uk)) === en, await to(uk));
+      check('русское с украинским не путает', (await to('Ты где? Шкода Октавия во дворе')) === 'Where are you? Ruen:Шкода Октавия во дворе' && (await to('Кинь флешку')) === 'Throw a flash', await to('Ты где? Шкода Октавия во дворе'));
       check('каждое предложение само', (await to('Привет! Построим дом. Спасибо!')) === 'Hi! Ruen:Построим дом. Thanks!', await to('Привет! Построим дом. Спасибо!'));
     },
     // Настоящий движок: SAAR_MODEL — папка с файлами words-2 (и words-1), src/tr/bergamot.* скачивает сборка.

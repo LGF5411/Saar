@@ -13,6 +13,7 @@
 - **После копирования и снимка** рядом появляются кнопки по ситуации: перевести, отправить в Claude, в заметку, на полку, показать QR-код.
 - **Alt+Пробел** — одна строка для файлов, программ и поиска, расчётов и валют, таймеров, перевода и вопросов ИИ.
 - **Диктовка голосом** (Ctrl+Alt+D): держи клавиши и говори, текст встанет там, где курсор, в любой программе. Слушает сам ПК, без интернета, на 25 языках.
+- **Ответ по-английски** (Ctrl+Alt+Shift+D): говоришь по-русски или по-украински, а в чат Discord, Steam или браузера печатается по-английски, языком чатов. Переводит сам ПК, отправляешь ты.
 - **Субтитры на слух.** Видео, стрим, кино или созвон на английском, а внизу экрана идёт русский текст, и растёт он вместе с речью. Слушает и переводит тоже сам ПК.
 - **Рабочие места.** Расставь окна, назови это место «учёба» — и потом одно это слово в строке откроет те же программы и поставит их окна так же.
 - **Перевод с экрана** (Ctrl+Alt+T): выдели текст, и перевод появится рядом. **Живой перевод** (Ctrl+Alt+Shift+T) следит за субтитрами и репликами в играх и сам переводит каждую новую.
@@ -35,7 +36,7 @@ Tauri 2 и Rust, интерфейс в `src/`, системная часть в 
 
 Английские страницы (`src/en/`) делает `node lang/build.js` из словаря `lang/en.json`; руками их не правят. Страницу для скачивания собирает `node site/build.js`: островок на ней — те же файлы из `src/`.
 
-Чужие открытые части: [bergamot-translator](https://github.com/browsermt/bergamot-translator) и модель перевода Firefox (Mozilla, MPL-2.0), движок [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT) и модель речи [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf) (NVIDIA и Moondream, CC-BY-4.0), список слов [SCOWL](http://wordlist.aspell.net), [Intel PresentMon](https://github.com/GameTechDev/PresentMon) (MIT). Лицензии — в `src-tauri/third-party/`.
+Чужие открытые части: [bergamot-translator](https://github.com/browsermt/bergamot-translator) и модели перевода Firefox (Mozilla, MPL-2.0), движок [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT) и модель речи [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf) (NVIDIA и Moondream, CC-BY-4.0), список слов [SCOWL](http://wordlist.aspell.net), [Intel PresentMon](https://github.com/GameTechDev/PresentMon) (MIT). Лицензии — в `src-tauri/third-party/`.
 
 ## In English
 
@@ -50,6 +51,7 @@ Saar has no paid digital signature, so Windows shows a blue window, “Windows p
 - **Copy something or take a screenshot**, and the buttons you may want appear next to the capsule: translate, send to Claude, save to a note, show a QR code.
 - **Alt+Space** opens one bar for files, apps and search, math and currencies, timers, translation and AI.
 - **Dictation** (Ctrl+Alt+D): hold the keys and talk, and the text appears where your cursor is, in any app. The PC itself listens, with no internet, in 25 languages.
+- **Reply in English** (Ctrl+Alt+Shift+D): speak Russian or Ukrainian, and English is typed into your Discord, Steam or browser chat, the way people talk in chats. The PC itself translates, and you press send.
 - **Captions by ear.** A video, a stream, a film or a call: Saar writes the English speech at the bottom of the screen while it is being said. With Saar in Russian, it comes translated.
 - **Workspaces.** Arrange your windows and name the place “study”. Later that one word opens the same apps and puts their windows back.
 - **Screen translation** (Ctrl+Alt+T): outline foreign text anywhere on the screen, and the translation appears right there. Live translation of subtitles (Ctrl+Alt+Shift+T) works from English to Russian.

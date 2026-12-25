@@ -717,6 +717,7 @@ pub fn talk_key(app: AppHandle, key: String, english: Option<bool>) -> bool {
             works = ok;
         } else if on {
             let _ = all.unregister(keys.as_str());
+            selftest(format!("hotkey talk {keys} off"));
         }
     }
     works
