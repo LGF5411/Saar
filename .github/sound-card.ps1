@@ -5,7 +5,7 @@ param([string]$Pack = '43', [string]$Sha256 = '66fd0a4d9f4896ff41632b7e3d53892c0
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:TEMP "vbcable$Pack"; New-Item -ItemType Directory -Force $dir | Out-Null
 $zip = "$dir.zip"
-Invoke-WebRequest "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack$Pack.zip" -OutFile $zip
+Invoke-WebRequest "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack$Pack.zip" -OutFile $zip -MaximumRetryCount 6 -RetryIntervalSec 5
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 "VB-CABLE Pack$Pack $((Get-Item $zip).Length) байт sha256:$hash"
 if ($hash -ne $Sha256) { throw "SHA-256 не совпал с закреплённым: $hash" }

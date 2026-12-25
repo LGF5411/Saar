@@ -35,12 +35,14 @@ public static class Snd {
 $speech = "$env:TEMP\saar-speech"; New-Item -ItemType Directory -Force $speech | Out-Null
 $said = @{}
 # Скачать записи: Speech 'ru-1', 'en-5'. Что в них сказано — $said['ru-1'], сам звук — "$speech\ru-1.wav".
+# GitHub порой отвечает «503, слишком много вопросов»: спросить ещё раз, а не проверять диктовку на тишине.
 function Speech {
+  $again = @{ MaximumRetryCount = 6; RetryIntervalSec = 5 }
   $from = 'https://raw.githubusercontent.com/LGF5411/Saar/speech'
   foreach ($l in $args | ForEach-Object { ($_ -split '-')[0] } | Sort-Object -Unique) {
-    foreach ($x in (Invoke-WebRequest "$from/$l/phrases.json").Content | ConvertFrom-Json) { $script:said["$l-$($x.file -replace '.wav')"] = $x.said }
+    foreach ($x in (Invoke-WebRequest "$from/$l/phrases.json" @again).Content | ConvertFrom-Json) { $script:said["$l-$($x.file -replace '.wav')"] = $x.said }
   }
-  foreach ($f in $args) { Invoke-WebRequest "$from/$($f -replace '-', '/').wav" -OutFile "$speech\$f.wav" }
+  foreach ($f in $args) { Invoke-WebRequest "$from/$($f -replace '-', '/').wav" @again -OutFile "$speech\$f.wav" }
 }
 # Запись 16 кГц, моно, 16 бит — такие же, как в ветке speech.
 function Write-Wav($name, [byte[]]$data) {
