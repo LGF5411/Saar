@@ -237,6 +237,13 @@ struct Other {
     first: i64,
 }
 
+impl Other {
+    /// С какого времени слова уже его. Прямо перед ним говорила реклама — ровно с начала: её последнее слово тут чужое.
+    fn from(&self) -> i64 {
+        self.since - if self.first < self.since { 0 } else { EARLY }
+    }
+}
+
 /// Следит за плеером: что играет, где в видео мы сейчас, не кончилось ли оно. Время — сколько уже слушаем, мс.
 #[derive(Default)]
 pub struct Watch {
@@ -295,9 +302,13 @@ impl Watch {
                 let ad = self.brief() && length >= self.length * 4;
                 if ad || now - o.since >= OTHER && self.heard >= o.since {
                     let vain = ad || !self.watched() && o.since - self.since < MINUTE;
-                    let (media, since) = (o.media.clone(), o.since);
+                    let (media, since, from) = (o.media.clone(), o.since, o.from());
                     self.follow(&media, since, now);
-                    return if vain { Step::Anew } else { Step::Next };
+                    if vain {
+                        return Step::Anew;
+                    }
+                    self.played[0].0 = from;
+                    return Step::Next;
                 }
             } else if now - o.first >= if self.watched() && !self.brief() { OTHER * 2 } else { ADS } {
                 return Step::Over("end");      // клип после лекции или музыка из другой программы
@@ -328,7 +339,7 @@ impl Watch {
     /// Слушаем это видео; `since` — когда оно началось.
     fn follow(&mut self, m: &Media, since: i64, now: i64) {
         *self = Self { title: m.title.clone(), who: m.artist.clone(), app: m.app.clone(), since, spoke: self.spoke, heard: self.heard, looked: now, ..Self::default() };
-        self.played.push((since - EARLY, STILL));
+        self.played.push((since, STILL));
         self.plays(m, now);
     }
 
@@ -404,7 +415,7 @@ impl Watch {
             return Whose::Ours;
         }
         match &self.other {
-            Some(o) if at >= o.since - EARLY => Whose::Other,
+            Some(o) if at >= o.from() => Whose::Other,
             _ => Whose::Nobody,
         }
     }
@@ -640,6 +651,7 @@ mod tests {
             }
             assert_eq!(play(&mut w, now + 1..now + 100, "Лекция", 1, 1200), [(now + 1, Step::Anew)], "{ads:?}");
             assert_eq!((w.title.as_str(), whose(&w, &[now - 1, now, now + 50])), ("Лекция", vec![Nobody, Ours, Ours]));
+            assert_eq!(w.whose(now * 1000 - 200), Nobody, "последнее слово рекламы");
             assert_eq!(w.place(now * 1000 + 50_000), 50_000);
         }
         // Включили не то и сразу другое.
@@ -675,6 +687,7 @@ mod tests {
         assert_eq!(play(&mut w, 2400..2460, "Реклама", 0, 60), [(2414, Step::Rest(true))]);
         assert_eq!(play(&mut w, 2460..2600, "Вторая", 0, 2400), [(2474, Step::Rest(true)), (2505, Step::Next)]);
         assert_eq!(whose(&w, &[2399, 2430, 2459, 2460]), [Nobody, Nobody, Nobody, Ours]);
+        assert_eq!(w.whose(2_459_800), Nobody, "последнее слово рекламы");
         // Короткие уроки идут друг за другом.
         let mut w = Watch::default();
         play(&mut w, 0..300, "Урок 1", 0, 300);
