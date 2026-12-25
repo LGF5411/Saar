@@ -1,12 +1,12 @@
-# Разовый опыт: счётчик кадров без консоли и чтение его вывода пачками. К Saar не относится.
+# Разовый опыт: во что обходятся вопросы к Windows, которые Saar задаёт в игре. К самому Saar не относится.
 name: probe
 on: { push: { branches: [probe] } }
 permissions: { contents: read }
 jobs:
-  counter:
+  bench:
     strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-2022] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -14,18 +14,6 @@ jobs:
         with: { ref: quiet, path: saar, persist-credentials: false }
       - name: Опыт
         shell: pwsh
-        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release download v2.6.0 --repo GameTechDev/PresentMon --pattern PresentMon-2.6.0-x64.exe --output pm.exe
-          if ((Get-FileHash pm.exe -Algorithm SHA256).Hash.ToLower() -ne 'b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af') { throw 'SHA-256' }
-          # Тот самый fps.rs из Saar, только без serde.
-          (Get-Content saar\src-tauri\sys\src\fps.rs -Raw -Encoding utf8).Replace('use serde::Serialize;', '').Replace(', Serialize)]', ')]') | Set-Content fps.rs -Encoding utf8
-          rustc --version; rustc -O --edition 2021 counter.rs; if ($LASTEXITCODE) { exit 1 }
-          foreach ($rate in 250, 1000, 0) {
-            foreach ($way in 'old', 'new') {
-              $game = Start-Process powershell.exe -PassThru -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', 'game.ps1', $rate, 16
-              Start-Sleep 4
-              .\counter.exe .\pm.exe $game.Id $way 6
-              Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue
-            }
-          }
+          cargo run --release --quiet --manifest-path bench/Cargo.toml
+          if ($LASTEXITCODE) { exit 1 }
