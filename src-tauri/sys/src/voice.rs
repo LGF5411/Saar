@@ -221,6 +221,17 @@ pub fn joined(phrases: &[String]) -> String {
 
 /* ---------- слух ---------- */
 
+/// Иногда модель пишет, как слышит: «лжот», «учот». Русские слова так не кончаются («чот» само по себе — не в счёт),
+/// а переводчик таких не знает: из «лжот ли человек» пропадала сама ложь (25.12).
+fn spelled(text: &str) -> String {
+    let fix = |piece: &str| {
+        let word = piece.trim_end_matches(|c: char| !c.is_alphabetic());
+        let start = word.strip_suffix("от").filter(|start| start.ends_with(['ж', 'ч']) && start.chars().count() > 1);
+        start.map_or_else(|| piece.to_string(), |start| format!("{start}ет{}", &piece[word.len()..]))
+    };
+    text.split_inclusive(|c: char| !c.is_alphabetic()).map(fix).collect()
+}
+
 /// Почему не слышно.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deaf {
@@ -346,7 +357,8 @@ impl Ears {
         ask(&mut self.input, &prepared(sound)).map_err(|e| say!("программа закрылась: {e}", "the program closed: {e}"))?;
         let mut heard: Heard = serde_json::from_value(answer(&mut self.output)?).map_err(|e| e.to_string())?;
         let added = (BEFORE * 1000 / RATE) as i64;
-        heard.words.iter_mut().for_each(|w| (w.0, w.1) = ((w.0 - added).max(0), (w.1 - added).max(0)));
+        heard.words.iter_mut().for_each(|w| *w = ((w.0 - added).max(0), (w.1 - added).max(0), spelled(&w.2)));
+        heard.text = spelled(&heard.text);
         Ok(heard)
     }
 
@@ -482,6 +494,16 @@ mod tests {
         let got = split(&mut p, &[(4.0, 0.2), (0.2, 0.02), (4.0, 0.2)]);
         assert_eq!(got.len(), 1, "{got:?}");
         assert!((got[0] - 4.1).abs() < 0.2, "резать надо в заминке: {got:?}");
+    }
+
+    #[test]
+    fn words_are_spelled_like_in_books() {
+        for (heard, right) in [
+            ("можно определить, лжот ли человек", "можно определить, лжет ли человек"), ("Лжот!", "Лжет!"), ("на учот (расчот)", "на учет (расчет)"),
+            ("чот не работает", "чот не работает"), ("скриншот и хедшот", "скриншот и хедшот"), ("вот тот год", "вот тот год"), ("a shot.", "a shot."), ("", ""),
+        ] {
+            assert_eq!(spelled(heard), right);
+        }
     }
 
     #[test]
