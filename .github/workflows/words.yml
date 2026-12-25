@@ -1,7 +1,7 @@
-# Модель для перевода на самом ПК (английский → русский) — та же, что переводит страницы в Firefox (Mozilla, лицензия MPL-2.0).
-# Кладёт её без изменений в выпуск words-1, откуда её по нажатию берёт Saar: сервер Mozilla — для Firefox, гонять с него чужие
-# программы нехорошо. Берётся с официального склада Mozilla; размер и SHA-256 — те же, что закреплены в src-tauri/sys/src/model.rs.
-# Запускается вручную или отправкой ветки words; нужен один раз на модель.
+# Модели для перевода на самом ПК — те же, что переводят страницы в Firefox (Mozilla, лицензия MPL-2.0): words-1 — английский → русский,
+# words-2 — русский и украинский → английский. Кладёт их без изменений в свои выпуски, откуда их по нажатию берёт Saar: сервер Mozilla —
+# для Firefox, гонять с него чужие программы нехорошо. Берутся с официального склада Mozilla; размер и SHA-256 — те же, что закреплены
+# в src-tauri/sys/src/model.rs. Запускается вручную или отправкой ветки words; выпуск, где файлы уже лежат, не трогает.
 name: words
 on:
   workflow_dispatch:
@@ -12,29 +12,58 @@ permissions:
 jobs:
   words:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tag: words-1
+            what: английский → русский
+            files: |
+              3c6e3ffd275c96a220ae28ddb55b8c2b86b44ffecc1eeb6c8195c1536de4ac74  en-ru/student_base_AYqN3ysXRp2EGkEqeaA5Rg/exported/model.enru.intgemm.alphas.bin.gz
+              07ed9055319f2adc50a16bc7e636fe1547ab745eb986e40b6384956dc1fc6cfd  en-ru/student_base_AYqN3ysXRp2EGkEqeaA5Rg/exported/vocab.enru.spm.gz
+          - tag: words-2
+            what: русский и украинский → английский
+            files: |
+              1dc70ffc7dce84d46ad13b8c1908c46f0dfbf4e2ed1daaffb8b8b04315e00aa3  ru-en/next26_RSpwfHrcSUC_rKTnhOEXzw/exported/model.ruen.intgemm.alphas.bin.gz
+              20f7d8032b12a7c1bba99784fca60ccf1d49e782f3cad8791e8cf0c2063b334c  ru-en/next26_RSpwfHrcSUC_rKTnhOEXzw/exported/vocab.ruen.spm.gz
+              7cbdd1d664b22e757320ba47f79c7f658d3a581383e1f73868fce83b3fcad3d1  uk-en/spring-2024_WEPBsc-zQWSDn34b5KFscw/exported/model.uken.intgemm.alphas.bin.gz
+              7dbbba94effd24a118ade251686c0cea991217c29123362b36f56ea5f2de6362  uk-en/spring-2024_WEPBsc-zQWSDn34b5KFscw/exported/vocab.uken.spm.gz
     env:
-      FROM: https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-ru/student_base_AYqN3ysXRp2EGkEqeaA5Rg/exported
+      FROM: https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models
       GH_TOKEN: ${{ github.token }}
+      TAG: ${{ matrix.tag }}
+      WHAT: ${{ matrix.what }}
+      FILES: ${{ matrix.files }}
     steps:
+      - name: Есть ли уже
+        id: has
+        run: |
+          want=$(printf '%s' "$FILES" | grep -c .)
+          have=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets | length' 2>/dev/null || echo 0)
+          echo "$TAG: файлов $have из $want"
+          [ "$have" -ge "$want" ] && echo "all=true" >> "$GITHUB_OUTPUT" || true
       - name: Скачать у Mozilla и сверить
+        if: steps.has.outputs.all != 'true'
         run: |
           mkdir words && cd words
-          for f in model.enru.intgemm.alphas.bin.gz vocab.enru.spm.gz; do curl -fsSL --retry 3 "$FROM/$f" -o "$f"; done
-          sha256sum -c <<'EOF'
-          3c6e3ffd275c96a220ae28ddb55b8c2b86b44ffecc1eeb6c8195c1536de4ac74  model.enru.intgemm.alphas.bin.gz
-          07ed9055319f2adc50a16bc7e636fe1547ab745eb986e40b6384956dc1fc6cfd  vocab.enru.spm.gz
-          EOF
+          printf '%s\n' "$FILES" | while read -r sum path; do
+            [ -n "$sum" ] || continue
+            curl -fsSL --retry 3 "$FROM/$path" -o "$(basename "$path")"
+            echo "$sum  $(basename "$path")" >> ../sums
+          done
+          sha256sum -c ../sums
           ls -l
       # Пометка «предварительный» — чтобы кнопка «Обновить» в Saar не приняла это за новую версию.
-      - name: Выпуск words-1
+      - name: Выпуск
+        if: steps.has.outputs.all != 'true'
         run: |
-          cat > notes.md <<'EOF'
-          Это не версия Saar, а переводчик для неё: английский → русский прямо на компьютере, без интернета и дневного лимита.
+          cat > notes.md <<EOF
+          Это не версия Saar, а переводчик для неё: $WHAT прямо на компьютере, без интернета и дневного лимита.
           Скачивать вручную не нужно — Saar берёт его сам, когда нажмёшь «Скачать».
 
           Модель сделана Mozilla для Firefox и лежит здесь без изменений. Лицензия [MPL-2.0](https://github.com/mozilla/translations/blob/main/LICENSE), исходники: [mozilla/translations](https://github.com/mozilla/translations), [mozilla/firefox-translations-models](https://github.com/mozilla/firefox-translations-models).
           EOF
-          gh release view words-1 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create words-1 -R "$GITHUB_REPOSITORY" --target main --prerelease --latest=false --title "Переводчик для Saar: английский → русский" --notes-file notes.md
-          gh release upload words-1 words/*.gz -R "$GITHUB_REPOSITORY" --clobber
-          gh release view words-1 -R "$GITHUB_REPOSITORY" --json isPrerelease,assets --jq '.isPrerelease, (.assets[] | "\(.name) \(.size)")'
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target main --prerelease --latest=false --title "Переводчик для Saar: $WHAT" --notes-file notes.md
+          gh release upload "$TAG" words/*.gz -R "$GITHUB_REPOSITORY" --clobber
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isPrerelease,assets --jq '.isPrerelease, (.assets[] | "\(.name) \(.size)")'
