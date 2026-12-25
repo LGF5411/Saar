@@ -24,12 +24,25 @@ module.exports = ({ open, check }) => ({
     });
     const kept = await p.w(() => {
       const icon = gamebar.querySelector('svg'), number = gamebar.querySelector('b'), before = gamebar.innerText;
-      W.emit('fps', fps(251)); W.emit('stats', load(47)); W.emit('ping', { ms: 34 });
+      W.emit('stats', load(47)); W.emit('ping', { ms: 34 }); W.emit('fps', fps(251));
       return [icon.isConnected && icon === gamebar.querySelector('svg') && number === gamebar.querySelector('b'), before.replace(/\s+/g, ' '), gamebar.innerText.replace(/\s+/g, ' ')];
     });
     check('цифры новые, а строка та же', kept[0] && /^243/.test(kept[1]) && /^251/.test(kept[2]) && /47%/.test(kept[2]) && /34/.test(kept[2]), kept);
     const red = await p.w(() => { W.emit('fps', fps(24)); return [...gamebar.querySelectorAll('.hot')].map((e) => e.innerText.trim()); });
     check('мало кадров — цифра краснеет', red.length === 1 && /^24/.test(red[0]), red);
+    // Кадры идут — остальное показывается вместе с ними; замолчали — само. Диктовка не ждёт никогда.
+    const waits = await p.w(() => {
+      const now = () => gamebar.innerText.replace(/\s+/g, ' '), seen = [];
+      W.emit('fps', fps(200)); W.emit('ping', { ms: 77 }); W.emit('stats', load(52)); seen.push(now());
+      S.talkBar = { ic: 'clip', text: 'вставлено', until: Date.now() + 4500 }; render(); seen.push(now());
+      S.talkBar = null; W.emit('ping', { ms: 78 }); W.emit('fps', fps(201)); seen.push(now());
+      W.emit('fps', { state: 'wait' }); W.emit('ping', { ms: 79 }); seen.push(now());
+      W.emit('fps', fps(202)); fpsAt -= 1000; W.emit('ping', { ms: 80 }); seen.push(now());
+      return seen;
+    });
+    check('пинг и нагрузка ждут цифр счётчика', /^200/.test(waits[0]) && !/77|52%/.test(waits[0]) && /^201/.test(waits[2]) && /78/.test(waits[2]) && /52%/.test(waits[2]), waits);
+    check('диктовка видна сразу', /вставлено/.test(waits[1]) && !/вставлено/.test(waits[2]), waits);
+    check('счётчик молчит — пинг рисуется сам', /79/.test(waits[3]) && /^202/.test(waits[4]) && /80/.test(waits[4]), waits);
     // Что бы ни пришло и в каком порядке, строка такая же, как собранная с нуля.
     const wrong = await p.w(() => {
       const pick = (...of) => of[Math.floor(Math.random() * of.length)], clean = document.createElement('div'), bad = [];
@@ -38,6 +51,7 @@ module.exports = ({ open, check }) => ({
           () => W.emit('stats', load(Math.round(Math.random() * 100), pick({}, { gpu: null }, { down: null }, { ram: 95 }))),
           () => W.emit('ping', { ms: pick(null, 12, 140) }), () => { S.power = pick(null, { has_battery: true, percent: 11, plugged: false }, { has_battery: true, percent: 80, plugged: true }); gameBar(); },
           () => { if (Math.random() < 0.2) setBarMode(pick('modest', 'standard', 'info')); })();
+        gameBar();
         clean.innerHTML = barHTML(S.barMode, { stats: S.stats, fps: S.fps, ping: S.ping, periph: S.periph, power: S.power, talk: talkBar() });
         if (clean.innerHTML !== gamebar.innerHTML) bad.push([i, clean.innerText, gamebar.innerText]);
       }

@@ -2785,7 +2785,6 @@ fn fps_loop(app: AppHandle) {
     let mut retry_at = Instant::now();
     let mut last_total = 0u64;
     let mut moved_at = Instant::now();
-    let mut emitted_at = Instant::now();
     let mut logged_at = Instant::now();
     let mut said = String::new();
     let mut heard = 0;
@@ -2807,7 +2806,8 @@ fn fps_loop(app: AppHandle) {
             BELL.wait(&mut heard, Duration::from_secs(60));
             continue;
         }
-        std::thread::sleep(Duration::from_millis(250));
+        // Счётчик идёт — строке хватает новых цифр дважды в секунду.
+        std::thread::sleep(Duration::from_millis(if run.is_some() { 500 } else { 250 }));
         let game = state.game.lock().unwrap().clone();
         // В проверочном запуске на машине сборки «игра» ничего не рисует — можно считать кадры другой программы.
         let want = match (&game, state.fps_on.load(Ordering::Relaxed)) {
@@ -2872,10 +2872,6 @@ fn fps_loop(app: AppHandle) {
             retry_at = Instant::now();
             continue;
         }
-        if emitted_at.elapsed() < Duration::from_millis(500) {
-            continue;
-        }
-        emitted_at = Instant::now();
         let now = r.feed.lock().unwrap().frames.as_ref().map(|f| f.now());
         let Some(now) = now else { continue };
         if now.total != last_total {

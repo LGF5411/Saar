@@ -1075,10 +1075,14 @@ function barHTML(mode, d) {
 // Строка в игре меняется два-три раза в секунду, и почти всегда — только цифры: тогда они меняются на месте, а сама строка со
 // значками не собирается заново. Слова и цифры — это куски между тегами, их узлы лежат в barWords в том же порядке.
 const BAR_WORDS = />[^<]+</g;
-let barWords = [];
-function gameBar() {
+let barWords = [], barTalk = '', fpsAt = 0;
+// wait — ради пинга, нагрузки и часов строку отдельно не рисуем: их покажут следующие цифры счётчика, через полсекунды.
+function gameBar(wait) {
   if (!S.game) return;
-  const html = barHTML(S.barMode, { stats: S.stats, fps: S.fps, ping: S.ping, periph: S.periph, power: S.power, talk: talkBar() });
+  const talk = talkBar();
+  if (wait && talk === barTalk && Date.now() - fpsAt < 900) return;
+  barTalk = talk;
+  const html = barHTML(S.barMode, { stats: S.stats, fps: S.fps, ping: S.ping, periph: S.periph, power: S.power, talk });
   if (html === barText) return;
   if (barText && !html.includes('&') && html.replace(BAR_WORDS, '><') === barText.replace(BAR_WORDS, '><')) {
     const was = barText.match(BAR_WORDS);
@@ -1155,12 +1159,13 @@ listen('bar-key', (e) => {
 let fpsNoted = 0;
 listen('fps', (e) => {
   S.fps = e.payload;
+  fpsAt = S.fps && S.fps.state === 'ok' ? Date.now() : 0;
   if (S.fps && S.fps.state === 'ok' && Date.now() - fpsNoted > 5000) { fpsNoted = Date.now(); invoke('note', { text: `fps shown ${Math.round(S.fps.fps)} mode=${S.barMode}` }); }
   if (S.fps && /^(denied|relogin)$/.test(S.fps.state) && S.pmAccess === 'ok') loadPm();
   gameBar();
   if (S.mode === 'open' && S.page === 'game') render();
 });
-listen('ping', (e) => { S.ping = e.payload; gameBar(); });
+listen('ping', (e) => { S.ping = e.payload; gameBar(true); });
 listen('played', (e) => playGot(e.payload));
 listen('rate-back', () => ckRateBack());
 // Разрешение Windows на счётчик кадров и сам счётчик (PresentMon рядом с программой).
@@ -3781,7 +3786,7 @@ function update(list = stack(), cur = topOf(list)) {
   if (S.rec) set('recft', fmt(Date.now() - S.rec.at));
   if (S.ckTrial) set('ckleft', String(ckLeft()));
   if (callNow()) set('callt', fmt(Date.now() - (S.callAt || Date.now())));
-  gameBar();
+  gameBar(true);
   if (!S.textDone) set('textstats', textStats());
   if (S.audio) set('vol', String(S.audio.volume));
   if (cur && cur.kind === 'timer') {
