@@ -40,17 +40,19 @@ public static class C {
 function Click($x, $y) { [C]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 120; [C]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [C]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 450 }
 function Case($name) { "{0,-26} before {1}" -f $name, [C]::Look(); [C]::Type('zx'); Start-Sleep -Milliseconds 300; "{0,-26} after  {1}" -f '', [C]::Look(); "{0,-26} title  {1}" -f '', [C]::Title() }
 function Front($p) { for ($i = 0; $i -lt 40; $i++) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 300 }; [C]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [C]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; [C]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 700 }
-$url = 'file:///' + ("$PWD\page2.html" -replace '\\', '/')
+$url = 'file:///' + ("$PWD\page3.html" -replace '\\', '/')
 $browsers = [ordered]@{ edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" }
-function Keys($k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 600 }
 foreach ($b in $browsers.Keys) {
   "=== $b"
-  Start-Process $browsers[$b] -ArgumentList '--no-first-run', '--no-default-browser-check', "--user-data-dir=$env:TEMP\q-$b", '--window-position=20,20', '--window-size=980,680', $url
+  Start-Process $browsers[$b] -ArgumentList '--no-first-run', '--no-default-browser-check', "--user-data-dir=$env:TEMP\q-$b", '--window-position=20,20', '--window-size=980,900', $url
   $win = $null; for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep -Milliseconds 500; $win = Get-Process | Where-Object { $_.MainWindowTitle -like 'probe *' } | Select-Object -First 1 }
   if (-not $win) { 'no window'; continue }
-  Start-Sleep 3; Front $win; Case "$b opened"
-  foreach ($n in 'pass', 'readonly', 'xterm', 'iframe', 'editcontext', 'date', 'select') { Keys '{F8}'; Case "$b $n" ; if ($n -eq 'iframe') { Keys '+{TAB}'; Keys '{F8}{F8}{F8}{F8}{F8}{F8}{F8}' } }
-  Keys '^l'; Case "$b address bar"; Keys '{ESC}{ESC}'
+  Start-Sleep 3; Front $win; Case "$b opened"; Click 800 600; $seen = 'start'
+  for ($i = 0; $i -lt 700; $i++) {
+    $on = [regex]::Match([C]::Title(), 'on=(\w+)').Groups[1].Value
+    if ($on -and $on -ne $seen) { $seen = $on; Start-Sleep -Milliseconds 900; Case "$b $on"; if ($on -eq 'finish') { break } }
+    Start-Sleep -Milliseconds 80
+  }
   Get-Process | Where-Object { $_.ProcessName -in 'msedge', 'chrome' } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 }
 exit 0

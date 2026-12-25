@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>probe on=start</title>
+<body style="margin:0;font:18px sans-serif">
+<div id="none" tabindex="0" style="width:300px;height:24px;background:#eee">plain</div>
+<input id="text" style="display:block;width:300px;height:30px">
+<input id="pass" type="password" style="display:block;width:300px;height:30px">
+<input id="ro" readonly value="read only" style="display:block;width:300px;height:30px">
+<div style="position:relative;height:24px;background:#ddf"><textarea id="xterm" style="position:absolute;opacity:0;left:-9999em;top:0;width:0;height:0;z-index:-5;white-space:nowrap;overflow:hidden;resize:none"></textarea></div>
+<div style="position:relative;height:24px;background:#fdd"><textarea id="xpos" style="position:absolute;opacity:0;left:90px;top:0;width:9px;height:18px;z-index:-5;white-space:nowrap;overflow:hidden;resize:none"></textarea></div>
+<iframe id="frame" style="position:absolute;top:-100px;left:300px;width:1px;height:1px;border:0"></iframe>
+<iframe id="shown" style="width:400px;height:40px"></iframe>
+<div id="ec" tabindex="0" style="width:300px;height:30px;background:#dde"></div>
+<div style="position:relative;height:24px"><div id="ec0" tabindex="0" style="position:absolute;left:90px;top:0;width:0;height:0"></div></div>
+<div style="position:relative;height:24px"><div id="ecb" tabindex="0" style="position:absolute;left:90px;top:0;width:1px;height:1px;opacity:0"></div></div>
+<input id="date" type="date" style="display:block;height:30px"><select id="sel" style="display:block;height:30px"><option>one<option>zoo</select>
+<div id="hidden" contenteditable style="width:300px;height:24px;caret-color:transparent;background:#efe"></div>
+<script>
+const $ = (id) => document.getElementById(id), order = ['none', 'text', 'pass', 'ro', 'xterm', 'xpos', 'frame', 'shown', 'ec', 'ec0', 'ecb', 'date', 'sel', 'hidden', 'none']; let n = -1, got = {}, on = 'start';
+for (const id of ['frame', 'shown']) { const d = $(id).contentDocument; d.open(); d.write('<body contenteditable style="margin:0;font:18px sans-serif"></body>'); d.close(); }
+if (window.EditContext) for (const id of ['ec', 'ec0', 'ecb']) {
+  const c = new EditContext(); $(id).editContext = c; c.addEventListener('textupdate', (e) => { got[id] = (got[id] || '') + e.text; });
+  if (id !== 'ec') { const r = $(id).parentElement.getBoundingClientRect(); c.updateControlBounds(new DOMRect(0, r.top, 600, 24)); if (id === 'ecb') c.updateSelectionBounds(new DOMRect(90, r.top, 1, 18)); else c.updateSelectionBounds(new DOMRect(90, r.top, 0, 18)); }
+}
+const value = () => { const e = $(on); if (!e) return ''; if (e.tagName === 'IFRAME') return e.contentDocument.body.textContent; return e.editContext ? got[on] || '' : e.isContentEditable ? e.textContent : e.value || ''; };
+setInterval(() => { const e = document.activeElement; document.title = 'probe on=' + on + ' real=' + (e.id || e.tagName) + ' focused=' + document.hasFocus() + ' value=' + value() + ' end'; }, 80);
+const go = () => { if (n >= order.length - 1) { on = 'finish'; document.activeElement.blur(); return; } on = order[++n]; const e = $(on); if (e.tagName === 'IFRAME') { e.contentWindow.focus(); e.contentDocument.body.focus(); } else e.focus(); };
+let left = 0; addEventListener('mousedown', () => { if (!left++) setInterval(go, 2600); });
+</script>
