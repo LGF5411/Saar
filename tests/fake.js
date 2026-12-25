@@ -48,8 +48,8 @@ function pretend([world, saved, base]) {
     about: () => ({ pc: W.pc, processes: 7, memory: 104, webview: '143.0.3650.96', up: 192, access: 'ok', trail: ['19:41 bar on=true side=right room=220x32', '19:41 thrift on=true processes=6/6'], faults: ['2026-12-22 17-02-11 0.37.0 rest.rs:88 test'] }),
     // сколько Saar занимает: сейчас, без дела и в игре (W.own — чего уже намерил)
     own_size: () => ({ now: 115, idle: null, game: null, ...W.own }),
-    // живой перевод
-    words_state: () => ({ ready: W.words, busy: false, size: 31117736 }),
+    // переводчик на самом ПК: на русский (W.words — скачан ли) и на английский (W.wordsEn)
+    words_state: (a) => (a.to === 'en' ? { ready: !!W.wordsEn, busy: false, size: 36340042 } : { ready: W.words, busy: false, size: 31117736 }),
     // диктовка: W.ears — скачан ли слух и сколько уже есть, W.taken — клавишу держит другая программа
     talk_state: () => ({ ready: false, busy: false, size: 490944928, have: 0, able: true, ...W.ears }),
     talk_key: (a) => !!a.key && !W.taken,
@@ -62,14 +62,14 @@ function pretend([world, saved, base]) {
     cs_off: () => { W.cs = { ...W.cs, on: false, restart: false, play: { on: false } }; },
     cs_forget: () => { W.cs = { ...W.cs, matches: [] }; },
     cs_open: () => !W.csLost,
-    words_piece: async (a) => (await fetch(base + 'model/' + ['model.enru.intgemm.alphas.bin.gz', 'vocab.enru.spm.gz'][a.index])).arrayBuffer(),
+    words_piece: async (a) => (await fetch(base + 'model/' + (a.to === 'en' ? ['model.ruen.intgemm.alphas.bin.gz', 'vocab.ruen.spm.gz', 'model.uken.intgemm.alphas.bin.gz', 'vocab.uken.spm.gz'] : ['model.enru.intgemm.alphas.bin.gz', 'vocab.enru.spm.gz'])[a.index])).arrayBuffer(),
     read_state: () => W.read || null,
     live_again: () => W.again || null,
     live_info: () => W.live || { last: null, over: false, key: true },
   };
   W.invoke = async (cmd, a = {}) => {
     W.all.push([cmd, a]);
-    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove)|talk_(start|stop|get|hold|remove|ask)|ask_put|claude_with_clip|hear_start|mic_toggle|cs_(connect|off|open|forget)|peek)/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
+    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove)|talk_(start|stop|get|hold|remove|ask|said)|ask_put|claude_with_clip|hear_start|mic_toggle|cs_(connect|off|open|forget)|peek)/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
     const said = answers[cmd] ? await answers[cmd](a) : null;
     return said === undefined ? null : said;
   };

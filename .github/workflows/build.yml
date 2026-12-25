@@ -121,7 +121,7 @@ jobs:
           github-token: ${{ github.token }}
       # Звук по программам и созвон: на машине GitHub звуковой карты нет — ставим виртуальную (сторонний драйвер; прав на запись у частей нет).
       - name: Звуковая карта
-        if: contains(matrix.part, 'mix') || contains(matrix.part, 'talk') || contains(matrix.part, 'ask') || contains(matrix.part, 'hear')
+        if: contains(matrix.part, 'mix') || contains(matrix.part, 'talk') || contains(matrix.part, 'ask') || contains(matrix.part, 'hear') || contains(matrix.part, 'reply')
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force shots | Out-Null

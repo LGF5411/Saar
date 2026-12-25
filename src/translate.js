@@ -1,5 +1,6 @@
 // Перевод — общий для островка (index.html), окна выделения (snip.html) и живого перевода (live.html).
-// Английский → русский переводит сам ПК, если скачан переводчик (words.js): без интернета и без лимита.
+// Английский → русский, а русский и украинский → английский переводит сам ПК, если скачан нужный переводчик (words.js): без
+// интернета и без лимита.
 // Всё остальное — открытый сервис MyMemory без ключа: кириллица → английский, прочее → русский.
 // Бесплатно — несколько тысяч знаков в день с одного адреса; кончились — предлагаем Google Переводчик в мини-окне.
 // Английский Saar (страницы из src/en/, их собирает lang/build.js) переводит всё на английский, а сам английский — на второй язык:
@@ -27,6 +28,9 @@ async function translate(text, home, want) {
     try { return [await wordsSay(text), 'ru']; } catch (e) { trNote('words failed ' + e); }      // не вышло — как раньше, через сервис
   }
   const cyr = !en && isCyrillic(text), own = !home && (EN ? isOwn(text) : cyr), to = want || (own ? trSecond() : HOME);
+  if (cyr && to === 'en' && await wordsReady('en')) {
+    try { return [await wordsSay(text, 'en'), 'en']; } catch (e) { trNote('words-en failed ' + e); }
+  }
   const from = EN && en && (own || want) ? 'en' : cyr && (EN || own) ? (/[іїєґ]/i.test(text) ? 'uk' : 'ru') : 'autodetect';
   // Сервис принимает до 500 символов за раз — режем по предложениям и строкам.
   const parts = []; let cur = '';
@@ -93,28 +97,29 @@ const isOwn = (text) => (EN ? isEnglish(text) && (String(text).toLowerCase().rep
 // Движок один на всех и живёт в странице островка (words.js): остальные окна просят его событием и ждут ответа.
 const trT = window.__TAURI__;
 const trNote = (text) => { if (trT) trT.core.invoke('note', { text }); };
-let trReady = null, trN = 0;
+const trReady = {};          // скачан ли переводчик на русский (ru) и на английский (en)
+let trN = 0;
 const trWait = new Map(), trWho = Math.random().toString(36).slice(2, 8);
-async function wordsReady() {
+async function wordsReady(to = 'ru') {
   if (!trT) return false;
-  if (trReady === null) trReady = trT.core.invoke('words_state').then((s) => !!(s && s.ready)).catch(() => false);
-  return trReady;
+  if (!trReady[to]) trReady[to] = trT.core.invoke('words_state', to === 'en' ? { to } : {}).then((s) => !!(s && s.ready)).catch(() => false);
+  return trReady[to];
 }
 if (trT) {
-  trT.event.listen('words', (e) => { if (e.payload.state === 'ready') trReady = Promise.resolve(true); else if (e.payload.state === 'none') trReady = Promise.resolve(false); });
+  [['words', 'ru'], ['words-en', 'en']].forEach(([name, to]) => trT.event.listen(name, ({ payload: { state } }) => { if (state === 'ready' || state === 'none') trReady[to] = Promise.resolve(state === 'ready'); }));
   trT.event.listen('words-said', (e) => { const w = trWait.get(e.payload.id); if (w) { trWait.delete(e.payload.id); w(e.payload); } });
 }
 // Пустая строка — только разбудить движок: загрузка модели занимает около секунды.
-async function wordsSay(text) {
+async function wordsSay(text, to) {
   const lines = text.split('\n');
   let said;
-  if (typeof wordsTranslate === 'function') said = await wordsTranslate(lines);
+  if (typeof wordsTranslate === 'function') said = await (to === 'en' ? wordsEnglish : wordsTranslate)(lines);
   else {
     const id = `${trWho}-${++trN}`;
     const r = await new Promise((ok) => {
       const late = setTimeout(() => { trWait.delete(id); ok({ error: 'движок не ответил' }); }, 12000);
       trWait.set(id, (p) => { clearTimeout(late); ok(p); });
-      trT.event.emit('words-ask', { id, lines });
+      trT.event.emit('words-ask', { id, lines, to });
     });
     if (r.error) throw new Error(r.error);
     said = r.out;

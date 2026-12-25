@@ -1819,43 +1819,57 @@ fn live_stop(app: AppHandle) {
 
 /* ---------- переводчик на самом ПК ---------- */
 
-/// Модель Mozilla (та же, что у Firefox): скачивается один раз и только по его нажатию, дальше перевод идёт без интернета.
+/// Модели Mozilla (те же, что у Firefox): скачиваются один раз и только по нажатию, дальше перевод идёт без интернета.
 /// Сам движок работает в странице островка (src/tr/worker.js) — файлы модели он получает отсюда.
-static WORDS_BUSY: AtomicBool = AtomicBool::new(false);
-use saar_sys::model::EN_RU;
+use saar_sys::model::{Model, EN_RU, TO_EN};
+
+/// Куда переводят: на русский — субтитры и живой перевод, на английский («en») — ответ по-английски.
+struct Words {
+    model: &'static Model,
+    busy: AtomicBool,
+    /// Как идёт скачивание: { state: "get" | "ready" | "error" | "none", pct, error }.
+    event: &'static str,
+}
+static WORDS: [Words; 2] = [Words { model: &EN_RU, busy: AtomicBool::new(false), event: "words" }, Words { model: &TO_EN, busy: AtomicBool::new(false), event: "words-en" }];
+
+fn words_to(to: Option<String>) -> &'static Words {
+    &WORDS[usize::from(to.as_deref() == Some("en"))]
+}
 
 fn words_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     app.path().app_local_data_dir().map(|d| d.join("words")).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
-fn words_state(app: AppHandle) -> serde_json::Value {
-    let ready = words_dir(&app).is_ok_and(|dir| EN_RU.ready(&dir));
-    serde_json::json!({ "ready": ready, "busy": WORDS_BUSY.load(Ordering::Relaxed), "size": EN_RU.size() })
+fn words_state(app: AppHandle, to: Option<String>) -> serde_json::Value {
+    let w = words_to(to);
+    let ready = words_dir(&app).is_ok_and(|dir| w.model.ready(&dir));
+    serde_json::json!({ "ready": ready, "busy": w.busy.load(Ordering::Relaxed), "size": w.model.size() })
 }
 
-/// Скачать модель. Как идёт — событие «words»: { state: "get" | "ready" | "error", pct, error }.
+/// Скачать модель. Как идёт — событием (Words::event).
 #[tauri::command]
-fn words_get(app: AppHandle) {
-    if WORDS_BUSY.swap(true, Ordering::Relaxed) {
+fn words_get(app: AppHandle, to: Option<String>) {
+    let w = words_to(to);
+    if w.busy.swap(true, Ordering::Relaxed) {
         return;
     }
     std::thread::spawn(move || {
         let mut shown = u64::MAX;
         let got = words_dir(&app).and_then(|dir| {
             let tell = |n: u64| {
-                let pct = (n * 100 / EN_RU.size()).min(100);
+                let pct = (n * 100 / w.model.size()).min(100);
                 if pct != shown {
                     shown = pct;
-                    let _ = app.emit("words", serde_json::json!({ "state": "get", "pct": pct }));
+                    let _ = app.emit(w.event, serde_json::json!({ "state": "get", "pct": pct }));
                 }
                 true
             };
-            EN_RU.download(&dir, tell)
+            w.model.download(&dir, tell)
         });
-        WORDS_BUSY.store(false, Ordering::Relaxed);
-        selftest(format!("words get {}", got.as_ref().map_or_else(|e| e.as_str(), |_| "ready")));
-        let _ = app.emit("words", match got {
+        w.busy.store(false, Ordering::Relaxed);
+        selftest(format!("{} get {}", w.event, got.as_ref().map_or_else(|e| e.as_str(), |_| "ready")));
+        let _ = app.emit(w.event, match got {
             Ok(()) => serde_json::json!({ "state": "ready" }),
             Err(error) => serde_json::json!({ "state": "error", "error": error }),
         });
@@ -1864,8 +1878,8 @@ fn words_get(app: AppHandle) {
 
 /// Файл модели целиком, как есть (без перевода в текст: это десятки мегабайт).
 #[tauri::command(async)]
-fn words_piece(app: AppHandle, index: usize) -> Result<tauri::ipc::Response, String> {
-    EN_RU.piece(&words_dir(&app)?, index).map(tauri::ipc::Response::new)
+fn words_piece(app: AppHandle, index: usize, to: Option<String>) -> Result<tauri::ipc::Response, String> {
+    words_to(to).model.piece(&words_dir(&app)?, index).map(tauri::ipc::Response::new)
 }
 
 /// Переводчик проснулся и сказал первое слово. Почти вся память, что ушла на загрузку, ему больше не нужна: из 420 МБ
@@ -1877,13 +1891,14 @@ fn words_warm() {
     selftest(format!("words let go processes={done}/{} memory={before} MB", own.len()));
 }
 
-/// Удалить скачанное (кнопка в «Настройках»).
+/// Удалить скачанное.
 #[tauri::command(async)]
-fn words_remove(app: AppHandle) {
+fn words_remove(app: AppHandle, to: Option<String>) {
+    let w = words_to(to);
     if let Ok(dir) = words_dir(&app) {
-        EN_RU.remove(&dir);
+        w.model.remove(&dir);
     }
-    let _ = app.emit("words", serde_json::json!({ "state": "none" }));
+    let _ = app.emit(w.event, serde_json::json!({ "state": "none" }));
 }
 
 /* ---------- чтение английского ---------- */
@@ -2667,13 +2682,14 @@ fn perf_grant() -> serde_json::Value {
     }
 }
 
+/// PresentMon — совсем без консоли (DETACHED_PROCESS). С CREATE_NO_WINDOW окна тоже нет, но всю игру рядом живёт conhost.exe, 6 МБ.
 #[cfg(windows)]
-fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+fn no_console(cmd: &mut std::process::Command) -> &mut std::process::Command {
     use std::os::windows::process::CommandExt;
-    cmd.creation_flags(0x0800_0000)      // CREATE_NO_WINDOW: без окна консоли
+    cmd.creation_flags(0x0000_0008)
 }
 #[cfg(not(windows))]
-fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+fn no_console(cmd: &mut std::process::Command) -> &mut std::process::Command {
     cmd
 }
 
@@ -2712,23 +2728,25 @@ fn fps_start(tool: &std::path::Path, target: &str, game: u32, lite: bool) -> Res
     if lite {
         cmd.args(["--no_track_display", "--no_track_gpu", "--no_track_input"]);
     }
-    no_window(&mut cmd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    no_console(&mut cmd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let feed = Arc::new(Mutex::new(FpsFeed::default()));
     if let Some(out) = child.stdout.take() {
         let feed = feed.clone();
         std::thread::spawn(move || {
-            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+            saar_sys::fps::in_batches(out, |text| {
                 let mut feed = feed.lock().unwrap();
-                if let Some(frames) = feed.frames.as_mut() {
-                    frames.push(&line);
-                } else if let Some(frames) = saar_sys::fps::FrameLog::from_header(&line) {
-                    selftest(format!("fps header: {}", line.chars().take(600).collect::<String>()));
-                    feed.frames = Some(frames);
-                } else if feed.notes.len() < 8 && !line.trim().is_empty() {
-                    feed.notes.push(line);
+                for line in text.lines() {
+                    if let Some(frames) = feed.frames.as_mut() {
+                        frames.push(line);
+                    } else if let Some(frames) = saar_sys::fps::FrameLog::from_header(line) {
+                        selftest(format!("fps header: {}", line.chars().take(600).collect::<String>()));
+                        feed.frames = Some(frames);
+                    } else if feed.notes.len() < 8 && !line.trim().is_empty() {
+                        feed.notes.push(line.to_string());
+                    }
                 }
-            }
+            });
         });
     }
     if let Some(err) = child.stderr.take() {
@@ -2760,7 +2778,7 @@ fn fps_stop(tool: &std::path::Path, mut run: FpsRun) {
     let _ = run.child.wait();
     let mut cmd = std::process::Command::new(tool);
     cmd.args(["--terminate_existing_session", "--session_name", FPS_SESSION]);
-    if let Ok(mut child) = no_window(&mut cmd)
+    if let Ok(mut child) = no_console(&mut cmd)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -2782,7 +2800,6 @@ fn fps_loop(app: AppHandle) {
     let mut retry_at = Instant::now();
     let mut last_total = 0u64;
     let mut moved_at = Instant::now();
-    let mut emitted_at = Instant::now();
     let mut logged_at = Instant::now();
     let mut said = String::new();
     let mut heard = 0;
@@ -2804,7 +2821,8 @@ fn fps_loop(app: AppHandle) {
             BELL.wait(&mut heard, Duration::from_secs(60));
             continue;
         }
-        std::thread::sleep(Duration::from_millis(250));
+        // Счётчик идёт — строке хватает новых цифр дважды в секунду.
+        std::thread::sleep(Duration::from_millis(if run.is_some() { 500 } else { 250 }));
         let game = state.game.lock().unwrap().clone();
         // В проверочном запуске на машине сборки «игра» ничего не рисует — можно считать кадры другой программы.
         let want = match (&game, state.fps_on.load(Ordering::Relaxed)) {
@@ -2869,10 +2887,6 @@ fn fps_loop(app: AppHandle) {
             retry_at = Instant::now();
             continue;
         }
-        if emitted_at.elapsed() < Duration::from_millis(500) {
-            continue;
-        }
-        emitted_at = Instant::now();
         let now = r.feed.lock().unwrap().frames.as_ref().map(|f| f.now());
         let Some(now) = now else { continue };
         if now.total != last_total {
@@ -3075,6 +3089,26 @@ fn quick_open(app: &AppHandle) {
     }
     selftest("quick open".to_string());
     let _ = app.emit("quick", ());
+}
+
+/// Взять свои клавиши: спрятать островок, Claude, строка. Ответ — все ли взяты: клавишу держит другая программа или прежний
+/// Saar, который ещё закрывается после смены языка, — тогда она вот-вот освободится, и стоит попробовать ещё раз.
+fn own_keys(app: &AppHandle) -> bool {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let keys = app.global_shortcut();
+    let mut all = true;
+    for (key, name) in [(HOTKEY, "hide"), (HOTKEY_CLAUDE, "claude"), (HOTKEY_QUICK, "quick")] {
+        if keys.is_registered(key) {
+            continue;
+        }
+        let ok = keys.register(key);
+        if key == HOTKEY_QUICK {
+            QUICK_HOTKEY.store(ok.is_ok(), Ordering::Relaxed);
+        }
+        selftest(format!("hotkey {name} {}", if ok.is_ok() { "ok".to_string() } else { format!("busy {:?}", ok.as_ref().err()) }));
+        all &= ok.is_ok();
+    }
+    all
 }
 
 /// Занята ли клавиша быстрой строки другой программой (для «Настроек»).
@@ -4203,7 +4237,7 @@ pub fn run() {
             places::places_look,
             places::places_go, places::places_back,
             seek::files_find, seek::files_close,
-            talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop, talk::talk_ask, talk::ask_put,
+            talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop, talk::talk_ask, talk::talk_said, talk::ask_put,
             hear::hear_set, hear::hear_start,
             cs::cs_state, cs::cs_connect, cs::cs_off, cs::cs_open, cs::cs_forget, peek
         ])
@@ -4250,7 +4284,11 @@ pub fn run() {
                     let down = event.state == ShortcutState::Pressed;
                     // Диктовка: важно и нажать, и отпустить.
                     if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyD) || shortcut.matches(Modifiers::empty(), Code::F8) {
-                        return talk::key(app, down);
+                        return talk::key(app, down, false);
+                    }
+                    // Она же с Shift — ответ по-английски.
+                    if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT, Code::KeyD) || shortcut.matches(Modifiers::SHIFT, Code::F8) {
+                        return talk::key(app, down, true);
                     }
                     // Claude: нажали — открыть или закрыть, держат — спросить голосом.
                     if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {
@@ -4277,15 +4315,16 @@ pub fn run() {
                     }
                 })
                 .build();
-            if app.handle().plugin(plugin).is_ok() {
-                use tauri_plugin_global_shortcut::GlobalShortcutExt;
-                for (key, name) in [(HOTKEY, "hide"), (HOTKEY_CLAUDE, "claude"), (HOTKEY_QUICK, "quick")] {
-                    let ok = app.global_shortcut().register(key);
-                    if key == HOTKEY_QUICK {
-                        QUICK_HOTKEY.store(ok.is_ok(), Ordering::Relaxed);
+            if app.handle().plugin(plugin).is_ok() && !own_keys(app.handle()) {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    for secs in [1, 2, 4, 8] {
+                        std::thread::sleep(Duration::from_secs(secs));
+                        if own_keys(&handle) {
+                            return;
+                        }
                     }
-                    selftest(format!("hotkey {name} {}", if ok.is_ok() { "ok".to_string() } else { format!("busy {:?}", ok.err()) }));
-                }
+                });
             }
 
             let _ = tray(app);

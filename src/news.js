@@ -3,7 +3,8 @@
    Вышла версия с новой функцией — первой строкой в NEWS (без неё не пройдёт tests/news.js); исправлениям вроде 0.47.1 строка не нужна. */
 const NEWS_MAX = 6, NEWS_SHOWS = 3;      // сколько новинок помещается без прокрутки; сколько запусков напоминать, пока не открыли
 const NEWS = [
-  { v: '0.47', id: 'ask', pic: () => bugIcon(27, 'listen'), color: 'claude', name: 'Вопрос голосом', text: 'Зажми жучка и говори. Отпустишь, и вопрос уже в чате Claude', run: () => { S.askWant = true; go('talk'); } },
+  { v: '0.48', id: 'reply', pic: () => icon('translate', 24), color: 'system', name: 'Ответ по-английски', text: 'Говоришь по-русски, а в чат Discord или Steam печатается по-английски', run: () => replyFirst() },
+  { v: '0.47', id: 'ask', pic: () => bugIcon(27, 'listen'), color: 'claude', name: 'Вопрос голосом', text: 'Зажми жучка и говори. Отпустишь, и вопрос уже в чате Claude', run: () => { S.talkWant = 'ask'; go('talk'); } },
   { v: '0.46', id: 'cs', pic: () => icon('target', 24), color: 'alarm', name: 'Матчи CS2', text: 'Счёт в капсуле, история матчей и зов, когда игра свёрнута, а раунд начинается', run: () => go('cs') },
   { v: '0.45', id: 'hear', pic: () => icon('subs', 24), color: 'system', name: 'Субтитры на слух', text: 'Видео, стрим или созвон на английском, а внизу экрана перевод', run: () => go('subs') },
   { v: '0.44', id: 'talk', pic: () => icon('mic', 24), color: 'timer', name: 'Диктовка', text: 'Держи клавиши и говори: слова печатаются там, где стоит курсор', run: () => go('talk') },

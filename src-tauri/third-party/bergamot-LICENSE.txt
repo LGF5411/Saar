@@ -1,15 +1,17 @@
-Saar translates English into Russian on this computer with two open parts made for Firefox. Both are used unchanged.
+Saar translates English into Russian, and Russian and Ukrainian into English, on this computer with open parts made for Firefox. All of them
+are used unchanged.
 
 1. Translation engine: bergamot-translator 0.4.9 (bergamot-translator-worker.js, bergamot-translator-worker.wasm)
    Package:     https://www.npmjs.com/package/@browsermt/bergamot-translator/v/0.4.9
    Source code: https://github.com/browsermt/bergamot-translator
 
-2. Translation model English - Russian (model.enru.intgemm.alphas.bin, vocab.enru.spm), Mozilla
-   It is not part of the installer: Saar downloads it when you press the button.
+2. Translation models, Mozilla: English - Russian (model.enru.intgemm.alphas.bin, vocab.enru.spm), Russian - English
+   (model.ruen.intgemm.alphas.bin, vocab.ruen.spm), Ukrainian - English (model.uken.intgemm.alphas.bin, vocab.uken.spm)
+   They are not part of the installer: Saar downloads them when you press the button.
    Source code: https://github.com/mozilla/translations
    Models:      https://github.com/mozilla/firefox-translations-models
 
-Both are available under the Mozilla Public License 2.0, reproduced below.
+All are available under the Mozilla Public License 2.0, reproduced below.
 
 --------------------------------------------------------------------------------
 

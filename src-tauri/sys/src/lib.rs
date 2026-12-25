@@ -152,24 +152,41 @@ pub struct Stats {
     pub up: u64,
 }
 
-/// Снимает показания: процессор, память, сеть (sysinfo) и видеокарта NVIDIA (её родная библиотека).
+/// Снимает показания: процессор, память, сеть и видеокарта NVIDIA (её родная библиотека).
 /// Живёт в одном потоке: создать и опрашивать там же.
 pub struct Monitor {
-    sys: sysinfo::System,
-    nets: sysinfo::Networks,
+    cores: Vec<(u64, u64)>,
+    nets: Vec<(u32, u64, u64)>,
     last: std::time::Instant,
     #[cfg(windows)]
     nvml: Option<nvml_wrapper::Nvml>,
 }
 
+/// Загрузка между двумя замерами, %: весь процессор и самое занятое ядро.
+fn busy(was: &[(u64, u64)], now: &[(u64, u64)]) -> (f32, f32) {
+    let (mut idle, mut all, mut top) = (0, 0, 0.0f32);
+    for ((idle_was, all_was), (idle_now, all_now)) in was.iter().zip(now) {
+        let (i, a) = (idle_now.saturating_sub(*idle_was), all_now.saturating_sub(*all_was));
+        if a > 0 {
+            top = top.max(100.0 - 100.0 * i as f32 / a as f32);
+        }
+        (idle, all) = (idle + i, all + a);
+    }
+    (if all > 0 { 100.0 - 100.0 * idle as f32 / all as f32 } else { 0.0 }, top)
+}
+
+/// Сколько байт пришло и ушло между двумя замерами. Только что подключённая карта — со следующего раза.
+fn moved(was: &[(u32, u64, u64)], now: &[(u32, u64, u64)]) -> (u64, u64) {
+    now.iter()
+        .filter_map(|n| was.iter().find(|w| w.0 == n.0).map(|w| (n.1.saturating_sub(w.1), n.2.saturating_sub(w.2))))
+        .fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1))
+}
+
 impl Monitor {
     pub fn new() -> Self {
-        let mut sys = sysinfo::System::new();
-        sys.refresh_cpu_usage();
-        sys.refresh_memory();
         Self {
-            sys,
-            nets: sysinfo::Networks::new_with_refreshed_list(),
+            cores: load::cores(),
+            nets: load::nets(),
             last: std::time::Instant::now(),
             #[cfg(windows)]
             nvml: nvml_wrapper::Nvml::init().ok(),
@@ -177,28 +194,18 @@ impl Monitor {
     }
 
     pub fn sample(&mut self) -> Stats {
-        self.sys.refresh_cpu_usage();
-        self.sys.refresh_memory();
-        self.nets.refresh(true);
         let secs = self.last.elapsed().as_secs_f64().max(0.2);
         self.last = std::time::Instant::now();
-        let (mut down, mut up) = (0u64, 0u64);
-        for (name, data) in &self.nets {
-            // Виртуальные и петлевые адаптеры повторяют тот же трафик — их не считаем.
-            let n = name.to_lowercase();
-            if n.contains("loopback") || n.contains("vethernet") || n.contains("virtual") || n.contains("vmware") {
-                continue;
-            }
-            down += data.received();
-            up += data.transmitted();
-        }
-        let total = self.sys.total_memory().max(1);
-        let used = self.sys.used_memory();
+        let (cores, nets) = (load::cores(), load::nets());
+        let (cpu, core) = busy(&self.cores, &cores);
+        let (down, up) = moved(&self.nets, &nets);
+        (self.cores, self.nets) = (cores, nets);
+        let (used, total) = load::ram();
         const GB: f32 = 1024.0 * 1024.0 * 1024.0;
         Stats {
-            cpu: self.sys.global_cpu_usage().round().clamp(0.0, 100.0) as u8,
-            core: self.sys.cpus().iter().map(|c| c.cpu_usage()).fold(0.0, f32::max).round().clamp(0.0, 100.0) as u8,
-            ram: ((used as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0) as u8,
+            cpu: cpu.round().clamp(0.0, 100.0) as u8,
+            core: core.round().clamp(0.0, 100.0) as u8,
+            ram: ((used as f64 / total.max(1) as f64) * 100.0).round().clamp(0.0, 100.0) as u8,
             ram_used_gb: used as f32 / GB,
             ram_total_gb: total as f32 / GB,
             gpu: self.gpu(),
@@ -937,6 +944,14 @@ mod checkup;
 #[cfg(windows)]
 pub use checkup::{checkup, checkup_set, on_hard_disk, rate_at, rate_back, rate_set, Checkup};
 #[cfg(windows)]
+mod load;
+#[cfg(not(windows))]
+mod load {
+    pub fn cores() -> Vec<(u64, u64)> { Vec::new() }
+    pub fn ram() -> (u64, u64) { (0, 0) }
+    pub fn nets() -> Vec<(u32, u64, u64)> { Vec::new() }
+}
+#[cfg(windows)]
 mod calm;
 #[cfg(windows)]
 pub use calm::{let_go, main_monitor, own_processes, own_usage, own_work, thrift, window_scale, FolderWatch, Speaker};
@@ -1348,6 +1363,20 @@ mod tests {
         for none in ["", "MSEdge", "vlc.exe", "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"] {
             assert_eq!(exe(none), None, "{none}");
         }
+    }
+
+    #[test]
+    fn load_between_two_looks() {
+        // Два ядра за секунду (в шагах по 100 нс): первое простояло четверть, второе — всё время.
+        let was = [(1_000, 5_000), (7_000, 9_000)];
+        let now = [(1_000 + 2_500_000, 5_000 + 10_000_000), (7_000 + 10_000_000, 9_000 + 10_000_000)];
+        assert_eq!(super::busy(&was, &now), (37.5, 75.0));
+        // Ни одного тика между замерами, первый замер, новое ядро — не деление на ноль и не выдумка.
+        assert_eq!(super::busy(&now, &now), (0.0, 0.0));
+        assert_eq!(super::busy(&[], &now), (0.0, 0.0));
+        assert_eq!(super::busy(&was[..1], &now), (75.0, 75.0));
+        // Карта подключилась заново и считает с нуля, другая только что появилась — их прежний трафик в скорость не попадает.
+        assert_eq!(super::moved(&[(3, 1_000, 200), (9, 50_000, 60_000)], &[(3, 1_700, 250), (9, 10, 20), (12, 900_000, 900_000)]), (700, 50));
     }
 
     #[test]

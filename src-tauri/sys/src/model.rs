@@ -27,6 +27,17 @@ pub const EN_RU: Model = Model {
     ],
 };
 
+/// Переводчик на английский (0.48): две модели Mozilla, с русского (файлы 0 и 1) и с украинского (2 и 3).
+pub const TO_EN: Model = Model {
+    from: "https://github.com/LGF5411/Saar/releases/download/words-2/",
+    files: &[
+        Piece { name: "model.ruen.intgemm.alphas.bin.gz", size: 22_805_722, sha256: "1dc70ffc7dce84d46ad13b8c1908c46f0dfbf4e2ed1daaffb8b8b04315e00aa3" },
+        Piece { name: "vocab.ruen.spm.gz", size: 441_622, sha256: "20f7d8032b12a7c1bba99784fca60ccf1d49e782f3cad8791e8cf0c2063b334c" },
+        Piece { name: "model.uken.intgemm.alphas.bin.gz", size: 12_677_432, sha256: "7cbdd1d664b22e757320ba47f79c7f658d3a581383e1f73868fce83b3fcad3d1" },
+        Piece { name: "vocab.uken.spm.gz", size: 415_266, sha256: "7dbbba94effd24a118ade251686c0cea991217c29123362b36f56ea5f2de6362" },
+    ],
+};
+
 impl Model {
     pub fn size(&self) -> u64 {
         self.files.iter().map(|f| f.size).sum()
@@ -153,8 +164,9 @@ mod tests {
     #[test]
     fn real_models_are_pinned() {
         assert_eq!(EN_RU.size(), 31_117_736);
+        assert_eq!(TO_EN.size(), 36_340_042);
         assert!(crate::voice::EARS.size() > 490_000_000);
-        for f in EN_RU.files.iter().chain(crate::voice::EARS.files) {
+        for f in EN_RU.files.iter().chain(TO_EN.files).chain(crate::voice::EARS.files) {
             assert!(f.sha256.len() == 64 && f.sha256.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "{}", f.name);
         }
     }

@@ -80,8 +80,11 @@ foreach ($to in 'ru', 'en') {
   Told "switch to ${to}: said=$set opened=$map in $secs s, new process=$new copies=$($now.Count) page=$page"; Must "switch to $to" ($set -and $map -and $new -and $page)
   Tap "collapse" 1
 }
+# Свои клавиши после перезапуска: прежний Saar мог ещё не закрыться, тогда новый берёт их со второй попытки, через секунду-другую.
+function Lost { @('hide', 'claude', 'quick' | Where-Object { (LastLog "^hotkey $_ ") -notmatch ' ok$' }) }
+for ($i = 0; $i -lt 32 -and (Lost).Count; $i++) { Start-Sleep -Milliseconds 500 }
 $busy = @(Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match '^hotkey .* busy' })
-Told "hotkeys taken after restart: $($busy.Count)"; Must 'hotkeys' (-not $busy.Count)
+Told "hotkeys: busy at first $($busy.Count), lost [$((Lost) -join ', ')]"; Must 'hotkeys' (-not (Lost).Count)
 Told "alive=$([bool](Get-Process saar -ErrorAction SilentlyContinue))"
 Get-Process saar -ErrorAction SilentlyContinue | Stop-Process -Force
 # Остальные части проверяют русский Saar.

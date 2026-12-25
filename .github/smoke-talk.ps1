@@ -49,10 +49,10 @@ $talkMark = $script:mark
 # --- Скачать распознавание: остановить посередине, продолжить с того же места ---
 Tap "open" 3; Tap "page:talk" 3; Shot "340-talk-first"
 $sw = [Diagnostics.Stopwatch]::StartNew(); LogMark; Tap "talk-get" 0
-for ($i = 0; $i -lt 40; $i++) { $part = Get-ChildItem "$env:LOCALAPPDATA\*saar*\voice\*.part" -ErrorAction SilentlyContinue | Sort-Object Length | Select-Object -Last 1; if ($part -and $part.Length -gt 30MB) { break }; Start-Sleep -Milliseconds 200 }
+for ($i = 0; $i -lt 40; $i++) { $half = Get-ChildItem "$env:LOCALAPPDATA\*saar*\voice\*.part" -ErrorAction SilentlyContinue | Sort-Object Length | Select-Object -Last 1; if ($half -and $half.Length -gt 30MB) { break }; Start-Sleep -Milliseconds 200 }
 WaitLog '^ui: map .*"talk-hold"' 6 100 | Out-Null; Tap "talk-hold" 1; Shot "341-talk-paused"
-$part = Get-ChildItem "$env:LOCALAPPDATA\*saar*\voice\*.part" -ErrorAction SilentlyContinue | Sort-Object Length | Select-Object -Last 1
-Say "paused: $(LastLog '^ears get') part=$([int]($part.Length / 1MB)) MB"
+$half = Get-ChildItem "$env:LOCALAPPDATA\*saar*\voice\*.part" -ErrorAction SilentlyContinue | Sort-Object Length | Select-Object -Last 1
+Say "paused: $(LastLog '^ears get') part=$([int]($half.Length / 1MB)) MB"
 if (LastLog '^ears get ready') { Say 'скачалось раньше, чем успели остановить' } else { LogMark; Tap "talk-get" 1; WaitLog '^ears get ready' 240 | Out-Null }
 $dir = (Resolve-Path "$env:LOCALAPPDATA\*saar*\voice" | Select-Object -First 1).Path
 Say "download: $(LastLog '^ears get') in $([int]$sw.Elapsed.TotalSeconds) s, files: $((Get-ChildItem $dir | ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ' ')"

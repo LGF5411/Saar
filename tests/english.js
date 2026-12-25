@@ -35,6 +35,21 @@ module.exports = ({ open, check }) => ({
     const bad = await p.w(look); check('капсула', !bad.length, bad);
     for (const step of [0, 1, 2, 3]) { await p.w((n) => { actions['intro-start'](); actions['intro-step'](n); }, step); await p.waitForTimeout(500); const ru = await p.w(look); check('знакомство ' + step, !ru.length, ru); }
   },
+  async reply() {
+    // Диктовка и ответ по-английски: рассказ, скачивание, готово, говорит, перевод не вышел — по-русски ни слова, всё помещается.
+    const READY = { ready: true, have: 490944928 }, world = (more) => open({ region: REGION, ears: READY, wordsEn: true, ...more }, { file: EN, saved: { ny: false, coachOn: false } });
+    const seen = async (p, name) => { await p.calm(); const bad = await p.w(look); check(name, !bad.length, bad); await p.shot('en-reply-' + name); };
+    const say = (p, state, more) => p.w(([s, m]) => W.emit('talk', { id: 1, state: s, english: true, ...m }), [state, more || {}]);
+    let p = await world({ ears: { ready: false }, wordsEn: false }); await p.w(() => replyFirst()); await p.waitForTimeout(600); await seen(p, 'first');
+    check('сколько качать и что обещано', /Reply in English by voice/.test(await p.text('#card')) && /Download · 527 MB, just once/.test(await p.text('#card')), await p.text('#card'));
+    await p.click('[data-a="reply-get"]'); await p.w(() => { W.emit('ears', { state: 'get', have: 245e6 }); W.emit('words-en', { state: 'get', pct: 50 }); }); await p.waitForTimeout(200); await seen(p, 'get');
+    p = await world(); await p.show('talk'); await seen(p, 'ready');
+    for (const [state, more] of [['on', { page: true, free: true }], ['english', {}], ['done', { why: 'words', text: 'Hi', error: 'timeout' }]]) { await say(p, state, more); await p.waitForTimeout(200); await seen(p, 'page-' + state); }
+    await p.w(() => setMode('compact')); await p.waitForTimeout(400);
+    const fits = () => p.w(() => { const t = $('#compact .c-label'); return !t || t.scrollWidth <= t.clientWidth + 1; });
+    for (const [state, more] of [['on', { free: false, page: false }], ['text', { text: 'One more' }], ['english', {}], ['done', { why: 'words', text: 'Hi', error: 'timeout' }]]) { await say(p, state, more); await p.waitForTimeout(300); await seen(p, 'cap-' + state); check('помещается: ' + state, await fits(), await p.text('#compact')); }
+    await p.show('home'); const kinds = await p.w(() => ['in english', 'reply in english', 'type in english'].map((t) => (quickTry(t) || {}).kind).join()); check('в строке', kinds === 'reply,reply,reply', kinds);
+  },
   async commands() {
     const p = await open({ region: REGION }, { file: EN, saved: { filesOn: true, rates: { USD: 1, EUR: 0.9, GBP: 0.8 }, ratesAt: Date.now() } });
     await p.show('home');

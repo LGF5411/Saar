@@ -109,7 +109,8 @@ function page(html, file, own) {
   }).join('');
 }
 
-const code = fs.readdirSync(SRC).filter((f) => f.endsWith('.js')), pages = fs.readdirSync(SRC).filter((f) => f.endsWith('.html'));
+// slang.js — язык чатов: русские слова в нём не надписи, а то, что переводит «Ответ по-английски».
+const code = fs.readdirSync(SRC).filter((f) => f.endsWith('.js') && f !== 'slang.js'), pages = fs.readdirSync(SRC).filter((f) => f.endsWith('.html'));
 const done = new Map();
 for (const f of code) { const src = fs.readFileSync(path.join(SRC, f), 'utf8'), en = script(src, f); if (en !== src) done.set(f, `// Сделано из src/${f} (lang/build.js) — править там.\n${en}`); }
 for (const f of pages) done.set(f, page(fs.readFileSync(path.join(SRC, f), 'utf8'), f, new Set(done.keys())));

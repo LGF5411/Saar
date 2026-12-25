@@ -4,7 +4,8 @@
    Вышла версия с новой функцией — первой строкой в NEWS (без неё не пройдёт tests/news.js); исправлениям вроде 0.47.1 строка не нужна. */
 const NEWS_MAX = 6, NEWS_SHOWS = 3;      // сколько новинок помещается без прокрутки; сколько запусков напоминать, пока не открыли
 const NEWS = [
-  { v: '0.47', id: 'ask', pic: () => bugIcon(27, 'listen'), color: 'claude', name: 'Ask out loud', text: 'Hold your buddy and talk. Let go, and the question is already in the Claude chat', run: () => { S.askWant = true; go('talk'); } },
+  { v: '0.48', id: 'reply', pic: () => icon('translate', 24), color: 'system', name: 'Reply in English', text: 'You speak Russian, and your Discord or Steam chat gets English', run: () => replyFirst() },
+  { v: '0.47', id: 'ask', pic: () => bugIcon(27, 'listen'), color: 'claude', name: 'Ask out loud', text: 'Hold your buddy and talk. Let go, and the question is already in the Claude chat', run: () => { S.talkWant = 'ask'; go('talk'); } },
   { v: '0.46', id: 'cs', pic: () => icon('target', 24), color: 'alarm', name: 'CS2 matches', text: 'The score in the capsule, your match history and a call when the game is minimized and a round starts', run: () => go('cs') },
   { v: '0.45', id: 'hear', pic: () => icon('subs', 24), color: 'system', name: 'Captions by ear', text: 'A video, a stream or a call, and what they say is written at the bottom of the screen', run: () => go('subs') },
   { v: '0.44', id: 'talk', pic: () => icon('mic', 24), color: 'timer', name: 'Dictation', text: 'Hold the keys and talk: the words are typed where your cursor is', run: () => go('talk') },

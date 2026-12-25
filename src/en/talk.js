@@ -2,12 +2,13 @@
 /* Диктовка (0.44): держишь клавишу и говоришь, отпустил — и текст стоит там, где курсор. Нажал коротко — слушает без рук: каждая
    фраза ложится сама, пока не нажмёшь ещё раз или не замолчишь. Микрофон, распознавание и печать — talk.rs; слушает сам ПК, без
    интернета. Здесь — островок: капсула «Слушаю», страница «Диктовка» с последними фразами, скачать распознавание, выбрать клавишу.
-   Держишь жучка или Ctrl+Alt+Пробел (0.47) — сказанное становится вопросом в чате Claude. Отправляет его человек. */
+   Держишь жучка или Ctrl+Alt+Пробел (0.47) — сказанное становится вопросом в чате Claude. Отправляет его человек.
+   Та же клавиша с Shift (0.48) — печатает по-английски: reply.js. */
 const TALK_KEYS = [['ctrl+alt+d', 'Ctrl + Alt + D'], ['f8', 'F8'], ['', 'No key']];
 const TALK_KEEP = 20;            // столько фраз помнит страница: только в памяти
 const TALK_SIZE = 490944928;     // сколько занимает распознавание, пока talk.rs не ответил сам
 // Почему напечатать не вышло: текст тогда ждёт в буфере обмена.
-const TALK_WHY = { game: 'I don\'t type in games', desktop: 'Nowhere to type', button: 'Nowhere to type', field: 'The cursor isn\'t in a field', admin: 'Can\'t type here', moved: 'Window changed', keys: 'Keys still held' };
+const TALK_WHY = { game: 'I don\'t type in games', desktop: 'Nowhere to type', button: 'Nowhere to type', field: 'The cursor isn\'t in a field', admin: 'Can\'t type here', moved: 'Window changed', keys: 'Keys still held', words: 'Couldn\'t translate' };
 const TALK_OFF = { none: 'No microphone found', busy: 'Another app is using the microphone', lost: 'The microphone disconnected', silence: 'Didn\'t catch that' };
 
 const ASK_HOLD = 300;            // жучка держат дольше — это уже вопрос, а не нажатие
@@ -26,6 +27,7 @@ function earsLoad() {
 }
 // Клавиша занята у Windows, только пока есть чем слушать.
 function talkHot() {
+  replyHot();
   return invoke('talk_key', { key: talkReady() ? S.talkKey : '' }).then((ok) => { S.talkHot = S.talkKey && talkReady() ? !!ok : null; render(); }).catch(() => {});
 }
 function earsEvent(p) {
@@ -34,8 +36,8 @@ function earsEvent(p) {
   if (p.state === 'ready') {
     e.ready = true;
     talkHot();
-    if (S.hearGet) hearGot();
-    else if (!(S.mode === 'open' && S.page === 'talk')) notify('talk', 'mic', S.askWant ? 'Your buddy is listening' : 'Dictation is ready', S.askWant ? 'Hold it and talk: your question lands in the chat' : S.talkKey ? `Hold ${talkKeyName()} and talk` : 'Open “Notes” → “Dictation”', 10 * 60e3, true);
+    if (S.hearGet || S.replyGet) { hearGot(); replyGot(); }
+    else if (!(S.mode === 'open' && S.page === 'talk')) notify('talk', 'mic', S.talkWant === 'ask' ? 'Your buddy is listening' : 'Dictation is ready', S.talkWant === 'ask' ? 'Hold it and talk: your question lands in the chat' : S.talkKey ? `Hold ${talkKeyName()} and talk` : 'Open “Notes” → “Dictation”', 10 * 60e3, true);
   }
   render();
 }
@@ -44,16 +46,17 @@ function earsEvent(p) {
 function talkEvent(p) {
   const t = S.talk && S.talk.id === p.id ? S.talk : null;
   if (p.state === 'on') {
-    S.talk = { id: p.id, state: 'on', free: !!p.free, page: !!p.page, ask: !!p.ask, at: Date.now(), text: '' };
+    S.talk = { id: p.id, state: 'on', free: !!p.free, page: !!p.page, ask: !!p.ask, english: !!p.english, at: Date.now(), text: '' };
     S.talkBad = null;
-    used(p.ask ? 'ask' : 'talk');
+    used(p.ask ? 'ask' : p.english ? 'reply' : 'talk');
+    if (p.english) replyWake();
     talkUp(p.page);
     flow(1200);
   } else if (p.state === 'done' || p.state === 'off') return talkEnd(p, t);
   else if (p.state === 'first') return askFirst();
   else if (!t) return;      // прошлая фраза ещё пишется, а клавишу уже нажали снова
   else if (p.state === 'free') t.free = true;
-  else if (p.state === 'write') t.state = 'write';
+  else if (p.state === 'write' || p.state === 'english') t.state = p.state;
   else if (p.state === 'text') t.text = p.text || '';
   if (p.ask) showMood();
   render();
@@ -68,7 +71,8 @@ function talkUp(page) {
 }
 function talkEnd(p, t) {
   const typed = p.state === 'done' ? !p.why : p.why === 'said';
-  if (p.text) S.said = [{ n: p.id, text: p.text, why: typed ? '' : p.why, at: Date.now() }, ...S.said].slice(0, TALK_KEEP);
+  if (p.text) S.said = [{ n: p.id, text: p.text, from: p.from || '', why: typed ? '' : p.why, at: Date.now() }, ...S.said].slice(0, TALK_KEEP);
+  if (p.english) wordsAway.release(WORDS_OVER);
   if (typed) markDone('talk');
   if (!t) {
     if (S.talk) return render();      // уже говорят следующую фразу
@@ -96,7 +100,7 @@ function talkTell(p, typed) {
       { id: 'claude', ic: 'spark', label: 'Ask Claude', run: () => talkClaude(p.text) },
       { id: 'note', ic: 'edit', label: 'To note', run: () => noteAdd(p.text) },
     ];
-    return offer('talk', acts, { ic: 'clip', html: `${TALK_WHY[p.why] || 'Copied'} <span>· press Ctrl+V</span>`, w: 326 }, 9000) || talkSay('clip', 'Copied, press Ctrl+V', 5000);
+    return offer('talk', acts, { ic: 'clip', html: `${TALK_WHY[p.why] || 'Copied'} <span>· ${p.why === 'words' ? 'your words are copied' : 'paste it with Ctrl+V'}</span>`, w: p.why === 'words' ? 352 : 326 }, 9000) || talkSay('clip', 'Copied, press Ctrl+V', 5000);
   }
   const fix = talkFix(p.why);
   if (fix) return offer('talk', [{ id: 'fix', text: fix[1], label: fix[1], run: fix[2] }], { ic: 'micoff', html: fix[0] }, 9000) || talkSay('micoff', fix[0], 5000);
@@ -110,11 +114,11 @@ function talkFix(why) {
 }
 // В игре островка не видно: коротко говорит строка с FPS.
 function talkInGame(p, typed) {
-  S.talkBar = { ic: p.state === 'done' ? 'clip' : 'micoff', text: typed ? 'typed' : p.state === 'done' ? 'copied, Ctrl+V' : p.why === 'silence' ? 'didn\'t catch that' : p.why === 'muted' ? 'microphone is off' : 'no microphone', until: Date.now() + 4500 };
+  S.talkBar = { ic: p.state === 'done' ? 'clip' : 'micoff', text: typed ? 'typed' : p.why === 'words' ? 'couldn\'t translate' : p.state === 'done' ? 'copied, Ctrl+V' : p.why === 'silence' ? 'didn\'t catch that' : p.why === 'muted' ? 'microphone is off' : 'no microphone', until: Date.now() + 4500 };
 }
 function talkBar() {
   const t = S.talk, said = S.talkBar;
-  return t && !t.page ? `<span class="tk-bar">${icon('mic', 12)}${t.state === 'write' ? 'typing' : 'listening'}</span>` : said ? `<span class="tk-bar">${icon(said.ic, 12)}${said.text}</span>` : '';
+  return t && !t.page ? `<span class="tk-bar">${icon('mic', 12)}${t.state === 'english' ? 'translating' : t.state === 'write' ? 'typing' : t.english ? 'listening · EN' : 'listening'}</span>` : said ? `<span class="tk-bar">${icon(said.ic, 12)}${said.text}</span>` : '';
 }
 // Круг вокруг большой кнопки дышит вместе с голосом, а у жучка, которого спрашивают, поднимаются усики.
 function talkLevel(v) {
@@ -163,7 +167,7 @@ document.addEventListener('click', (e) => { if (askHeld) { e.stopPropagation(); 
 
 // Слушать ещё нечем: показать, что скачать. Держать жучка под пальцем больше незачем — островок вернётся на середину.
 function askFirst() {
-  S.askWant = true;
+  S.talkWant = 'ask';
   askAt = null;
   go('talk'); setMode('open');
 }
@@ -187,15 +191,16 @@ async function askClaude(text) {
 /* ---------- капсула ---------- */
 function talkCapsule() {
   const t = S.talk;
-  return [icon('mic'), t.text ? '<span class="tk-now"><b data-b="talk"></b></span>' : t.state === 'write' ? 'Working out the words' : `Listening <span>· ${t.ask ? 'let go and I\'ll ask Claude' : !t.free ? 'let go and I\'ll type' : S.talkKey ? 'press again to finish' : 'click to finish'}</span>`,
-    t.state === 'write' ? '<span class="tk-write">typing</span>' : eq(true)];
+  return [icon('mic'), t.text ? '<span class="tk-now"><b data-b="talk"></b></span>' : t.state !== 'on' ? 'Working out the words' : `Listening <span>· ${t.english ? 'I\'ll type English' : t.ask ? 'let go and I\'ll ask Claude' : !t.free ? 'let go and I\'ll type' : S.talkKey ? 'press again to finish' : 'click to finish'}</span>`,
+    t.state === 'on' ? eq(true) : `<span class="tk-write">${t.state === 'english' ? 'translating' : 'typing'}</span>`];
 }
+const talkWait = (t) => (t.state === 'english' ? 'Translating…' : t.state === 'write' ? 'Working out the words…' : '');
 // Карточка открыта на другой странице, а клавишу нажали: сказанное видно внизу, рядом с вкладками; не вышло — там же почему.
 function talkFoot(page) {
   const t = S.talk, bad = !t && S.talkBad, fix = bad && talkFix(bad.why);
   if (page === 'talk' || (t && page === 'act' && topOf().kind === 'talk')) return '';
-  if (bad) return `<span class="grow tk-foot">${icon(bad.state === 'done' ? 'clip' : bad.why === 'silence' ? 'mic' : 'micoff', 15)}<span>${bad.state === 'done' ? `${TALK_WHY[bad.why] || 'Copied'} · press Ctrl+V` : esc(fix ? fix[0] : talkOff(bad))}</span>${fix ? `<button class="cap small" data-a="talk-fix">${fix[1]}</button>` : ''}</span>`;
-  return t ? `<span class="grow tk-foot">${icon('mic', 15)}<span class="tk-now"><b data-b="talk"></b></span>${t.text ? '' : t.state === 'write' ? 'Working out the words…' : 'Listening…'}</span>` : '';
+  if (bad) return `<span class="grow tk-foot">${icon(bad.state === 'done' ? 'clip' : bad.why === 'silence' ? 'mic' : 'micoff', 15)}<span>${bad.state === 'done' ? `${TALK_WHY[bad.why] || 'Copied'} · ${bad.why === 'words' ? 'your words are copied' : 'paste it with Ctrl+V'}` : esc(fix ? fix[0] : talkOff(bad))}</span>${fix ? `<button class="cap small" data-a="talk-fix">${fix[1]}</button>` : ''}</span>`;
+  return t ? `<span class="grow tk-foot">${icon('mic', 15)}<span class="tk-now"><b data-b="talk"></b></span>${t.text ? '' : talkWait(t) || 'Listening…'}</span>` : '';
 }
 // Видно конец сказанного: начало уезжает под мягкий край.
 function talkUpdate(set) {
@@ -205,15 +210,15 @@ function talkUpdate(set) {
   set('talkfull', t.text);
   document.querySelectorAll('.tk-now').forEach((box) => box.classList.toggle('long', box.firstChild.offsetWidth > box.clientWidth));
 }
-const talkSig = () => [S.talk && [S.talk.id, S.talk.state, S.talk.free, !!S.talk.text], S.said.length && S.said[0].n + S.said.length / 100, S.talkCopied, S.talkKey, S.talkHot, S.talkBad && S.talkBad.id, S.ears && [S.ears.ready, S.ears.busy, S.ears.error, S.ears.able, S.ears.busy && mbOf(S.ears.have || 0)], S.page === 'talk' && S.mode === 'open' && Math.floor(Date.now() / 60e3)];
+const talkSig = () => [replySig(), S.talk && [S.talk.id, S.talk.state, S.talk.free, !!S.talk.text], S.said.length && S.said[0].n + S.said.length / 100, S.talkCopied, S.talkKey, S.talkHot, S.talkBad && S.talkBad.id, S.ears && [S.ears.ready, S.ears.busy, S.ears.error, S.ears.able, S.ears.busy && mbOf(S.ears.have || 0)], S.page === 'talk' && S.mode === 'open' && Math.floor(Date.now() / 60e3)];
 
 /* ---------- страница «Диктовка» ---------- */
 function pageTalk() {
   if (!talkReady()) return talkFirst();
   const t = S.talk, bad = S.talkBad, fix = bad && talkFix(bad.why);
-  const now = t ? `<div class="tk-text ${t.text ? '' : 'wait'}">${t.text ? '<span data-b="talkfull"></span>' : t.state === 'write' ? 'Working out the words…' : 'Listening, go ahead…'}</div>
-        <div class="sub wrap">${t.page ? 'Press the button when you\'re done: the text stays here' : t.free ? 'Typing where your cursor is. Press the button to finish' : 'Let go of the keys and I\'ll type where your cursor is'}</div>`
-    : bad && bad.state === 'done' ? `<div class="title">${TALK_WHY[bad.why] || 'Couldn\'t type it'}</div><div class="sub wrap">${bad.why === 'admin' ? 'This app runs as administrator, and Windows won\'t let anyone type into it. ' : ''}The text is on the clipboard: paste it with Ctrl+V where you need it</div>`
+  const now = t ? `<div class="tk-text ${t.text ? '' : 'wait'}">${t.text ? '<span data-b="talkfull"></span>' : talkWait(t) || (t.english ? 'Listening, speak Russian…' : 'Listening, go ahead…')}</div>
+        <div class="sub wrap">${t.english && t.state === 'english' ? 'Translating into English…' : t.page ? `Press the button when you're done: the ${t.english ? 'translation' : 'text'} stays here` : t.free ? `Typing${t.english ? ' in English' : ''} where your cursor is. Press the button to finish` : `Let go of the keys and I'll type${t.english ? ' in English' : ''} where your cursor is`}</div>`
+    : bad && bad.state === 'done' ? `<div class="title">${TALK_WHY[bad.why] || 'Couldn\'t type it'}</div><div class="sub wrap">${bad.why === 'words' ? S.wordsEn && S.wordsEn.lost ? 'The translator file is gone from the disk. Download it again with the button below; what you said is on the clipboard' : 'What you said is on the clipboard as is. Try again; if that doesn\'t help, delete the translator and download it again' : `${bad.why === 'admin' ? 'This app runs as administrator, and Windows won\'t let anyone type into it. ' : ''}The text is on the clipboard: paste it with Ctrl+V where you need it`}</div>`
     : bad ? `<div class="title">${esc(fix ? fix[0] : talkOff(bad))}</div><div class="sub wrap">${bad.why === 'silence' ? 'Say it again, a little louder or closer to the microphone' : fix ? 'Turn it on and you can talk' : bad.why === 'error' ? 'Try again; if that doesn\'t help, delete speech recognition and download it again' : 'Check the microphone and try again'}</div>`
     : `<div class="title">${S.talkKey ? `Hold ${talkKeyName()} and talk` : 'Press and talk'}</div>
         <div class="sub wrap">${S.talkKey ? 'Let go, and the text appears where your cursor is. Tap the keys, and I listen hands-free until you go quiet' : 'The text stays here: copy it, give it to Claude or put it in a note'}</div>`;
@@ -224,27 +229,32 @@ function pageTalk() {
       ${!t && fix ? `<button class="cap" data-a="talk-fix">${fix[1]}</button>` : ''}
     </div>
     ${S.said.length ? `<div class="scroll tk-list">${S.said.map(talkRow).join('')}</div>` : `<div class="hint pad">${icon('info', 13)}Your latest phrases will be here, in memory only. The button above dictates right here</div>`}
+    ${replySet()}
     <div class="set tk-bug">${bugIcon(20, 'listen')}<span class="grow">Ask Claude out loud<small>hold your buddy, left of the island, or Ctrl + Alt + Space: let go, and your question is in the chat</small></span></div>
     <div class="set">${icon('keyboard', 18)}<span class="grow">Dictation key<small>${S.talkHot === false ? 'taken by another app, pick another one' : S.talkKey ? 'hold or tap · in any app' : 'start from here or from “Home”'}</small></span>${TALK_KEYS.map(([id, name]) => `<button class="cap small ${id === S.talkKey ? 'on' : ''}" data-a="talk-key" data-v="${id}">${name}</button>`).join('')}</div>
     <div class="set">${icon('drive', 18)}<span class="grow">Speech recognition on this PC<small>${talkSize()} MB on disk · 25 languages, no switching · sound is not saved</small></span><button class="cap small ${S.confirm === 'talk' ? 'ask' : ''}" data-a="talk-remove">${icon('trash', 14)}${S.confirm === 'talk' ? 'Really delete?' : 'Delete'}</button></div>`;
 }
 function talkRow(s) {
   const b = (a, ic, label) => `<button class="tab" data-a="${a}" data-v="${s.n}" aria-label="${label}" title="${label}">${icon(ic, 16)}</button>`;
-  return `<div class="tk-row"><div class="grow"><b>${esc(s.text)}</b><small>${msgAgo(s.at)}${s.why === '' ? ' · typed' : s.why === 'claude' ? ' · question for Claude' : TALK_WHY[s.why] ? ' · on the clipboard' : ''}</small></div>${b('talk-copy', S.talkCopied === s.n ? 'check' : 'copy', 'Copy')}${b('talk-claude', 'spark', 'Ask Claude')}${b('talk-note', 'edit', 'To note')}</div>`;
+  const when = `${msgAgo(s.at)}${s.why === '' ? ' · typed' : s.why === 'claude' ? ' · question for Claude' : TALK_WHY[s.why] ? ' · on the clipboard' : ''}`;
+  return `<div class="tk-row"><div class="grow"><b>${esc(s.text)}</b><small>${s.from ? `<i>${esc(s.from)}</i> · ` : ''}${when}</small></div>${b('talk-copy', S.talkCopied === s.n ? 'check' : 'copy', 'Copy')}${b('talk-claude', 'spark', 'Ask Claude')}${b('talk-note', 'edit', 'To note')}</div>`;
 }
-// Распознавания ещё нет: что это даст и кнопка «Скачать».
+// Распознавания ещё нет: что это даст и кнопка «Скачать». Пришли спросить Claude или ответить по-английски — рассказ про это.
 function talkFirst() {
-  const e = S.ears || {}, have = e.have || 0, size = e.size || TALK_SIZE, left = mbOf(size - have);
+  const e = S.ears || {}, w = S.wordsEn || {}, reply = S.talkWant === 'reply' || !!S.replyGet;
+  const [have, size] = reply ? loadSum(replyParts()) : [e.have || 0, e.size || TALK_SIZE], error = e.error || (reply && w.error);
   const fact = (ic, name, text) => `<div class="tile still tk-fact">${ic ? icon(ic, 20) : bugIcon(24, 'listen')}<b>${name}</b><small>${text}</small></div>`;
+  const [title, sub, ...facts] = reply ? ['Reply in English by voice', 'Speak Russian or Ukrainian, and English is typed into your Discord, Steam or browser chat. This PC listens and translates on its own, no internet, and sound is not saved',
+    ['keyboard', 'Hold and talk', `${replyKeyName()}: let go of the keys, and the English text is there`], ['chat', 'The way chats talk', 'Slang comes out as people really type it: “One more game”, “My bad”'], ['check', 'You press send', 'I never press Enter: read it, fix it and send']]
+    : [S.talkWant === 'ask' ? 'Ask me out loud' : 'Talk, and the text appears where your cursor is', `${S.talkWant === 'ask' ? 'Hold your buddy and talk: let go, and your question is in the Claude chat.' : 'In a chat, an email, a document, a search box: 25 languages, no switching.'} Your PC does the listening: no internet, no sound kept`,
+      ['keyboard', 'Hold and talk', `${TALK_KEYS[0][1]}: let go of the keys and the text is there`], ['mic', 'Or hands-free', 'tap the keys: phrases are typed as you go until you go quiet'], ['', 'Ask me', 'hold your buddy, left of the island: your question goes to the Claude chat']];
   const go = e.able === false ? `<div class="hint pad bad">${icon('info', 13)}This PC's processor has no AVX2, and dictation can't work without it</div>`
-    : e.busy ? `<div class="tk-get"><span>Downloading speech recognition: <b>${mbOf(have)}</b> of ${mbOf(size)} MB</span><div class="track"><i style="width:${(have / size * 100).toFixed(1)}%"></i></div></div><div class="buttons"><span class="hint grow">${icon('info', 13)}you can collapse the island: I'll tell you when it's ready</span><button class="cap" data-a="talk-hold">${icon('pause', 16)}Pause</button></div>`
-    : `${e.error ? `<div class="hint pad bad">${icon('info', 13)}Download failed: ${esc(e.error)}</div>` : ''}<div class="buttons"><button class="cap fill grow" data-a="talk-get">${icon('download', 16)}${have > 1e6 ? `Resume · ${left} MB left` : `Download · ${mbOf(size)} MB, just once`}</button></div>`;
+    : e.busy || (reply && w.busy) ? `<div class="tk-get"><span>${reply ? 'Downloading' : 'Downloading speech recognition'}: <b>${mbOf(have)}</b> of ${mbOf(size)} MB</span><div class="track"><i style="width:${(have / size * 100).toFixed(1)}%"></i></div></div><div class="buttons"><span class="hint grow">${icon('info', 13)}you can collapse the island: I'll tell you when it's ready</span><button class="cap" data-a="talk-hold">${icon('pause', 16)}Pause</button></div>`
+    : `${error ? `<div class="hint pad bad">${icon('info', 13)}Download failed: ${esc(error)}</div>` : ''}<div class="buttons"><button class="cap fill grow" data-a="${reply ? 'reply-get' : 'talk-get'}">${icon('download', 16)}${have > 1e6 ? `Resume · ${mbOf(size - have)} MB left` : `Download · ${mbOf(size)} MB, just once`}</button></div>`;
   return `
-    <div class="row"><div class="art tk-art">${icon('mic', 26)}</div><div class="grow"><div class="title">${S.askWant ? 'Ask me out loud' : 'Talk, and the text appears where your cursor is'}</div><div class="sub wrap">${S.askWant ? 'Hold your buddy and talk: let go, and your question is in the Claude chat.' : 'In a chat, an email, a document, a search box: 25 languages, no switching.'} Your PC does the listening: no internet, no sound kept</div></div></div>
+    <div class="row"><div class="art tk-art">${icon(reply ? 'translate' : 'mic', 26)}</div><div class="grow"><div class="title">${title}</div><div class="sub wrap">${sub}</div></div></div>
     <div class="tiles three">
-      ${fact('keyboard', 'Hold and talk', `${TALK_KEYS[0][1]}: let go of the keys and the text is there`)}
-      ${fact('mic', 'Or hands-free', 'tap the keys: phrases are typed as you go until you go quiet')}
-      ${fact('', 'Ask me', 'hold your buddy, left of the island: your question goes to the Claude chat')}
+      ${facts.map((x) => fact(...x)).join('')}
     </div>
     ${go}`;
 }
@@ -280,7 +290,7 @@ const TALK_ACTS = {
   'talk-stop': () => invoke('talk_stop'),
   'talk-fix': () => { const fix = S.talkBad && talkFix(S.talkBad.why); S.talkBad = null; if (fix) fix[2](); render(); },
   'talk-get': () => { S.ears = { ...S.ears, busy: true, error: '' }; render(); invoke('talk_get'); },
-  'talk-hold': () => invoke('talk_hold'),
+  'talk-hold': () => { S.replyGet = null; invoke('talk_hold'); },
   'talk-remove': () => {
     if (S.confirm !== 'talk') { S.confirm = 'talk'; render(); setTimeout(() => { if (S.confirm === 'talk') { S.confirm = null; render(); } }, 4000); return; }
     S.confirm = null;
