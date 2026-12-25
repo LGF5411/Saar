@@ -2,6 +2,7 @@
 //! нажмёшь ещё раз или не замолчишь. Всё на самом ПК: микрофон открыт, только пока слушают, звук и слова живут в памяти и никуда
 //! не уходят. Слух — отдельная программа (sys/src/voice.rs): запускается вместе с диктовкой, закрывается через полминуты после неё.
 //! Держат жучка или Ctrl+Alt+Пробел (0.47) — то же самое, но сказанное становится вопросом в чате Claude; отправляет его человек.
+//! Клавиша диктовки вместе с Shift (0.48) — ответ по-английски: говорят по-русски или по-украински, а печатается английский.
 use super::*;
 use saar_sys::voice::{able, joined, level, Ears, Heard, Phrases, Switch, Voice, EARS, RATE};
 use std::collections::VecDeque;
@@ -147,6 +148,8 @@ struct Talk {
     free: AtomicBool,
     stop: AtomicBool,
     goal: Goal,
+    /// Печатать по-английски.
+    english: bool,
 }
 
 /// Кого слушают прямо сейчас.
@@ -157,13 +160,15 @@ static TURN: (Mutex<u64>, Condvar) = (Mutex::new(1), Condvar::new());
 /// Куда напечатано за последние минуты: продолжение там же начнётся с пробела, даже если между фразами заглянули в другое окно.
 static LAST: Mutex<Vec<(isize, Instant)>> = Mutex::new(Vec::new());
 
-/// Клавиша диктовки нажата или отпущена.
-pub fn key(app: &AppHandle, down: bool) {
+/// Клавиша диктовки нажата или отпущена; `english` — вместе с Shift.
+pub fn key(app: &AppHandle, down: bool, english: bool) {
     let mut now = NOW.lock().unwrap();
     match now.as_ref() {
-        None if down => begin(app, &mut now, false, Goal::Cursor),
+        None if down => begin(app, &mut now, false, Goal::Cursor, english),
         // Вопрос для Claude эта клавиша не трогает: им правят жучок и Ctrl+Alt+Пробел.
         Some(talk) if matches!(talk.goal, Goal::Claude { .. }) => {}
+        // Держат одну клавишу диктовки, а задели другую: слушаем дальше.
+        Some(talk) if talk.english != english && !talk.free.load(Ordering::Relaxed) => {}
         // Без рук второе нажатие — конец. А держали клавишу — палец соскользнул и вернулся: слушаем ту же фразу дальше.
         Some(talk) if down => talk.stop.store(talk.free.load(Ordering::Relaxed), Ordering::Relaxed),
         Some(talk) if talk.goal == Goal::Cursor && !talk.free.load(Ordering::Relaxed) => {
@@ -182,7 +187,7 @@ pub fn key(app: &AppHandle, down: bool) {
 pub fn ask(app: &AppHandle, down: bool, mouse: bool) {
     let mut now = NOW.lock().unwrap();
     match now.as_ref() {
-        None if down => begin(app, &mut now, false, Goal::Claude { mouse }),
+        None if down => begin(app, &mut now, false, Goal::Claude { mouse }, false),
         Some(talk) if matches!(talk.goal, Goal::Claude { .. }) => talk.stop.store(!down, Ordering::Relaxed),
         _ => {}
     }
@@ -273,11 +278,11 @@ pub fn talk_ask(app: AppHandle, down: bool, mouse: bool) {
 
 /// Начать без рук: плитка «Диктовка» на «Главной» или большая кнопка на странице. Уже слушают — закончить.
 #[tauri::command]
-pub fn talk_start(app: AppHandle, page: bool) {
+pub fn talk_start(app: AppHandle, page: bool, english: Option<bool>) {
     let mut now = NOW.lock().unwrap();
     match now.as_ref() {
         Some(talk) => talk.stop.store(true, Ordering::Relaxed),
-        None => begin(&app, &mut now, true, if page { Goal::Page } else { Goal::Cursor }),
+        None => begin(&app, &mut now, true, if page { Goal::Page } else { Goal::Cursor }, english == Some(true)),
     }
 }
 
@@ -289,13 +294,14 @@ pub fn talk_stop() {
     }
 }
 
-fn begin(app: &AppHandle, now: &mut Option<Arc<Talk>>, free: bool, goal: Goal) {
+fn begin(app: &AppHandle, now: &mut Option<Arc<Talk>>, free: bool, goal: Goal, english: bool) {
     let talk = Arc::new(Talk {
         id: COUNT.fetch_add(1, Ordering::Relaxed) + 1,
         since: Instant::now(),
         free: AtomicBool::new(free),
         stop: AtomicBool::new(false),
         goal,
+        english,
     });
     *now = Some(talk.clone());
     let app = app.clone();
@@ -322,11 +328,43 @@ fn my_turn(id: u64) -> std::sync::MutexGuard<'static, u64> {
     turn
 }
 
-/// Событие «talk» для островка: state — on · free · text · write · done · off.
+/* ---------- ответ по-английски ---------- */
+
+/// Переводит страница островка (src/reply.js: язык чатов и движок Firefox): просьба — событие «talk-en», ответ — talk_said.
+static ASKED: Mutex<Vec<(u64, Sender<Result<String, String>>)>> = Mutex::new(Vec::new());
+/// Переводчик просыпается около секунды, а фразу переводит за сотую долю; не ответил и за столько — печатать нечего.
+const SLOW: Duration = Duration::from_secs(20);
+
+fn ask_english(app: &AppHandle, text: &str) -> Receiver<Result<String, String>> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let (back, answer) = channel();
+    let id = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+    let mut asked = ASKED.lock().unwrap();
+    // Чьего ответа уже никто не ждёт, тот и не нужен.
+    let old = asked.len().saturating_sub(7);
+    asked.drain(..old);
+    asked.push((id, back));
+    drop(asked);
+    let _ = app.emit_to("main", "talk-en", serde_json::json!({ "id": id, "text": text }));
+    answer
+}
+
+/// Страница перевела (text) или не смогла (error).
+#[tauri::command]
+pub fn talk_said(id: u64, text: Option<String>, error: Option<String>) {
+    let mut asked = ASKED.lock().unwrap();
+    if let Some(at) = asked.iter().position(|(n, _)| *n == id) {
+        let answer = text.filter(|t| !t.trim().is_empty()).ok_or_else(|| error.unwrap_or_default());
+        let _ = asked.remove(at).1.send(answer);
+    }
+}
+
+/// Событие «talk» для островка: state — on · free · text · write · english · done · off.
 fn tell(app: &AppHandle, talk: &Talk, state: &str, mut more: serde_json::Value) {
     more["id"] = talk.id.into();
     more["state"] = state.into();
     more["ask"] = matches!(talk.goal, Goal::Claude { .. }).into();
+    more["english"] = talk.english.into();
     let _ = app.emit_to("main", "talk", more);
 }
 
@@ -345,7 +383,7 @@ fn run(app: &AppHandle, talk: &Talk) {
     // Кончилась сама (микрофон пропал, слух не ответил): клавишу можно нажимать снова.
     talk.stop.store(true, Ordering::Relaxed);
     over(talk);
-    let Heads { mut said, waiting, mut voice, typed, window, secs, mut error } = match listened {
+    let Heads { mut said, waiting, mut voice, typed, mut english, window, secs, mut error, .. } = match listened {
         Ok(heads) => heads,
         Err(why) => {
             selftest(format!("talk off {why}"));
@@ -360,21 +398,45 @@ fn run(app: &AppHandle, talk: &Talk) {
             Err(e) => error = e,
         }
     }
-    let text = if typed > 0 { joined_long(&said[typed..]) } else { joined(&said) };
-    let took = since.elapsed().as_millis();
+    let mut text = if typed > 0 { joined_long(&said[typed..]) } else { joined(&said) };
+    let (took, all) = (since.elapsed().as_millis(), joined(&said));
     if text.is_empty() {
         // Без рук всё уже напечатано по ходу; иначе — не расслышал.
         let why = if typed > 0 { "said" } else if error.is_empty() { "silence" } else { "error" };
         selftest(format!("talk off {why} secs={secs:.1} {error}"));
-        return tell(app, talk, "off", serde_json::json!({ "why": why, "error": error, "text": joined(&said) }));
+        let more = if talk.english { serde_json::json!({ "text": joined_long(&english), "from": all }) } else { serde_json::json!({ "text": all }) };
+        return tell(app, talk, "off", with(more, serde_json::json!({ "why": why, "error": error })));
+    }
+    // По-английски: сначала перевести. Не вышло — в буфер ложится то, что сказано.
+    let mut lost = false;
+    if talk.english {
+        tell(app, talk, "english", serde_json::json!({}));
+        match ask_english(app, &text).recv_timeout(SLOW).unwrap_or_else(|_| Err(say!("переводчик молчит", "no answer from the translator"))) {
+            Ok(said) => text = said,
+            Err(e) => (lost, error) = (true, e),
+        }
     }
     let why = match talk.goal {
+        _ if lost => {
+            own_clip(|| saar_sys::set_clipboard_text(&text));
+            "words"
+        }
         Goal::Cursor => put(app, talk.id, window, &text),
         Goal::Page => "page",
         Goal::Claude { .. } => "claude",
     };
-    selftest(format!("talk done secs={secs:.1} took={took} put={} text={text}", if why.is_empty() { "typed" } else { why }));
-    tell(app, talk, "done", serde_json::json!({ "text": if typed > 0 { joined(&said) } else { text }, "why": why }));
+    selftest(format!("talk done secs={secs:.1} took={took} put={} text={text}{}", if why.is_empty() { "typed" } else { why }, if talk.english { format!(" from={all} {error}") } else { String::new() }));
+    english.push(text.clone());
+    let more = if talk.english && !lost { serde_json::json!({ "text": joined_long(&english), "from": all }) } else { serde_json::json!({ "text": if typed > 0 { all } else { text } }) };
+    tell(app, talk, "done", with(more, serde_json::json!({ "why": why, "error": error })));
+}
+
+/// Два набора полей в одном событии.
+fn with(mut one: serde_json::Value, two: serde_json::Value) -> serde_json::Value {
+    if let (Some(one), serde_json::Value::Object(two)) = (one.as_object_mut(), two) {
+        one.extend(two);
+    }
+    one
 }
 
 /// Что осталось после того, как перестали слушать.
@@ -385,6 +447,9 @@ struct Heads {
     voice: Voice,
     /// Сколько фраз уже напечатано (без рук — по ходу).
     typed: usize,
+    /// Ответ по-английски: что напечатано — и перевод, которого ждём (вместе с этой фразой их будет столько).
+    english: Vec<String>,
+    words: Option<(usize, Receiver<Result<String, String>>)>,
     /// Окно, в котором был курсор.
     window: isize,
     secs: f32,
@@ -406,7 +471,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
     tell(app, talk, "on", serde_json::json!({ "free": talk.free.load(Ordering::Relaxed), "page": talk.goal == Goal::Page }));
     let in_game = app.state::<Shared>().game.lock().unwrap().is_some();
     let mut phrases = Phrases::new(0.7, 20.0);
-    let mut heads = Heads { said: Vec::new(), waiting: VecDeque::new(), voice: Voice::new(saar_sys::lang::english()), typed: 0, window: 0, secs: 0.0, error: String::new() };
+    let mut heads = Heads { said: Vec::new(), waiting: VecDeque::new(), voice: Voice::new(saar_sys::lang::english()), typed: 0, english: Vec::new(), words: None, window: 0, secs: 0.0, error: String::new() };
     let (mut new, mut samples) = (Vec::new(), 0usize);
     // Догадка: что уже сказано, не дожидаясь паузы. (ответ, по скольким отсчётам, их громкость, когда спросили)
     let mut asked: Option<(Receiver<Answer>, usize, f32, Instant)> = None;
@@ -478,13 +543,30 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
         // Без рук фразы ложатся сразу, как договорены.
         let free = talk.free.load(Ordering::Relaxed);
         if free && talk.goal == Goal::Cursor && heads.said.len() > heads.typed && *TURN.0.lock().unwrap() >= talk.id && saar_sys::keys_free() {
-            let text = joined_long(&heads.said[heads.typed..]);
-            if text.is_empty() || put(app, talk.id, saar_sys::foreground_window(), &text).is_empty() {
-                heads.typed = heads.said.len();
+            let (upto, text) = (heads.said.len(), joined_long(&heads.said[heads.typed..]));
+            // По-английски — за переводом приходим, когда он готов: слушать тем временем не перестаём. Не вышел — None.
+            let ready = if talk.english && !text.is_empty() {
+                let (upto, answer) = heads.words.get_or_insert_with(|| (upto, ask_english(app, &text)));
+                match (*upto, answer.try_recv()) {
+                    (_, Err(TryRecvError::Empty)) => None,
+                    (upto, said) => {
+                        heads.words = None;
+                        Some((upto, said.ok().and_then(Result::ok)))
+                    }
+                }
             } else {
-                // Печатать некуда: дослушать, а всё сказанное отдать целиком.
-                heads.typed = 0;
-                talk.stop.store(true, Ordering::Relaxed);
+                Some((upto, Some(text)))
+            };
+            if let Some((upto, text)) = ready {
+                if text.as_ref().is_some_and(|text| text.is_empty() || put(app, talk.id, saar_sys::foreground_window(), text).is_empty()) {
+                    heads.typed = upto;
+                    heads.english.extend(text);
+                } else {
+                    // Печатать некуда: дослушать, а всё сказанное отдать целиком.
+                    heads.typed = 0;
+                    heads.english.clear();
+                    talk.stop.store(true, Ordering::Relaxed);
+                }
             }
         }
         if talk.since.elapsed() > LONGEST || free && voice_at.elapsed() > HUSH || talk.goal == (Goal::Claude { mouse: true }) && !saar_sys::mouse_held() {
@@ -547,7 +629,7 @@ static GETTING: AtomicBool = AtomicBool::new(false);
 static GET_STOP: AtomicBool = AtomicBool::new(false);
 
 /// Клавиши на выбор: имя — как в «Настройках» островка.
-const KEYS: [(&str, &str); 2] = [("ctrl+alt+d", "ctrl+alt+d"), ("f8", "f8")];
+const KEYS: [&str; 2] = ["ctrl+alt+d", "f8"];
 
 #[tauri::command(async)]
 pub fn talk_state(app: AppHandle) -> serde_json::Value {
@@ -616,23 +698,25 @@ pub fn talk_remove(app: AppHandle) {
     }
 }
 
-/// Какой клавишей диктовать ("" — никакой). Ответ — работает ли она: её могла занять другая программа.
+/// Какой клавишей диктовать ("" — никакой); `english` — она же с Shift, ответ по-английски. Ответ — работает ли она: её могла
+/// занять другая программа.
 #[tauri::command]
-pub fn talk_key(app: AppHandle, key: String) -> bool {
+pub fn talk_key(app: AppHandle, key: String, english: Option<bool>) -> bool {
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
     if app.try_state::<tauri_plugin_global_shortcut::GlobalShortcut<tauri::Wry>>().is_none() {
         return false;
     }
     let all = app.global_shortcut();
     let mut works = false;
-    for (name, keys) in KEYS {
-        let on = all.is_registered(keys);
+    for name in KEYS {
+        let keys = if english == Some(true) { format!("shift+{name}") } else { name.to_string() };
+        let on = all.is_registered(keys.as_str());
         if name == key {
-            let ok = on || all.register(keys).is_ok();
+            let ok = on || all.register(keys.as_str()).is_ok();
             selftest(format!("hotkey talk {keys} {}", if ok { "ok" } else { "busy" }));
             works = ok;
         } else if on {
-            let _ = all.unregister(keys);
+            let _ = all.unregister(keys.as_str());
         }
     }
     works

@@ -1819,43 +1819,57 @@ fn live_stop(app: AppHandle) {
 
 /* ---------- переводчик на самом ПК ---------- */
 
-/// Модель Mozilla (та же, что у Firefox): скачивается один раз и только по его нажатию, дальше перевод идёт без интернета.
+/// Модели Mozilla (те же, что у Firefox): скачиваются один раз и только по нажатию, дальше перевод идёт без интернета.
 /// Сам движок работает в странице островка (src/tr/worker.js) — файлы модели он получает отсюда.
-static WORDS_BUSY: AtomicBool = AtomicBool::new(false);
-use saar_sys::model::EN_RU;
+use saar_sys::model::{Model, EN_RU, TO_EN};
+
+/// Куда переводят: на русский — субтитры и живой перевод, на английский («en») — ответ по-английски.
+struct Words {
+    model: &'static Model,
+    busy: AtomicBool,
+    /// Как идёт скачивание: { state: "get" | "ready" | "error" | "none", pct, error }.
+    event: &'static str,
+}
+static WORDS: [Words; 2] = [Words { model: &EN_RU, busy: AtomicBool::new(false), event: "words" }, Words { model: &TO_EN, busy: AtomicBool::new(false), event: "words-en" }];
+
+fn words_to(to: Option<String>) -> &'static Words {
+    &WORDS[usize::from(to.as_deref() == Some("en"))]
+}
 
 fn words_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     app.path().app_local_data_dir().map(|d| d.join("words")).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
-fn words_state(app: AppHandle) -> serde_json::Value {
-    let ready = words_dir(&app).is_ok_and(|dir| EN_RU.ready(&dir));
-    serde_json::json!({ "ready": ready, "busy": WORDS_BUSY.load(Ordering::Relaxed), "size": EN_RU.size() })
+fn words_state(app: AppHandle, to: Option<String>) -> serde_json::Value {
+    let w = words_to(to);
+    let ready = words_dir(&app).is_ok_and(|dir| w.model.ready(&dir));
+    serde_json::json!({ "ready": ready, "busy": w.busy.load(Ordering::Relaxed), "size": w.model.size() })
 }
 
-/// Скачать модель. Как идёт — событие «words»: { state: "get" | "ready" | "error", pct, error }.
+/// Скачать модель. Как идёт — событием (Words::event).
 #[tauri::command]
-fn words_get(app: AppHandle) {
-    if WORDS_BUSY.swap(true, Ordering::Relaxed) {
+fn words_get(app: AppHandle, to: Option<String>) {
+    let w = words_to(to);
+    if w.busy.swap(true, Ordering::Relaxed) {
         return;
     }
     std::thread::spawn(move || {
         let mut shown = u64::MAX;
         let got = words_dir(&app).and_then(|dir| {
             let tell = |n: u64| {
-                let pct = (n * 100 / EN_RU.size()).min(100);
+                let pct = (n * 100 / w.model.size()).min(100);
                 if pct != shown {
                     shown = pct;
-                    let _ = app.emit("words", serde_json::json!({ "state": "get", "pct": pct }));
+                    let _ = app.emit(w.event, serde_json::json!({ "state": "get", "pct": pct }));
                 }
                 true
             };
-            EN_RU.download(&dir, tell)
+            w.model.download(&dir, tell)
         });
-        WORDS_BUSY.store(false, Ordering::Relaxed);
-        selftest(format!("words get {}", got.as_ref().map_or_else(|e| e.as_str(), |_| "ready")));
-        let _ = app.emit("words", match got {
+        w.busy.store(false, Ordering::Relaxed);
+        selftest(format!("{} get {}", w.event, got.as_ref().map_or_else(|e| e.as_str(), |_| "ready")));
+        let _ = app.emit(w.event, match got {
             Ok(()) => serde_json::json!({ "state": "ready" }),
             Err(error) => serde_json::json!({ "state": "error", "error": error }),
         });
@@ -1864,8 +1878,8 @@ fn words_get(app: AppHandle) {
 
 /// Файл модели целиком, как есть (без перевода в текст: это десятки мегабайт).
 #[tauri::command(async)]
-fn words_piece(app: AppHandle, index: usize) -> Result<tauri::ipc::Response, String> {
-    EN_RU.piece(&words_dir(&app)?, index).map(tauri::ipc::Response::new)
+fn words_piece(app: AppHandle, index: usize, to: Option<String>) -> Result<tauri::ipc::Response, String> {
+    words_to(to).model.piece(&words_dir(&app)?, index).map(tauri::ipc::Response::new)
 }
 
 /// Переводчик проснулся и сказал первое слово. Почти вся память, что ушла на загрузку, ему больше не нужна: из 420 МБ
@@ -1877,13 +1891,14 @@ fn words_warm() {
     selftest(format!("words let go processes={done}/{} memory={before} MB", own.len()));
 }
 
-/// Удалить скачанное (кнопка в «Настройках»).
+/// Удалить скачанное.
 #[tauri::command(async)]
-fn words_remove(app: AppHandle) {
+fn words_remove(app: AppHandle, to: Option<String>) {
+    let w = words_to(to);
     if let Ok(dir) = words_dir(&app) {
-        EN_RU.remove(&dir);
+        w.model.remove(&dir);
     }
-    let _ = app.emit("words", serde_json::json!({ "state": "none" }));
+    let _ = app.emit(w.event, serde_json::json!({ "state": "none" }));
 }
 
 /* ---------- чтение английского ---------- */
@@ -4202,7 +4217,7 @@ pub fn run() {
             places::places_look,
             places::places_go, places::places_back,
             seek::files_find, seek::files_close,
-            talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop, talk::talk_ask, talk::ask_put,
+            talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop, talk::talk_ask, talk::talk_said, talk::ask_put,
             hear::hear_set, hear::hear_start,
             cs::cs_state, cs::cs_connect, cs::cs_off, cs::cs_open, cs::cs_forget, peek
         ])
@@ -4249,7 +4264,11 @@ pub fn run() {
                     let down = event.state == ShortcutState::Pressed;
                     // Диктовка: важно и нажать, и отпустить.
                     if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyD) || shortcut.matches(Modifiers::empty(), Code::F8) {
-                        return talk::key(app, down);
+                        return talk::key(app, down, false);
+                    }
+                    // Она же с Shift — ответ по-английски.
+                    if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT, Code::KeyD) || shortcut.matches(Modifiers::SHIFT, Code::F8) {
+                        return talk::key(app, down, true);
                     }
                     // Claude: нажали — открыть или закрыть, держат — спросить голосом.
                     if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {
