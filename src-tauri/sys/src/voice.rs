@@ -186,11 +186,14 @@ pub fn level(sound: &[f32]) -> f32 {
 
 /// На столько тише голоса — уже не слова. Шёпот после обычной речи тише её децибел на двадцать.
 const FAINT: f32 = 24.0;
-/// Так модель пишет вздох, смешок и шорох.
-const SIGHS: [&str; 10] = ["ha", "haha", "hm", "hmm", "huh", "mm", "mhm", "uh", "um", "yeah"];
+/// Но в шорохе модель находит слово-другое. Столько слов подряд — речь, пусть и тихая: перед ней громко кашлянули или стукнули.
+const SPEECH: usize = 4;
+/// Так модель пишет вздох, смешок и шорох. Буквы подряд — одной: «Ooh», «HAHHHH».
+const SIGHS: [&str; 12] = ["ah", "ha", "hah", "haha", "hm", "huh", "m", "mhm", "oh", "uh", "um", "yeah"];
 
 /// Чей голос в этой диктовке: как громко и на каком языке. Модель умеет находить слова и в шорохе: в полутора секундах
 /// почти тишины после русской фразы она услышала «Ha ha ha», а в тихих кусках записей — «Yeah.» (23.12).
+#[derive(Clone)]
 pub struct Voice {
     level: Option<f32>,
     english: bool,
@@ -204,9 +207,14 @@ impl Voice {
 
     /// Текст, услышанный в куске такой громкости. Пусто — это были не слова.
     pub fn sift(&mut self, level: f32, text: String) -> String {
-        let faint = self.level.is_some_and(|voice| level < voice - FAINT);
-        let mut words = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty());
-        let sigh = !self.english && words.all(|word| SIGHS.contains(&word.to_lowercase().as_str()));
+        let short = |word: &str| {
+            let mut letters: Vec<char> = word.to_lowercase().chars().collect();
+            letters.dedup();
+            letters.into_iter().collect::<String>()
+        };
+        let words: Vec<String> = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(short).collect();
+        let faint = words.len() < SPEECH && self.level.is_some_and(|voice| level < voice - FAINT);
+        let sigh = !self.english && words.iter().all(|word| SIGHS.contains(&word.as_str()));
         if text.is_empty() || faint || sigh {
             return String::new();
         }
@@ -531,8 +539,13 @@ mod tests {
         assert!(!said(&mut v, -40.0, "Yeah.") && !said(&mut v, -40.0, "Mm-hmm."), "вздох до первого слова");
         assert!(said(&mut v, -31.0, "Во всех научных вопросах") && said(&mut v, -50.0, "шёпотом тоже"));
         assert!(!said(&mut v, -30.0, "Ha ha ha") && !said(&mut v, -30.0, ""));
+        assert!(!said(&mut v, -15.0, "Ooh.") && !said(&mut v, -15.0, "HAHHHHH") && said(&mut v.clone(), -31.0, "Oh no"), "кашель и хвост чужого слова");
         // Хвост записи после фразы: на 36 дБ тише голоса.
         assert!(said(&mut v, -31.0, "были приняты взгляды Аристотеля.") && !said(&mut v, -67.0, "потеря"));
+        // Перед диктовкой громко стукнули, и в стуке послышалось слово: целая фраза обычным голосом — всё равно речь (25.12).
+        let mut knocked = Voice::new(false);
+        assert!(said(&mut knocked, -14.0, "Sorry.") && said(&mut knocked, -55.0, "In some areas, boiling water for a minute is enough"));
+        assert!(said(&mut knocked, -58.0, "и дальше") && !said(&mut knocked, -80.0, "Yeah. Ha."), "теперь голос — этот");
         // Перешёл на английский: теперь «Yeah» — ответ, а не вздох.
         assert!(said(&mut v, -31.0, "In some areas") && said(&mut v, -33.0, "Yeah."));
         assert!(said(&mut Voice::new(true), -33.0, "Yeah."));

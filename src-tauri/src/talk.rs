@@ -391,7 +391,7 @@ fn run(app: &AppHandle, talk: &Talk) {
     // Кончилась сама (микрофон пропал, слух не ответил): клавишу можно нажимать снова.
     talk.stop.store(true, Ordering::Relaxed);
     over(talk);
-    let Heads { mut said, waiting, mut voice, typed, mut english, window, secs, mut error, .. } = match listened {
+    let mut heads = match listened {
         Ok(heads) => heads,
         Err(why) => {
             selftest(format!("talk off {why}"));
@@ -400,12 +400,13 @@ fn run(app: &AppHandle, talk: &Talk) {
     };
     tell(app, talk, "write", serde_json::json!({}));
     let since = Instant::now();
-    for (answer, level) in &waiting {
-        match wait(answer) {
-            Ok(heard) => said.push(voice.sift(*level, heard.text)),
-            Err(e) => error = e,
+    for (answer, level) in std::mem::take(&mut heads.waiting) {
+        match wait(&answer) {
+            Ok(heard) => heads.hear(level, heard.text),
+            Err(e) => heads.error = e,
         }
     }
+    let Heads { said, typed, mut english, window, secs, mut error, .. } = heads;
     let mut text = if typed > 0 { joined_long(&said[typed..]) } else { joined(&said) };
     let (took, all) = (since.elapsed().as_millis(), joined(&said));
     if text.is_empty() {
@@ -465,6 +466,15 @@ struct Heads {
     error: String,
 }
 
+impl Heads {
+    /// Фраза договорена: вот её слова — или ничего, если это был вздох, стук или шорох.
+    fn hear(&mut self, level: f32, text: String) {
+        let phrase = self.voice.sift(level, text.clone());
+        selftest(format!("talk heard level={level:.0} words={} text={text}", !phrase.is_empty()));
+        self.said.push(phrase);
+    }
+}
+
 fn joined_long(phrases: &[String]) -> String {
     phrases.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ")
 }
@@ -484,6 +494,8 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
     // Догадка: что уже сказано, не дожидаясь паузы. (ответ, по скольким отсчётам, их громкость, когда спросили)
     let mut asked: Option<(Receiver<Answer>, usize, f32, Instant)> = None;
     let (mut guess, mut guessed, mut full) = (String::new(), 0usize, false);
+    // Что она услышала на самом деле и как громко. Голосу по догадке не учимся: в кашле ей чудится слово, которого во фразе потом нет.
+    let mut raw = (0f32, String::new());
     // В игре процессор нужнее игре, а медленный ПК не успеет — тогда без догадок.
     let mut guessing = !in_game;
     let mut shown = String::new();
@@ -501,7 +513,8 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
         let ended = lost || stop_at.is_some_and(|at| at.elapsed() >= TAIL) && over(talk);
         while let Some(phrase) = phrases.take().or_else(|| if ended { phrases.finish() } else { None }) {
             if known && guessed > 0 && heads.waiting.is_empty() {
-                heads.said.push(std::mem::take(&mut guess));
+                let (level, text) = std::mem::take(&mut raw);
+                heads.hear(level, text);
             } else {
                 let level = level(&phrase);
                 heads.waiting.push_back((hear_all(app, phrase), level));
@@ -513,7 +526,10 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
         // Готовые фразы — по порядку.
         while let Some((answer, level)) = heads.waiting.front() {
             match answer.try_recv() {
-                Ok(Ok(heard)) => heads.said.push(heads.voice.sift(*level, heard.text)),
+                Ok(Ok(heard)) => {
+                    let level = *level;
+                    heads.hear(level, heard.text)
+                }
                 Ok(Err(e)) => heads.error = e,
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {}
@@ -523,7 +539,9 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
         if let Some((answer, len, level, at)) = &asked {
             match answer.try_recv() {
                 Ok(Ok(heard)) => {
-                    (full, guess, guessed) = (heard.full(*len) && !heard.missed(), heads.voice.sift(*level, heard.text), *len);
+                    (full, guessed) = (heard.full(*len) && !heard.missed(), *len);
+                    guess = heads.voice.clone().sift(*level, heard.text.clone());
+                    raw = (*level, heard.text);
                     guessing = at.elapsed() < Duration::from_millis(1200) || heads.said.is_empty();
                     asked = None;
                 }
