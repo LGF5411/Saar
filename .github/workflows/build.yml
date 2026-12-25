@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: "Что проверить: full — полная проверка, 20 машин (раскладка — .github/plan.sh). Правка одной функции — только её часть, на обеих Windows: tr. Несколько подряд на одной машине: tr+line. Списком, каждая на своей: [\"tr\",\"line\"]. Части: base — островок, музыка, «Главная»; tools — буфер, заметки, таймер; screen — снимки экрана; shelf — полка; rec — запись экрана; line — строка и капля; find — файлы в строке; seats — рабочие места; tr — перевод с экрана; game — игровая строка; day — утро и вечер; talk — диктовка живой речью (со звуковой картой); ask — спросить Claude голосом (тоже); hear — перевод на слух (тоже); signs — индикаторы, загрузки, сообщения; update — обновление; drop — капля с действиями; scenes — сценарии; free — раздачи игр; ny — Новый год; phone — телефон; mark — пометки; live — живой перевод; coach — советы для игр; modes — режимы; lang — первый запуск, знакомство и английский язык; quick — строка в другой раскладке. Только отдельно: light и lightgame — память и процессор; mix — звук по программам; video — живой перевод в браузере; ru — Windows на русском; read — чтение снимков; rehearsal — репетиция выпуска"
+        description: "Что проверить: full — полная проверка, 20 машин (раскладка — .github/plan.sh). Правка одной функции — только её часть, на обеих Windows: tr. Несколько подряд на одной машине: tr+line. Списком, каждая на своей: [\"tr\",\"line\"]. Части: base — островок, музыка, «Главная»; tools — буфер, заметки, таймер; screen — снимки экрана; shelf — полка; rec — запись экрана; line — строка и капля; find — файлы в строке; seats — рабочие места; tr — перевод с экрана; game — игровая строка; day — утро и вечер; talk — диктовка живой речью (со звуковой картой); ask — спросить Claude голосом (тоже); hear — перевод на слух (тоже); gist — конспект видео (тоже); signs — индикаторы, загрузки, сообщения; update — обновление; drop — капля с действиями; scenes — сценарии; free — раздачи игр; ny — Новый год; phone — телефон; mark — пометки; live — живой перевод; coach — советы для игр; modes — режимы; lang — первый запуск, знакомство и английский язык; quick — строка в другой раскладке. Только отдельно: light и lightgame — память и процессор; mix — звук по программам; video — живой перевод в браузере; ru — Windows на русском; read — чтение снимков; rehearsal — репетиция выпуска"
         default: full
       os:
         description: "both — обе Windows сразу; windows-2022 — та же база, что у Windows 10; windows-latest — Windows 11. Для full не нужно"
@@ -121,7 +121,7 @@ jobs:
           github-token: ${{ github.token }}
       # Звук по программам и созвон: на машине GitHub звуковой карты нет — ставим виртуальную (сторонний драйвер; прав на запись у частей нет).
       - name: Звуковая карта
-        if: contains(matrix.part, 'mix') || contains(matrix.part, 'talk') || contains(matrix.part, 'ask') || contains(matrix.part, 'hear') || contains(matrix.part, 'reply')
+        if: contains(matrix.part, 'mix') || contains(matrix.part, 'talk') || contains(matrix.part, 'ask') || contains(matrix.part, 'hear') || contains(matrix.part, 'reply') || contains(matrix.part, 'gist')
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force shots | Out-Null

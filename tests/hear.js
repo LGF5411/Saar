@@ -51,7 +51,7 @@ module.exports = ({ open, check }) => {
     },
     async over() {
       const p = await world(); await on(p); await p.w(() => { W.emit('live-off'); W.emit('hear-over', { why: 'quiet' }); }); await wait(p, 400); check('давно тихо — сказал и выключился', /20 минут без английской речи/.test(await cap(p)), await cap(p));
-      await p.w(() => { S.toast = null; setMode('open'); go('subs'); }); await wait(p, 400); await p.w(() => W.emit('hear-over', { why: 'none' })); await wait(p, 300); check('нет колонок — на странице', /нет колонок и наушников/.test(await card(p)), await card(p));
+      await p.w(() => { S.toast = null; setMode('open'); go('subs'); }); await wait(p, 400); await p.w(() => W.emit('hear-over', { why: 'none' })); await wait(p, 300); check('нет колонок — на странице', /ни колонок, ни наушников/.test(await card(p)), await card(p));
       await p.w(() => W.emit('hear-over', { why: 'error', error: 'программа закрылась <1>' })); await wait(p, 300); check('сломалось — почему', /Распознавание не ответило: программа закрылась <1>/.test(await card(p)), await card(p));
     },
     async ask() {

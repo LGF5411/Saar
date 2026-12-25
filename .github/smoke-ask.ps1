@@ -33,7 +33,7 @@ function AskBug($what, $at, $shot = '') {
     # Занятая машина начинает играть с задержкой: отпустить жучка точно после конца записи.
     $secs = ((Get-Item "$speech\$what.wav").Length - 44) / 32000; $clock = [Diagnostics.Stopwatch]::StartNew(); [Snd]::Start("$speech\$what.wav") | Out-Null
     Start-Sleep -Milliseconds ([int]($secs * 700)); Shot $shot; while ($clock.Elapsed.TotalSeconds -lt $secs + 0.8) { Start-Sleep -Milliseconds 50 }
-  } else { [Snd]::Play("$speech\$what.wav") | Out-Null }
+  } else { Play-Wav $what }
   Start-Sleep -Milliseconds 200; LetGo; Ended
 }
 function Heard($what, $line) {
@@ -70,10 +70,10 @@ $line = AskBug 'ru-2' @(($cx - 163), 64) "406-ask-window"; Heard 'ru-2' $line; $
 Say "$(LastLog '^ask put') | $now"; Must 'с жучка на окне — туда же, через пробел' ($now -eq "$was $(LogText $line)"); $was = $now
 # С клавиатуры, когда впереди другая программа.
 Start-Sleep 4; [M]::SetCursorPos(90, 600) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1
-LogMark; Press $ctrlAltSpace; Start-Sleep -Milliseconds 1300; [Snd]::Play("$speech\ru-3.wav") | Out-Null; Start-Sleep -Milliseconds 200; Release $ctrlAltSpace; $line = Ended; Heard 'ru-3' $line; $now = InChat; Shot "407-ask-keys"
+LogMark; Press $ctrlAltSpace; Start-Sleep -Milliseconds 1300; Play-Wav 'ru-3'; Start-Sleep -Milliseconds 200; Release $ctrlAltSpace; $line = Ended; Heard 'ru-3' $line; $now = InChat; Shot "407-ask-keys"
 Say "$(LastLog '^ask put') | $now"; Must 'Ctrl+Alt+Пробел — в то же поле' ($now -eq "$was $(LogText $line)")
 # Мышь отпустили мимо островка: Saar заметил это сам.
-Start-Sleep 4; $was = $now; Grab (Pos 'claude'); Start-Sleep -Milliseconds 1200; [M]::SetCursorPos(60, 560) | Out-Null; [Snd]::Play("$speech\ru-2.wav") | Out-Null; LetGo; $sw = [Diagnostics.Stopwatch]::StartNew(); $line = Ended; Heard 'ru-2' $line
+Start-Sleep 4; $was = $now; Grab (Pos 'claude'); Start-Sleep -Milliseconds 1200; [M]::SetCursorPos(60, 560) | Out-Null; Play-Wav 'ru-2'; LetGo; $sw = [Diagnostics.Stopwatch]::StartNew(); $line = Ended; Heard 'ru-2' $line
 $now = InChat; Say "отпустили мимо: через $([int]$sw.Elapsed.TotalSeconds) с | $now"; Must 'отпустили мимо — вопрос не потерялся' ($now -eq "$was $(LogText $line)")
 Must 'Enter не нажат' (-not (Select-String -Path $chat -Pattern '^/sent' -Quiet))
 

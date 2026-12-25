@@ -37,7 +37,9 @@ function earsEvent(p) {
     e.ready = true;
     talkHot();
     if (S.hearGet || S.replyGet) { hearGot(); replyGot(); }
-    else if (!(S.mode === 'open' && S.page === 'talk')) notify('talk', 'mic', S.talkWant === 'ask' ? 'Your buddy is listening' : 'Dictation is ready', S.talkWant === 'ask' ? 'Hold it and talk: your question lands in the chat' : S.talkKey ? `Hold ${talkKeyName()} and talk` : 'Open “Notes” → “Dictation”', 10 * 60e3, true);
+    else if (S.mode === 'open' && (S.page === 'talk' || S.page === 'gist')) { /* страница сама станет готовой */ }
+    else if (S.talkWant === 'gist') notify('talk', 'gist', 'Ready to take notes', 'Play a video and press Notes → Video notes', 10 * 60e3, true);
+    else notify('talk', 'mic', S.talkWant === 'ask' ? 'Your buddy is listening' : 'Dictation is ready', S.talkWant === 'ask' ? 'Hold it and talk: your question lands in the chat' : S.talkKey ? `Hold ${talkKeyName()} and talk` : 'Open “Notes” → “Dictation”', 10 * 60e3, true);
   }
   render();
 }
@@ -241,22 +243,26 @@ function talkRow(s) {
 }
 // Распознавания ещё нет: что это даст и кнопка «Скачать». Пришли спросить Claude или ответить по-английски — рассказ про это.
 function talkFirst() {
-  const e = S.ears || {}, w = S.wordsEn || {}, reply = S.talkWant === 'reply' || !!S.replyGet;
-  const [have, size] = reply ? loadSum(replyParts()) : [e.have || 0, e.size || TALK_SIZE], error = e.error || (reply && w.error);
+  const reply = S.talkWant === 'reply' || !!S.replyGet;
   const fact = (ic, name, text) => `<div class="tile still tk-fact">${ic ? icon(ic, 20) : bugIcon(24, 'listen')}<b>${name}</b><small>${text}</small></div>`;
   const [title, sub, ...facts] = reply ? ['Reply in English by voice', 'Speak Russian or Ukrainian, and English is typed into your Discord, Steam or browser chat. This PC listens and translates on its own, no internet, and sound is not saved',
     ['keyboard', 'Hold and talk', `${replyKeyName()}: let go of the keys, and the English text is there`], ['chat', 'The way chats talk', 'Slang comes out as people really type it: “One more game”, “My bad”'], ['check', 'You press send', 'I never press Enter: read it, fix it and send']]
     : [S.talkWant === 'ask' ? 'Ask me out loud' : 'Talk, and the text appears where your cursor is', `${S.talkWant === 'ask' ? 'Hold your buddy and talk: let go, and your question is in the Claude chat.' : 'In a chat, an email, a document, a search box: 25 languages, no switching.'} Your PC does the listening: no internet, no sound kept`,
       ['keyboard', 'Hold and talk', `${TALK_KEYS[0][1]}: let go of the keys and the text is there`], ['mic', 'Or hands-free', 'tap the keys: phrases are typed as you go until you go quiet'], ['', 'Ask me', 'hold your buddy, left of the island: your question goes to the Claude chat']];
-  const go = e.able === false ? `<div class="hint pad bad">${icon('info', 13)}This PC's processor has no AVX2, and dictation can't work without it</div>`
-    : e.busy || (reply && w.busy) ? `<div class="tk-get"><span>${reply ? 'Downloading' : 'Downloading speech recognition'}: <b>${mbOf(have)}</b> of ${mbOf(size)} MB</span><div class="track"><i style="width:${(have / size * 100).toFixed(1)}%"></i></div></div><div class="buttons"><span class="hint grow">${icon('info', 13)}you can collapse the island: I'll tell you when it's ready</span><button class="cap" data-a="talk-hold">${icon('pause', 16)}Pause</button></div>`
-    : `${error ? `<div class="hint pad bad">${icon('info', 13)}Download failed: ${esc(error)}</div>` : ''}<div class="buttons"><button class="cap fill grow" data-a="${reply ? 'reply-get' : 'talk-get'}">${icon('download', 16)}${have > 1e6 ? `Resume · ${mbOf(size - have)} MB left` : `Download · ${mbOf(size)} MB, just once`}</button></div>`;
   return `
     <div class="row"><div class="art tk-art">${icon(reply ? 'translate' : 'mic', 26)}</div><div class="grow"><div class="title">${title}</div><div class="sub wrap">${sub}</div></div></div>
     <div class="tiles three">
       ${facts.map((x) => fact(...x)).join('')}
     </div>
-    ${go}`;
+    ${talkLoad(reply ? 'reply' : 'talk')}`;
+}
+// Скачать распознавание и как оно качается: одно и то же у диктовки, ответа по-английски и конспекта (what: talk, reply, gist).
+function talkLoad(what) {
+  const e = S.ears || {}, w = S.wordsEn || {}, reply = what === 'reply';
+  const [have, size] = reply ? loadSum(replyParts()) : [e.have || 0, e.size || TALK_SIZE], error = e.error || (reply && w.error);
+  return e.able === false ? `<div class="hint pad bad">${icon('info', 13)}This PC's processor lacks AVX2, and speech recognition won't work without it</div>`
+    : e.busy || (reply && w.busy) ? `<div class="tk-get"><span>${reply ? 'Downloading' : 'Downloading speech recognition'}: <b>${mbOf(have)}</b> of ${mbOf(size)} MB</span><div class="track"><i style="width:${(have / size * 100).toFixed(1)}%"></i></div></div><div class="buttons"><span class="hint grow">${icon('info', 13)}you can collapse the island: I'll tell you when it's ready</span><button class="cap" data-a="talk-hold">${icon('pause', 16)}Pause</button></div>`
+    : `${error ? `<div class="hint pad bad">${icon('info', 13)}Download failed: ${esc(error)}</div>` : ''}<div class="buttons"><button class="cap fill grow" data-a="${what}-get">${icon('download', 16)}${have > 1e6 ? `Resume · ${mbOf(size - have)} MB left` : `Download · ${mbOf(size)} MB, just once`}</button></div>`;
 }
 
 /* ---------- «Главная», «Настройки», строка, кнопки ---------- */

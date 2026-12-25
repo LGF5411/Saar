@@ -93,6 +93,11 @@ impl Phrases {
         (self.sounds(0) >= WORD).then_some(&self.sound[..])
     }
 
+    /// Сколько отсчётов сейчас в руках: вместе с тишиной, с которой начнётся слово.
+    pub fn held(&self) -> usize {
+        self.sound.len()
+    }
+
     /// Больше ничего не скажут: последняя фраза, если она есть. Здесь хватает и короткого тихого «да»: слушать просили нарочно.
     pub fn finish(&mut self) -> Option<Vec<f32>> {
         let any = self.voiced(0, self.loud.len()) >= WORD / 2;
@@ -151,15 +156,19 @@ impl Phrases {
     }
 
     fn line(&self) -> f32 {
-        if self.past.len() < 25 {
-            return -60.0;
-        }
-        let mut all: Vec<f32> = self.past.iter().copied().collect();
-        all.sort_by(f32::total_cmp);
-        let (calm, voice) = (all[all.len() / 10], all[all.len() * 19 / 20]);
-        // Громче −32 дБ — уже не тишина: значит, говорят без единой паузы. А ниже −75 дБ голоса не бывает и у самого тихого микрофона.
-        (calm + 6f32.max((voice - calm) * 0.35)).clamp(-75.0, -32.0)
+        line(self.past.iter().copied().collect())
     }
+}
+
+/// Громче этого — голос, тише — здешняя тишина. По громкости кадров, дБ.
+fn line(mut loud: Vec<f32>) -> f32 {
+    if loud.len() < 25 {
+        return -60.0;
+    }
+    loud.sort_by(f32::total_cmp);
+    let (calm, voice) = (loud[loud.len() / 10], loud[loud.len() * 19 / 20]);
+    // Громче −32 дБ — уже не тишина: значит, говорят без единой паузы. А ниже −75 дБ голоса не бывает и у самого тихого микрофона.
+    (calm + 6f32.max((voice - calm) * 0.35)).clamp(-75.0, -32.0)
 }
 
 /// Громкость куска звука в децибелах: 0 — громче некуда, −100 — тишина.
@@ -177,13 +186,17 @@ pub fn level(sound: &[f32]) -> f32 {
 
 /// На столько тише голоса — уже не слова. Шёпот после обычной речи тише её децибел на двадцать.
 const FAINT: f32 = 24.0;
-/// Так модель пишет вздох, смешок и шорох.
-const SIGHS: [&str; 10] = ["ha", "haha", "hm", "hmm", "huh", "mm", "mhm", "uh", "um", "yeah"];
+/// В стуке, кашле и шорохе модель находит слово-другое, а столько подряд — уже речь.
+const SPEECH: usize = 4;
+/// Так модель пишет вздох, смешок и шорох. Буквы подряд — одной: «Ooh», «HAHHHH».
+const SIGHS: [&str; 12] = ["ah", "ha", "hah", "haha", "hm", "huh", "m", "mhm", "oh", "uh", "um", "yeah"];
 
 /// Чей голос в этой диктовке: как громко и на каком языке. Модель умеет находить слова и в шорохе: в полутора секундах
 /// почти тишины после русской фразы она услышала «Ha ha ha», а в тихих кусках записей — «Yeah.» (23.12).
+#[derive(Clone)]
 pub struct Voice {
-    level: Option<f32>,
+    /// Как громко говорят — и по целой ли фразе это известно: по одному слову мог научить и громкий стук.
+    level: Option<(f32, bool)>,
     english: bool,
 }
 
@@ -195,13 +208,22 @@ impl Voice {
 
     /// Текст, услышанный в куске такой громкости. Пусто — это были не слова.
     pub fn sift(&mut self, level: f32, text: String) -> String {
-        let faint = self.level.is_some_and(|voice| level < voice - FAINT);
-        let mut words = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty());
-        let sigh = !self.english && words.all(|word| SIGHS.contains(&word.to_lowercase().as_str()));
+        let short = |word: &str| {
+            let mut letters: Vec<char> = word.to_lowercase().chars().collect();
+            letters.dedup();
+            letters.into_iter().collect::<String>()
+        };
+        let words: Vec<String> = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(short).collect();
+        let long = words.len() >= SPEECH;
+        // После целой фразы намного тише — уже не этот голос: сосед, телевизор, видео в наушниках.
+        let faint = self.level.is_some_and(|(voice, sure)| level < voice - FAINT && (sure || !long));
+        let sigh = !self.english && words.iter().all(|word| SIGHS.contains(&word.as_str()));
         if text.is_empty() || faint || sigh {
             return String::new();
         }
-        self.level = Some(level);
+        if long || !self.level.is_some_and(|(_, sure)| sure) {
+            self.level = Some((level, long));
+        }
         self.english = !text.chars().any(|c| c.is_alphabetic() && !c.is_ascii());
         text
     }
@@ -287,18 +309,46 @@ pub struct Heard {
     pub words: Vec<(i64, i64, String)>,
     #[serde(default)]
     pub ms: u64,
+    /// Самое долгое место, где говорили, а слов нет, — в кадрах.
+    #[serde(skip)]
+    pub(crate) missed: usize,
 }
 
+/// Столько голоса без единого слова — модель пропустила речь.
+const MISSED: usize = 40;
+
 impl Heard {
-    /// Когда кончилось последнее слово, мс. Его конец модель тянет в тишину, иногда на секунду, — поэтому не дольше, чем такое слово говорят.
+    /// Когда кончилось последнее слово, мс.
     pub fn end(&self) -> i64 {
-        self.words.last().map_or(0, |(from, to, word)| (*to).min(from + 120 + 70 * letters(word)))
+        self.words.last().map_or(0, end)
+    }
+
+    /// Говорили почти секунду, а слов там нет: лучше послушать ещё раз.
+    pub fn missed(&self) -> bool {
+        self.missed >= MISSED
     }
 
     /// Последнее слово договорено: после него в этом куске звука ещё что-то есть. Иначе модель могла услышать его обрывок.
     pub fn full(&self, samples: usize) -> bool {
         self.words.is_empty() || self.end() + 240 <= (samples * 1000 / RATE) as i64
     }
+}
+
+/// Когда кончилось слово, мс. Его конец модель тянет в тишину, иногда на секунду, — поэтому не дольше, чем такое слово говорят.
+fn end((from, to, word): &(i64, i64, String)) -> i64 {
+    (*to).min(from + 120 + 70 * letters(word))
+}
+
+/// Самое долгое место в звуке, где есть голос, а слов нет, — в кадрах.
+fn missed(sound: &[f32], words: &[(i64, i64, String)]) -> usize {
+    const NEAR: i64 = 250; // время слова модель знает не точнее
+    let loud: Vec<f32> = sound.chunks_exact(FRAME).map(decibels).collect();
+    let line = line(loud.clone());
+    let frame = |ms: i64| (ms.max(0) as usize / 20).min(loud.len());
+    let starts = words.iter().map(|w| frame(w.0 - NEAR)).chain([loud.len()]);
+    let ends = std::iter::once(0).chain(words.iter().map(|w| frame(end(w) + NEAR)));
+    let voice = |(from, to): (usize, usize)| loud.get(from..to).map_or(0, |gap| gap.iter().filter(|db| **db > line).count());
+    ends.zip(starts).map(voice).max().unwrap_or(0)
 }
 
 /// Сколько букв в слове на слух: «150» пишут тремя знаками, а говорят целую секунду.
@@ -354,11 +404,33 @@ impl Ears {
 
     /// Превратить кусок звука в текст.
     pub fn hear(&mut self, sound: &[f32]) -> Result<Heard, String> {
-        ask(&mut self.input, &prepared(sound)).map_err(|e| say!("программа закрылась: {e}", "the program closed: {e}"))?;
+        self.listen(sound, 0, BEFORE)
+    }
+
+    /// То же для диктовки, где каждое слово на счету. Говорить начали раньше, чем открылся микрофон, — и кусок, начатый с полуслова,
+    /// модель изредка пропускает до следующего предложения, а то и весь. Тогда послушать ещё раз, с другим началом.
+    pub fn hear_all(&mut self, sound: &[f32]) -> Result<Heard, String> {
+        let mut best = self.hear(sound)?;
+        for (skip, before) in AGAIN {
+            if !best.missed() {
+                break;
+            }
+            let heard = self.listen(sound, skip, before)?;
+            if heard.missed < best.missed {
+                best = heard;
+            }
+        }
+        Ok(best)
+    }
+
+    /// Послушать без первых `skip` отсчётов и с такой тишиной впереди.
+    fn listen(&mut self, sound: &[f32], skip: usize, before: usize) -> Result<Heard, String> {
+        ask(&mut self.input, &prepared(&sound[skip.min(sound.len())..], before)).map_err(|e| say!("программа закрылась: {e}", "the program closed: {e}"))?;
         let mut heard: Heard = serde_json::from_value(answer(&mut self.output)?).map_err(|e| e.to_string())?;
-        let added = (BEFORE * 1000 / RATE) as i64;
-        heard.words.iter_mut().for_each(|w| *w = ((w.0 - added).max(0), (w.1 - added).max(0), spelled(&w.2)));
+        let shift = (skip as i64 - before as i64) * 1000 / RATE as i64;
+        heard.words.iter_mut().for_each(|w| *w = ((w.0 + shift).max(0), (w.1 + shift).max(0), spelled(&w.2)));
         heard.text = spelled(&heard.text);
+        heard.missed = missed(sound, &heard.words);
         Ok(heard)
     }
 
@@ -378,12 +450,14 @@ impl Drop for Ears {
 /// Столько тишины добавляем перед словами. Кусок, который начался прямо посреди слова, модель без неё могла не услышать вовсе:
 /// 5 пустых ответов из 24, с ней — ни одного (23.12).
 const BEFORE: usize = RATE / 5;
+/// А если модель всё равно пропустила речь — с другим началом: без стольких отсчётов и с такой тишиной.
+const AGAIN: [(usize, usize); 2] = [(0, RATE / 2), (RATE / 10, BEFORE)];
 
 /// Звук в том виде, в каком его лучше слышно: с тишиной впереди, а тихий — громче.
-fn prepared(sound: &[f32]) -> Vec<f32> {
+fn prepared(sound: &[f32], before: usize) -> Vec<f32> {
     let peak = sound.iter().fold(0.0, |top: f32, s| top.max(s.abs()));
     let gain = if peak > 0.0 { (0.5 / peak).clamp(1.0, 300.0) } else { 1.0 };
-    std::iter::repeat(0.0).take(BEFORE).chain(sound.iter().map(|s| s * gain)).collect()
+    std::iter::repeat(0.0).take(before).chain(sound.iter().map(|s| s * gain)).collect()
 }
 
 fn ask(input: &mut impl Write, sound: &[f32]) -> std::io::Result<()> {
@@ -470,8 +544,17 @@ mod tests {
         assert!(!said(&mut v, -40.0, "Yeah.") && !said(&mut v, -40.0, "Mm-hmm."), "вздох до первого слова");
         assert!(said(&mut v, -31.0, "Во всех научных вопросах") && said(&mut v, -50.0, "шёпотом тоже"));
         assert!(!said(&mut v, -30.0, "Ha ha ha") && !said(&mut v, -30.0, ""));
+        assert!(!said(&mut v, -15.0, "Ooh.") && !said(&mut v, -15.0, "HAHHHHH") && said(&mut v.clone(), -31.0, "Oh no"), "кашель и хвост чужого слова");
         // Хвост записи после фразы: на 36 дБ тише голоса.
         assert!(said(&mut v, -31.0, "были приняты взгляды Аристотеля.") && !said(&mut v, -67.0, "потеря"));
+        // Перед диктовкой громко стукнули, и в стуке послышалось слово: целая фраза обычным голосом — всё равно речь (25.12).
+        let mut knocked = Voice::new(false);
+        assert!(said(&mut knocked, -14.0, "Sorry.") && said(&mut knocked, -55.0, "In some areas, boiling water for a minute is enough"));
+        assert!(said(&mut knocked, -58.0, "и дальше") && !said(&mut knocked, -80.0, "Yeah. Ha."), "теперь голос — этот");
+        // Голос известен по целой фразе: видео в наушниках намного тише, и чужие слова в текст не попадают, сколько бы их ни было.
+        let mut mine = Voice::new(false);
+        assert!(said(&mut mine, -28.0, "напиши ему, что я буду позже") && !said(&mut mine, -55.0, "In some areas, boiling water for a minute is enough"));
+        assert!(said(&mut mine, -10.0, "Да!") && said(&mut mine, -45.0, "или не приду"), "громкое слово голос не меняет");
         // Перешёл на английский: теперь «Yeah» — ответ, а не вздох.
         assert!(said(&mut v, -31.0, "In some areas") && said(&mut v, -33.0, "Yeah."));
         assert!(said(&mut Voice::new(true), -33.0, "Yeah."));
@@ -539,16 +622,34 @@ mod tests {
 
     #[test]
     fn a_quiet_piece_is_made_louder_and_starts_with_silence() {
-        let quiet = prepared(&[0.001, -0.005]);
+        let quiet = prepared(&[0.001, -0.005], BEFORE);
         assert_eq!(quiet.len(), BEFORE + 2);
         assert!(quiet[..BEFORE].iter().all(|s| *s == 0.0) && (quiet[BEFORE + 1] + 0.5).abs() < 1e-6);
-        assert_eq!(prepared(&[0.9])[BEFORE], 0.9, "громкое остаётся как есть");
-        assert_eq!(prepared(&[0.0, 0.0]).len(), BEFORE + 2);
+        assert_eq!(prepared(&[0.9], 0), [0.9], "громкое остаётся как есть");
+        assert_eq!(prepared(&[0.0, 0.0], BEFORE).len(), BEFORE + 2);
+    }
+
+    #[test]
+    fn speech_without_words_is_noticed() {
+        // Полсекунды тишины, три секунды речи и снова тишина.
+        let talk = [sound(0.5, 0.0), sound(3.0, 0.2), sound(0.5, 0.0)].concat();
+        let secs = |words: &[(i64, i64, &str)]| missed(&talk, &words.iter().map(|w| (w.0, w.1, w.2.to_string())).collect::<Vec<_>>()) as f32 / 50.0;
+        assert!((secs(&[]) - 3.0).abs() < 0.1, "не услышала ничего: {}", secs(&[]));
+        let all = [(500, 1100, "Никогда"), (1100, 1900, "не"), (1900, 2600, "забывай"), (2650, 3500, "об этом")];
+        assert!(secs(&all) < 0.5, "услышала всё, а «не» просто протянули: {}", secs(&all));
+        assert!((secs(&all[2..]) - 1.15).abs() < 0.1, "пропустила начало: {}", secs(&all[2..]));
+        assert!(secs(&all[..2]) > 1.0, "и конец");
+        // Щелчок и вздох — не речь, а тишина тем более.
+        for (part, volume) in [(0.3, 0.2), (3.0, 0.0)] {
+            let quiet = Heard { missed: missed(&[sound(1.0, 0.0), sound(part, volume), sound(1.0, 0.0)].concat(), &[]), ..Default::default() };
+            assert!(!quiet.missed(), "{part} с: {}", quiet.missed);
+        }
+        assert_eq!(missed(&[], &[]), 0);
     }
 
     #[test]
     fn the_last_word_may_be_cut_off() {
-        let heard = |from: i64, to: i64| Heard { text: "да".into(), words: vec![(from, to, "да".into())], ms: 0 };
+        let heard = |from: i64, to: i64| Heard { text: "да".into(), words: vec![(from, to, "да".into())], ..Default::default() };
         assert!(heard(400, 700).full(RATE), "после слова ещё 0,3 с звука");
         assert!(!heard(700, 900).full(RATE));
         assert!(heard(200, 1000).full(RATE), "«да» не говорят 0,8 секунды: это уже тишина");

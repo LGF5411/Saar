@@ -15,7 +15,7 @@ function Lines($what) { @(Get-Content shots\selftest.log -Encoding utf8 | Select
 function Heard { (Lines 'hear text n=' | ForEach-Object { $_ -replace '^hear text n=\d+ ms=\d+: ' }) -join ' ' }
 function Shown { (Lines 'hear shown n=' | ForEach-Object { $_ -replace '^ui: hear shown n=\d+ ms=\d+ at=\d+: ' }) -join ' ' }
 # Сказать записи по одной и дождаться последнего перевода.
-function Speak($files) { foreach ($f in $files) { [Snd]::Play("$speech\$f.wav") | Out-Null }; Start-Sleep -Milliseconds 2500 }
+function Speak($files) { foreach ($f in $files) { Play-Wav $f }; Start-Sleep -Milliseconds 2500 }
 # Договорили, а занятая машина дописывает последнее предложение: ждать, пока три секунды не появляется ничего нового.
 function Settle { $n = -1; $same = 0; for ($i = 0; $i -lt 40 -and $same -lt 6; $i++) { $now = (Lines 'hear (text|shown) n=').Count; if ($now -eq $n) { $same++ } else { $same = 0; $n = $now }; Start-Sleep -Milliseconds 500 } }
 function Checked($what, $files, $least = 80) {
@@ -39,7 +39,7 @@ Start-Sleep 2; LogMark; $from = Now; [Snd]::Start("$speech\all.wav") | Out-Null;
 while ((Now) - $from -lt 35500) { Start-Sleep -Milliseconds 200 }
 Checked 'без передышки' ('en-1', 'en-2', 'en-3', 'en-4', 'en-5', 'en-6') 85; Say "предложений $((Lines 'hear shown n=').Count)"; Must 'память' ($script:rows[-1].mb -le 700); Must 'лишнее после загрузки отдано' (LastLog '^words let go')
 # Договорили — через сколько перевод на экране.
-LogMark; [Snd]::Play("$speech\en-5.wav") | Out-Null; $end = Now; WaitLog '^ui: hear shown' 10 100 | Out-Null; Start-Sleep 1
+LogMark; Play-Wav 'en-5'; $end = Now; WaitLog '^ui: hear shown' 10 100 | Out-Null; Start-Sleep 1
 $at = if ((LastLog '^ui: hear shown') -match 'at=(\d+)') { [long]$Matches[1] - $end } else { 99999 }; Say "договорили → перевод через $at мс"; Must 'быстро' ($at -lt 2500)
 
 # --- Карточка: вверх экрана и обратно, пауза ---

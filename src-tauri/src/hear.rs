@@ -16,6 +16,60 @@ pub static LAST: AtomicBool = AtomicBool::new(false);
 /// Субтитры вверху экрана, а не внизу.
 static TOP: AtomicBool = AtomicBool::new(false);
 
+/// Всё, что играет на ПК, ровным потоком: пока молчат — тишина, а не пустота; переключили звук на наушники — слушаем там.
+pub struct Ear {
+    speakers: Option<saar_sys::Mic>,
+    device_at: Instant,
+    sound_at: Instant,
+    filled: usize,
+}
+
+impl Ear {
+    pub fn open() -> Result<Self, saar_sys::voice::Deaf> {
+        let now = Instant::now();
+        saar_sys::Mic::speakers().map(|mic| Self { speakers: Some(mic), device_at: now, sound_at: now, filled: 0 })
+    }
+
+    /// Что пришло с прошлого раза. `false` — слушать пока негде.
+    pub fn read(&mut self, new: &mut Vec<f32>) -> bool {
+        new.clear();
+        // Звук переключили на наушники или вернули на колонки — слушать там, где он теперь играет.
+        if self.speakers.is_none() || self.device_at.elapsed().as_secs() >= 2 {
+            self.device_at = Instant::now();
+            if self.speakers.as_ref().is_none_or(|s| s.moved()) {
+                self.speakers = saar_sys::Mic::speakers().ok();
+                selftest(format!("hear speakers {}", if self.speakers.is_some() { "ok" } else { "none" }));
+                if self.speakers.is_none() {
+                    std::thread::sleep(Duration::from_secs(1));
+                    return false;
+                }
+            }
+        }
+        if self.speakers.as_ref().is_some_and(|s| s.read(new).is_err()) {
+            self.speakers = None;
+            return false;
+        }
+        if new.is_empty() {
+            let due = (self.sound_at.elapsed().saturating_sub(GAP).as_millis() as usize) * RATE / 1000;
+            new.resize(due.saturating_sub(self.filled).min(RATE), 0.0);
+            self.filled = self.filled.max(due);
+        } else {
+            (self.sound_at, self.filled) = (Instant::now(), 0);
+        }
+        true
+    }
+
+    /// Пока не нужно: колонки отпустить, следующий `read` откроет их снова. Ответ — слушали ли до этого.
+    fn rest(&mut self) -> bool {
+        self.speakers.take().is_some()
+    }
+
+    /// Сколько ничего не играет.
+    fn quiet(&self) -> Duration {
+        self.sound_at.elapsed()
+    }
+}
+
 /// Что говорят. `n` — которое по счёту предложение, `open` — его ещё договаривают; пустой текст — убрать.
 #[derive(Clone, serde::Serialize)]
 struct Line {
@@ -66,8 +120,8 @@ fn over(app: AppHandle, why: &str, error: String) {
 fn run(app: AppHandle, job: u32) {
     saar_sys::init_thread();
     let ours = || LIVE_JOB.load(Ordering::Relaxed) == job;
-    let mut speakers = match saar_sys::Mic::speakers() {
-        Ok(mic) => Some(mic),
+    let mut ear = match Ear::open() {
+        Ok(ear) => ear,
         Err(deaf) => return over(app, if deaf == saar_sys::voice::Deaf::None { "none" } else { "error" }, deaf.name()),
     };
     talk::wake(&app, true);
@@ -79,14 +133,14 @@ fn run(app: AppHandle, job: u32) {
 
     let (mut captions, mut waiting): (Captions, Option<Receiver<talk::Answer>>) = (Captions::default(), None);
     let (mut n, mut open, mut lines, mut foreign, mut broken) = (1u32, String::new(), 0u32, 0u32, 0u32);
-    let (mut new, mut filled) = (Vec::new(), 0usize);
-    let (started, mut device_at, mut sound_at, mut english_at) = (Instant::now(), Instant::now(), Instant::now(), Instant::now());
+    let mut new = Vec::new();
+    let (started, mut english_at) = (Instant::now(), Instant::now());
     let show = |n: u32, text: &str, open: bool| {
         let _ = app.emit_to("live", "hear-text", Line { n, text: text.into(), open });
     };
     while ours() {
         if LIVE_PAUSED.load(Ordering::Relaxed) {
-            if speakers.take().is_some() {
+            if ear.rest() {
                 (captions, waiting, open) = (Captions::default(), None, String::new());
                 n += 1;
             }
@@ -94,29 +148,8 @@ fn run(app: AppHandle, job: u32) {
             english_at = Instant::now();
             continue;
         }
-        // Звук переключили на наушники или вернули на колонки — слушать там, где он теперь играет.
-        if speakers.is_none() || device_at.elapsed().as_secs() >= 2 {
-            device_at = Instant::now();
-            if speakers.as_ref().is_none_or(|s| s.moved()) {
-                speakers = saar_sys::Mic::speakers().ok();
-                selftest(format!("hear speakers {}", if speakers.is_some() { "ok" } else { "none" }));
-                if speakers.is_none() {
-                    std::thread::sleep(Duration::from_secs(1));
-                    continue;
-                }
-            }
-        }
-        new.clear();
-        if speakers.as_ref().is_some_and(|s| s.read(&mut new).is_err()) {
-            speakers = None;
+        if !ear.read(&mut new) {
             continue;
-        }
-        if new.is_empty() {
-            let due = (sound_at.elapsed().saturating_sub(GAP).as_millis() as usize) * RATE / 1000;
-            new.resize(due.saturating_sub(filled).min(RATE), 0.0);
-            filled = filled.max(due);
-        } else {
-            (sound_at, filled) = (Instant::now(), 0);
         }
 
         let mut said: Vec<Said> = captions.push(&new).into_iter().collect();
@@ -173,7 +206,7 @@ fn run(app: AppHandle, job: u32) {
         if english_at.elapsed() > FORGOTTEN {
             return over(app, "quiet", String::new());
         }
-        std::thread::sleep(Duration::from_millis(if sound_at.elapsed().as_secs() >= 3 { 120 } else { 40 }));
+        std::thread::sleep(Duration::from_millis(if ear.quiet().as_secs() >= 3 { 120 } else { 40 }));
     }
     selftest(format!("hear off lines={lines} secs={}", started.elapsed().as_secs()));
 }

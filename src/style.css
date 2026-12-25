@@ -74,7 +74,7 @@ img { display: block; -webkit-user-drag: none; }
 .body.swap .tile:nth-child(2), .body.swap .tool:nth-child(2) { animation-delay: 0.07s; }
 .body.swap .app, .body.swap .hour, .body.swap .round, .body.swap .presets .cap, .body.swap .sf, .body.swap .cimg { animation: drop 0.5s var(--spring) both; animation-delay: calc(0.12s + var(--i, 0) * 0.028s); }
 #island[data-kind="idle"][data-mode="open"] { --accent: var(--system); }
-#island[data-kind="timer"], #island[data-kind="talk"], #island[data-kind="cs"] { --accent: var(--timer); }
+#island[data-kind="timer"], #island[data-kind="talk"], #island[data-kind="gist"], #island[data-kind="cs"] { --accent: var(--timer); }
 #island[data-kind="media"] { --accent: var(--media); }
 #island[data-kind="system"] { --accent: var(--system); }
 #island[data-kind="alarm"] { --accent: var(--alarm); }
@@ -174,6 +174,7 @@ img { display: block; -webkit-user-drag: none; }
 #drop button::after { content: ""; position: absolute; inset: -6px -1px; }      /* зона нажатия — 44 px в высоту */
 #drop button:first-child { color: var(--system); }
 #drop button.t { padding: 0 9px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--muted); }
+#drop button.t .bug { margin-right: 6px; color: var(--claude); }
 #drop button.t[data-v="yes"] { color: var(--system); }
 :where(html:not(.away)) #drop button:hover { background: var(--fill-hover); color: var(--text); }
 #drop button:active { scale: 0.88; }
@@ -548,8 +549,9 @@ html.game #island[data-mode="hidden"] { opacity: 0; }
 .vol.slim { margin-top: 6px; height: 40px; background: none; padding: 0 2px; color: var(--muted); }
 
 /* ---------- быстрый поиск и ИИ на «Главной» ---------- */
-.ask { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--system); }
-.ask > svg { margin: 0 2px 0 6px; flex: none; }
+/* div: таким же словом отмечены кнопки, которые переспрашивают, а им отступ снизу ни к чему. */
+div.ask { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--system); }
+div.ask > svg { margin: 0 2px 0 6px; flex: none; }
 .ask .cap { flex: none; }
 .ask .cap { color: var(--text); }
 .ask .cap svg { color: var(--system); }
@@ -1316,6 +1318,24 @@ html.reduce-motion .in-scene *::before { animation: none; }
 .sb-way .cap { margin-top: auto; }
 .sb-no { margin-top: auto; padding: 12px 0; color: var(--alarm); font-size: 12.5px; }
 .tiles:has(.sb-way) + .set, .tiles:has(.sb-way) ~ .tk-get + .set { margin-top: 10px; }
+
+/* ---------- конспект видео (gist.js) ---------- */
+.gs-list { max-height: 214px; }
+.gs-open { padding: 2px 0; text-align: left; }
+.gs-open:hover b { color: var(--timer); }
+.tk-row .cap.small { flex: none; margin-right: 2px; }
+.tk-row .cap .bug { color: var(--claude); }
+.tk-row .tab.ask { background: color-mix(in srgb, var(--alarm) 26%, transparent); color: var(--alarm); }
+.gs-head { gap: 8px; margin-bottom: 10px; }
+.gs-text { font-size: 15px; line-height: 1.5; user-select: text; }
+.scroll.gs-text { max-height: 340px; margin-top: 2px; padding-bottom: 14px; -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
+.gs-text p { margin: 0 0 12px; }
+.gs-text p i, .gs-text p button { margin-right: 5px; font-style: normal; color: var(--timer); font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; user-select: none; }
+.gs-text p button { padding: 4px 8px; border-radius: 9px; background: color-mix(in srgb, var(--timer) 15%, transparent); }
+.gs-text p button:hover { background: color-mix(in srgb, var(--timer) 28%, transparent); }
+.gs-live { max-height: 196px; margin: 4px 2px 0; overflow: hidden; display: flex; flex-direction: column-reverse; -webkit-mask-image: linear-gradient(transparent, #000 44px); mask-image: linear-gradient(transparent, #000 44px); }
+.gs-live p:last-child { margin-bottom: 4px; }
+.tk-mic[disabled], .cap.claude[disabled] { opacity: 0.45; pointer-events: none; }
 
 /* ---------- «Что нового» (0.47) ---------- */
 .nws { margin-top: 14px; }

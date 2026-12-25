@@ -4,6 +4,7 @@
    Вышла версия с новой функцией — первой строкой в NEWS (без неё не пройдёт tests/news.js); исправлениям вроде 0.47.1 строка не нужна. */
 const NEWS_MAX = 6, NEWS_SHOWS = 3;      // сколько новинок помещается без прокрутки; сколько запусков напоминать, пока не открыли
 const NEWS = [
+  { v: '0.49', id: 'gist', pic: () => icon('gist', 24), color: 'timer', name: 'Video notes', text: 'I listen to the lecture and write it down, then you ask Claude for the main points', run: () => go('gist') },
   { v: '0.48', id: 'reply', pic: () => icon('translate', 24), color: 'system', name: 'Reply in English', text: 'You speak Russian, and your Discord or Steam chat gets English', run: () => replyFirst() },
   { v: '0.47', id: 'ask', pic: () => bugIcon(27, 'listen'), color: 'claude', name: 'Ask out loud', text: 'Hold your buddy and talk. Let go, and the question is already in the Claude chat', run: () => { S.talkWant = 'ask'; go('talk'); } },
   { v: '0.46', id: 'cs', pic: () => icon('target', 24), color: 'alarm', name: 'CS2 matches', text: 'The score in the capsule, your match history and a call when the game is minimized and a round starts', run: () => go('cs') },

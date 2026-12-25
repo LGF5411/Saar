@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- «Лекция» для проверки конспекта (smoke-gist.ps1), как страница видеосайта: у видео есть название, канал, длина и место, а кончилось
+     одно — через три секунды само начинается следующее. ?dir=папка&list=[{file, title, who, from, ad, rate}]: from — на какой секунде начинают
+     говорить, до неё тишина; ad: {file, title, at} — реклама на этой секунде, под своим названием или под названием видео; rate — скорость.
+     Щелчок — перемотать к речи, а с &full=1 ещё и на весь экран. В заголовке — что идёт и на какой секунде. -->
+<html lang="en"><head><meta charset="utf-8"><title>Saar lecture</title>
+<style>html, body { margin: 0; height: 100%; background: #10151d; overflow: hidden; } canvas { display: block; width: 100%; height: 100%; }</style></head>
+<body><canvas id="c" width="1280" height="720"></canvas><audio id="a"></audio>
+<script>
+const q = new URLSearchParams(location.search), list = JSON.parse(q.get('list')), a = document.getElementById('a'), g = document.getElementById('c').getContext('2d');
+let i = 0, ad = null;
+function play(file, title, at) {
+  navigator.mediaSession.metadata = new MediaMetadata({ title, artist: list[i].who });
+  a.src = `${q.get('dir')}/${file}.wav`; a.playbackRate = a.defaultPlaybackRate = ad ? 1 : list[i].rate || 1; if (at) a.currentTime = at; a.play();
+}
+// Реклама — в том же плеере, как на YouTube: прервала видео и вернула его на то же место.
+function next(at) {
+  const it = list[i];
+  if (it.ad && it.ad.at <= at) { ad = { ...it.ad, at }; delete it.ad; play(ad.file, ad.title || it.title); } else play(it.file, it.title);
+}
+const name = () => { document.title = `Saar lecture ${i + 1} ${ad ? 'ad' : 'at'} ${Math.floor(a.currentTime)}${a.ended ? ' over' : a.paused ? ' paused' : ''}`; };
+['timeupdate', 'pause', 'play'].forEach((e) => a.addEventListener(e, name));
+a.addEventListener('timeupdate', () => { if (!ad && list[i].ad && a.currentTime >= list[i].ad.at) next(a.currentTime); });
+a.addEventListener('ended', () => {
+  name();
+  if (ad) { const { at } = ad; ad = null; play(list[i].file, list[i].title, at); } else if (i + 1 < list.length) setTimeout(() => { i++; next(0); }, 3000);
+});
+addEventListener('click', () => { if (q.get('full')) document.documentElement.requestFullscreen(); if (!ad) a.currentTime = Math.max(a.currentTime, list[i].from - 2); });
+next(0);
+// Слайд: тема, кривая забывания и повторения, которые её поднимают; снизу — сколько просмотрено.
+setInterval(() => {
+  const t = performance.now() / 1000, x = (d) => 120 + d * 130, y = (p) => 600 - p * 340;
+  g.fillStyle = '#10151d'; g.fillRect(0, 0, 1280, 720);
+  g.fillStyle = '#eef2f7'; g.font = '600 46px "Segoe UI", sans-serif'; g.fillText(list[i].title, 120, 120);
+  g.fillStyle = '#8b97a8'; g.font = '26px "Segoe UI", sans-serif'; g.fillText(list[i].who, 120, 165);
+  g.strokeStyle = '#2b3442'; g.lineWidth = 2; g.beginPath(); g.moveTo(120, 230); g.lineTo(120, 600); g.lineTo(1160, 600); g.stroke();
+  const seen = Math.min(8, (t % 16) / 1.6);
+  [[0, 0.9], [1, 0.45], [3, 0.2], [6, 0.08]].forEach(([from, fast], k) => {
+    g.strokeStyle = ['#e2574c', '#f0a35e', '#ffd479', '#8fd6a8'][k]; g.lineWidth = 5; g.beginPath();
+    for (let d = from; d <= Math.min(seen, 8); d += 0.05) { const p = 0.18 + 0.82 * Math.exp(-(d - from) * fast); if (d === from) g.moveTo(x(d), y(p)); else g.lineTo(x(d), y(p)); }
+    g.stroke();
+  });
+  g.fillStyle = '#2b3442'; g.fillRect(0, 708, 1280, 12); g.fillStyle = '#e2574c'; g.fillRect(0, 708, 1280 * (a.duration ? a.currentTime / a.duration : 0), 12);
+}, 100);
+</script>
+</body></html>

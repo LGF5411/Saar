@@ -3,21 +3,34 @@
 //! модель: она ставит точки и знает время каждого слова. Громкость только подсказывает, когда её спросить. Решения — здесь, звук — в hear.rs.
 use crate::voice::{Heard, Phrases, RATE};
 
-/// Первый раз слушаем, когда наговорили столько секунд: по обрывку модель гадает. Дальше — на каждый такой шаг.
-const FIRST: f32 = 1.4;
-const STEP: f32 = 0.8;
-/// Замолчали на столько — спросить сразу, не дожидаясь шага. Последнее слово ещё под вопросом — спросить ещё раз вот через столько.
-const HUSH: f32 = 0.35;
-const AGAIN: f32 = 0.24;
+/// Как часто спрашивать слух, в секундах.
+struct Pace {
+    /// Первый раз — когда наговорили столько: по обрывку модель гадает. Дальше — на каждый такой шаг.
+    first: f32,
+    step: f32,
+    /// Замолчали на столько — спросить сразу, не дожидаясь шага. Последнее слово ещё под вопросом — спросить ещё раз вот через столько.
+    hush: f32,
+    again: f32,
+    /// Одна музыка — во столько раз реже.
+    noise: f32,
+    /// Точки всё нет — резать по запятой или по самому широкому промежутку.
+    tired: f32,
+    /// Больше за один раз не слушать.
+    most: f32,
+    /// Столько звука ждёт очереди — слух не успевает: оставить только последние `keep`.
+    behind: f32,
+    keep: f32,
+}
+
+/// Субтитрам каждое слово нужно сразу.
+const QUICK: Pace = Pace { first: 1.4, step: 0.8, hush: 0.35, again: 0.24, noise: 2.0, tired: 9.0, most: f32::MAX, behind: 20.0, keep: 8.0 };
+/// Конспекту спешить некуда: большой кусок модель понимает точнее, а процессору это вчетверо легче. И терять слова нельзя.
+const CALM: Pace = Pace { first: 14.0, step: 14.0, hush: 1.6, again: 1.0, noise: 1.0, tired: 18.0, most: 24.0, behind: 300.0, keep: 240.0 };
 /// Всё, что громче, — звук, дБ: в кино шёпот идёт сразу за взрывом, и терять его нельзя.
 const KEEP: f32 = -70.0;
 /// После последнего слова тихо столько мс — договорили: с точкой сразу, без точки могли задуматься на полуслове.
 const DOT: i64 = 340;
 const THOUGHT: i64 = 700;
-/// Точки всё нет — резать по запятой или по самому широкому промежутку, мс.
-const TIRED: i64 = 9000;
-/// Столько секунд звука ждёт очереди — слух не успевает.
-const BEHIND: usize = 20;
 /// Столько звука оставляем перед словом, с которого начнётся следующий кусок, мс.
 const LEAD: i64 = 120;
 
@@ -31,7 +44,10 @@ pub enum Said {
 }
 
 pub struct Captions {
+    pace: Pace,
     sound: Phrases,
+    /// Сколько отсчётов пришло с самого начала, вместе с тишиной, — это и есть время.
+    came: usize,
     /// Сколько отсчётов слушают прямо сейчас.
     asked: Option<usize>,
     /// Сколько отсчётов уже слышали, что в них было и когда кончилось последнее слово, мс.
@@ -43,71 +59,113 @@ pub struct Captions {
     rest: i64,
     /// Столько раз подряд не разобрали ни слова: музыка или шум.
     noise: u32,
+    /// Слова того, что ещё не договорено, и того, что договорили последним, — когда сказано каждое, мс от начала.
+    open_words: Vec<(i64, String)>,
+    done_words: Vec<(i64, String)>,
 }
 
 impl Default for Captions {
     fn default() -> Self {
-        Self { sound: Phrases::new(HUSH, f32::MAX).keeping(KEEP), asked: None, heard: 0, open: String::new(), end: 0, full: false, rest: THOUGHT, noise: 0 }
+        Self::at_pace(QUICK)
     }
 }
 
 impl Captions {
+    /// Для конспекта: не спеша, большими кусками.
+    pub fn calm() -> Self {
+        Self::at_pace(CALM)
+    }
+
+    fn at_pace(pace: Pace) -> Self {
+        let sound = Phrases::new(pace.hush, f32::MAX).keeping(KEEP);
+        Self { pace, sound, came: 0, asked: None, heard: 0, open: String::new(), end: 0, full: false, rest: THOUGHT, noise: 0, open_words: Vec::new(), done_words: Vec::new() }
+    }
+
+    /// Сколько уже слушаем, мс.
+    pub fn now(&self) -> i64 {
+        millis(self.came)
+    }
+
+    /// До какого времени всё уже разобрано, мс. Обрывок короче слова разбирать незачем: он может лежать до следующего звука.
+    pub fn heard_until(&self) -> i64 {
+        millis(self.came - if self.asked.is_some() { self.sound.held() } else { self.sound.open().map_or(0, <[f32]>::len) })
+    }
+
+    /// Последнее `Said::Done` по словам: когда сказано каждое, мс от начала.
+    pub fn done_words(&self) -> &[(i64, String)] {
+        &self.done_words
+    }
+
     /// Новый звук. Ответ — фраза, которая кончилась сама: после услышанного молчат.
     pub fn push(&mut self, sound: &[f32]) -> Option<Said> {
+        self.came += sound.len();
         self.sound.push(sound);
         let len = self.sound.open().map_or(0, <[f32]>::len);
         if self.asked.is_some() || self.open.is_empty() || !self.full || millis(len) < self.end + self.rest || !self.sound.silent_after(self.heard - RATE / 5) {
             return None;
         }
         self.drop_until(self.end + LEAD);
-        Some(Said::Done(std::mem::take(&mut self.open)))
+        Some(self.close())
     }
 
     /// Что послушать сейчас. Ответ вернуть в `answer`; пока его нет, новой работы не будет.
     pub fn ask(&mut self) -> Option<Vec<f32>> {
+        let samples = |secs: f32| (secs * RATE as f32) as usize;
         // Слух не успевает (медленный ПК, долгая диктовка) — догнать: старое уже не нужно.
-        if self.asked.is_none() && self.sound.open().is_some_and(|s| s.len() > BEHIND * RATE) {
-            self.sound.skip((BEHIND - 8) * RATE);
+        if self.asked.is_none() && self.sound.open().is_some_and(|s| s.len() > samples(self.pace.behind)) {
+            self.sound.skip(samples(self.pace.behind - self.pace.keep));
             (self.heard, self.full) = (0, false);
             self.open.clear();
+            self.open_words.clear();
         }
         let open = self.sound.open()?;
         let hushed = self.sound.hushed();
         let wait = match self.heard {
-            0 => FIRST,
-            _ if hushed.is_some() && !self.open.is_empty() && !self.full => AGAIN,
-            _ => STEP,
-        } * if self.noise > 4 { 2.0 } else { 1.0 };      // одна музыка — слушаем вдвое реже
-        let grown = open.len() >= self.heard + (wait * RATE as f32) as usize;
+            0 => self.pace.first,
+            _ if hushed.is_some() && !self.open.is_empty() && !self.full => self.pace.again,
+            _ => self.pace.step,
+        } * if self.noise > 4 { self.pace.noise } else { 1.0 };
+        let grown = open.len() >= self.heard + samples(wait);
         let paused = hushed.is_some_and(|len| self.heard < len);
         if self.asked.is_some() || !grown && !paused {
             return None;
         }
-        self.asked = Some(open.len());
-        Some(open.to_vec())
+        let len = open.len().min(samples(self.pace.most));
+        self.asked = Some(len);
+        Some(open[..len].to_vec())
     }
 
     /// Ответ слуха на последнее `ask`.
     pub fn answer(&mut self, heard: &Heard) -> Vec<Said> {
         let Some(len) = self.asked.take() else { return Vec::new() };
         let all = millis(len);
+        let start = millis(self.came - self.sound.held());
         let words: Vec<&str> = heard.words.iter().map(|w| w.2.as_str()).collect();
         let text = |words: &[&str]| Some(words.join(" ")).filter(|t| speech(t)).unwrap_or_default();
         // Только что слова были, а теперь модель не слышит ничего — верить тому, что было.
         if words.is_empty() && !self.open.is_empty() {
             self.heard = len;
             self.drop_until(self.end + LEAD);
-            return vec![Said::Done(std::mem::take(&mut self.open))];
+            return vec![self.close()];
         }
-        let (done, cut) = settled(heard, all);
+        let (mut done, mut cut) = settled(heard, all, (self.pace.tired * 1000.0) as i64);
+        // Больше за раз не слушаем, а резать негде: слова только в конце куска. Начать с них, иначе этот кусок спрашивали бы вечно.
+        if cut == 0 && len >= (self.pace.most * RATE as f32) as usize {
+            (done, cut) = match heard.words.first().map_or(0, |w| w.0 - LEAD) {
+                late if late > 3000 => (0, late),
+                _ => (words.len(), all),
+            };
+        }
         self.rest = heard.words.last().map_or(THOUGHT, |w| rest(&w.2));
         (self.heard, self.full) = (len, heard.full(len));
         self.end = heard.end() - cut;
         self.open = text(&words[done..]);
+        self.open_words = heard.words[done..].iter().map(|w| (start + w.0, w.2.clone())).collect();
         self.noise = if words.is_empty() { self.noise + 1 } else { 0 };
         self.drop_until(cut);
         let mut out = Vec::new();
         if done > 0 {
+            self.done_words = heard.words[..done].iter().map(|w| (start + w.0, w.2.clone())).collect();
             out.push(Said::Done(text(&words[..done])));
         }
         if done < words.len() || done == 0 {
@@ -118,9 +176,22 @@ impl Captions {
         out
     }
 
+    /// Ждать больше нечего: всё сказанное договорено.
+    fn close(&mut self) -> Said {
+        self.done_words = std::mem::take(&mut self.open_words);
+        Said::Done(std::mem::take(&mut self.open))
+    }
+
     /// Ответа не будет: спросить потом ещё раз.
     pub fn again(&mut self) {
         self.asked = None;
+    }
+
+    /// Больше слушать не будем: всё, что ещё не договорено, — кусками, какие слух берёт за раз. Первый кусок начинается в `now()` минус их длина.
+    pub fn finish(&mut self) -> Vec<Vec<f32>> {
+        self.asked = None;
+        let most = (self.pace.most.min(60.0) * RATE as f32) as usize;
+        self.sound.open().map_or(Vec::new(), |s| s.chunks(most).map(<[f32]>::to_vec).collect())
     }
 
     fn drop_until(&mut self, ms: i64) {
@@ -133,7 +204,7 @@ fn millis(samples: usize) -> i64 {
 }
 
 /// Что из услышанного уже договорено: сколько слов и до какого места звук больше не нужен, мс.
-fn settled(heard: &Heard, all: i64) -> (usize, i64) {
+fn settled(heard: &Heard, all: i64, tired: i64) -> (usize, i64) {
     let w = &heard.words;
     // Ни слова за две секунды — это не речь, второй раз слушать незачем.
     let Some(last) = w.last() else { return (0, if all > 2000 { all - 500 } else { 0 }) };
@@ -146,7 +217,7 @@ fn settled(heard: &Heard, all: i64) -> (usize, i64) {
     if let Some(i) = (1..w.len()).rev().find(|&i| ends(&w[i - 1].2, &w[i].2)) {
         return cut(i);
     }
-    if all < TIRED {
+    if all < tired {
         return (0, 0);
     }
     let middle = |i: &usize| (all * 3 / 10..all * 17 / 20).contains(&w[*i].0);
@@ -175,6 +246,11 @@ pub fn english(text: &str) -> bool {
     known > 0 && known >= twins + other
 }
 
+/// Услышанное целиком — или пусто, если это не слова.
+pub fn words(text: &str) -> String {
+    if speech(text) { text.trim().into() } else { String::new() }
+}
+
 /// Слова ли это. Из музыки и вздохов модель иногда слышит одно «Mm» или «Uh».
 fn speech(text: &str) -> bool {
     const SOUNDS: &str = " mm mmm mhm hmm hm uh um ah eh oh huh ha э м мм ммм хм а о у ";
@@ -186,7 +262,12 @@ mod tests {
     use super::*;
 
     fn heard(words: &[(i64, i64, &str)]) -> Heard {
-        Heard { text: String::new(), words: words.iter().map(|w| (w.0, w.1, w.2.to_string())).collect(), ms: 0 }
+        Heard { text: String::new(), words: words.iter().map(|w| (w.0, w.1, w.2.to_string())).collect(), ..Default::default() }
+    }
+
+    /// Когда начали говорить последнее договорённое.
+    fn done_at(c: &Captions) -> i64 {
+        c.done_words()[0].0
     }
 
     /// Тон — «голос», почти ноль — тишина между фразами.
@@ -233,9 +314,9 @@ mod tests {
     #[test]
     fn a_number_is_not_the_end_yet() {
         let said = heard(&[(1500, 1900, "between"), (1920, 2500, "1:50.")]);
-        assert_eq!(settled(&said, 2900), (0, 0), "«one hundred and fifty copies» ещё говорят");
-        assert_eq!(settled(&said, 3200), (2, 2500 + LEAD), "а здесь уже замолчали");
-        assert_eq!(settled(&heard(&[(1500, 1900, "see"), (1920, 2200, "you.")]), 2600).0, 2, "после слова хватает короткой паузы");
+        assert_eq!(settled(&said, 2900, 9000), (0, 0), "«one hundred and fifty copies» ещё говорят");
+        assert_eq!(settled(&said, 3200, 9000), (2, 2500 + LEAD), "а здесь уже замолчали");
+        assert_eq!(settled(&heard(&[(1500, 1900, "see"), (1920, 2200, "you.")]), 2600, 9000).0, 2, "после слова хватает короткой паузы");
     }
 
     #[test]
@@ -255,7 +336,7 @@ mod tests {
     #[test]
     fn endless_speech_is_cut_at_a_comma() {
         let words: Vec<(i64, i64, String)> = (0..30).map(|i| (i * 330, i * 330 + 300, if i == 14 { "so,".into() } else { "word".into() })).collect();
-        assert_eq!(settled(&Heard { words, ..Default::default() }, 10_000), (15, 15 * 330 - LEAD.min(15)));
+        assert_eq!(settled(&Heard { words, ..Default::default() }, 10_000, 9000), (15, 15 * 330 - LEAD.min(15)));
     }
 
     #[test]
@@ -304,6 +385,52 @@ mod tests {
         feed(&mut c, 1.0, 0.2);
         c.again();
         assert!(c.ask().unwrap().len() <= 22 * RATE);
+    }
+
+    #[test]
+    fn notes_are_not_in_a_hurry() {
+        let mut c = Captions::calm();
+        feed(&mut c, 2.0, 0.0);
+        feed(&mut c, 12.0, 0.2);
+        feed(&mut c, 0.6, 0.0);
+        assert!(c.ask().is_none(), "короткая пауза — ещё не повод");
+        feed(&mut c, 2.0, 0.2);
+        assert_eq!(c.ask().unwrap().len(), 15 * RATE, "тишина в начале не нужна: от неё остаётся 0,4 с");
+        assert_eq!(c.heard_until(), 1600, "до первого слова — тишина");
+        // Предложение кончилось на четвёртой секунде куска, а кусок начался через 1,6 с после начала.
+        let said = c.answer(&heard(&[(500, 900, "Hello"), (1000, 4000, "there."), (4600, 5000, "Now"), (14_400, 14_800, "listen")]));
+        assert_eq!(said, [Said::Done("Hello there.".into()), Said::Now("Now".into())], "последнее слово могли не договорить");
+        assert_eq!((done_at(&c), c.now()), (1600 + 500, 16_600));
+        // Замолчали надолго — договорено и остальное, со своим временем.
+        feed(&mut c, 1.0, 0.0);
+        assert!(c.ask().is_none());
+        feed(&mut c, 0.8, 0.0);
+        c.ask().unwrap();
+        c.answer(&heard(&[(120, 500, "Now"), (9900, 10_300, "listen.")]));
+        assert_eq!(done_at(&c), 1600 + 4600, "{}", done_at(&c));
+        assert_eq!(c.heard_until(), c.now(), "всё договорено");
+    }
+
+    #[test]
+    fn a_long_talk_goes_piece_by_piece() {
+        let mut c = Captions::calm();
+        feed(&mut c, 100.0, 0.2);
+        assert_eq!(c.ask().unwrap().len(), 24 * RATE);
+        // Слова только в самом конце куска: резать негде, но дальше идти надо.
+        assert_eq!(c.answer(&heard(&[(23_200, 23_600, "at"), (23_620, 23_960, "last")])), [Said::Now("at".into())]);
+        assert_eq!(c.ask().unwrap().len(), 24 * RATE);
+        assert_eq!(c.answer(&heard(&[(120, 520, "At"), (540, 900, "last.")])), [Said::Done("At last.".into())]);
+        assert_eq!(done_at(&c), 23_200);
+        // Закончили посреди слова: остаток — тоже кусками.
+        assert_eq!(c.finish().iter().map(Vec::len).collect::<Vec<_>>(), [24 * RATE, 24 * RATE, 24 * RATE, (100_000 - 23_080 - 900 - 120) * 16 - 72 * RATE]);
+        // Слух занят другим: четыре последние минуты не пропадают.
+        let mut c = Captions::calm();
+        feed(&mut c, 290.0, 0.2);
+        assert!(c.ask().is_some());
+        feed(&mut c, 20.0, 0.2);
+        c.again();
+        c.ask();
+        assert!(c.sound.held() / RATE >= 239);
     }
 
     #[test]

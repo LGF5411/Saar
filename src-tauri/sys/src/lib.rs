@@ -10,6 +10,8 @@ pub struct Media {
     pub playing: bool,
     pub position_ms: u64,
     pub duration_ms: u64,
+    /// Во сколько раз быстрее обычного: лекции часто смотрят на 1,5×. 0 — плеер не сказал.
+    pub speed: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -929,6 +931,7 @@ pub mod voice;
 
 /// Перевод на слух: где в речи без пауз кончаются предложения (чистая логика, тесты и на Linux).
 pub mod captions;
+pub mod gist;
 
 /// Частые слова из словаря модели: похоже ли прочитанное на речь, и починка промахов распознавания.
 pub mod lexicon;
@@ -1073,6 +1076,7 @@ mod stub {
     pub struct Player;
     impl Player {
         pub fn now(&mut self) -> Option<Media> { None }
+        pub fn with(&mut self, _title: &str) -> Option<Media> { None }
     }
     pub fn media_art() -> Option<Vec<u8>> { None }
     pub fn media_control(_action: &str) {}

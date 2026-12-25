@@ -35,6 +35,25 @@ module.exports = ({ open, check }) => ({
     const bad = await p.w(look); check('капсула', !bad.length, bad);
     for (const step of [0, 1, 2, 3]) { await p.w((n) => { actions['intro-start'](); actions['intro-step'](n); }, step); await p.waitForTimeout(500); const ru = await p.w(look); check('знакомство ' + step, !ru.length, ru); }
   },
+  async gist() {
+    // Конспект видео: рассказ, готова, пишется, на паузе, кончилось, текст и список — по-русски ни слова, всё помещается.
+    const now = Date.now(), PARA = [['12:01', 'Repeating makes the curve flatter.'], ['12:40', 'So come back to it in a day, a week and a month.']];
+    const gists = [['How memory works', 'Simply Science', 2460, 5120, 'x '.repeat(4000)], ['', '', 40, 20, 'One, two, three.']].map(([title, who, secs, words, text], i) => ({ card: { id: now - 60e3 - i * 2 * 864e5, title, who, secs, words }, text: '[0:07] ' + text }));
+    const world = (more) => open({ region: REGION, ears: { ready: true, have: 490944928 }, gists, ...more }, { file: EN, saved: { ny: false, coachOn: false } });
+    const seen = async (p, name) => { await p.calm(); const bad = await p.w(look); check(name, !bad.length, bad); await p.shot('en-gist-' + name); };
+    const say = async (p, state, why, words = 1240, error = '') => { await p.w((x) => W.emit('gist', x), { state, why, error, card: { ...gists[0].card, secs: 754, words }, tail: words ? PARA : [] }); await p.waitForTimeout(300); };
+    const fits = () => p.w(() => { const t = $('#compact .c-label'); return !t || t.scrollWidth <= t.clientWidth + 1; });
+    let p = await world({ ears: { ready: false } }); await p.show('gist'); await seen(p, 'first'); check('обещание', /Watch the lecture, I'll take the notes/.test(await p.text('#card')), await p.text('#card'));
+    p = await world(); await p.w(() => W.emit('media', { app: 'Chrome', title: 'How memory works', artist: 'Simply Science', playing: true, position_ms: 754000, duration_ms: 2520000 })); await p.show('gist'); await seen(p, 'ready');
+    await p.click('.gs-open'); await p.waitForTimeout(300); await seen(p, 'view'); await p.w(() => { S.gistView = null; gistGo(); }); await p.show('gist'); await seen(p, 'now-empty');
+    for (const [state, why] of [['on', ''], ['rest', 'pause'], ['write', 'stop']]) { await say(p, state, why); await seen(p, 'now-' + state); }
+    for (const why of ['sound', 'stop', 'quiet', 'end', 'error']) { await say(p, 'none', why, 2, 'timeout'); await seen(p, 'none-' + why); await p.w(() => gistGo()); await p.waitForTimeout(400); await say(p, 'none', why, 2, 'timeout'); await seen(p, 'cap-none-' + why); check('помещается: ' + why, await fits(), await p.text('#compact')); await p.show('gist'); await p.w(() => { S.gist = { state: 'on', card: { id: 1, title: '', who: '', secs: 0, words: 0 }, tail: [] }; }); }
+    p = await world(); await p.w(() => gistGo()); await p.waitForTimeout(300);
+    for (const [state, why] of [['on', ''], ['rest', 'pause'], ['on', ''], ['rest', 'end']]) { await say(p, state, why); await seen(p, `cap-${state}-${why}`); check(`помещается: ${state} ${why}`, await fits(), await p.text('#compact')); }
+    await p.w(() => setMode('open')); await p.waitForTimeout(600); await seen(p, 'done');
+    const [ask, kinds] = await p.w(() => [['main', 'more', 'quiz'].map((k) => gistPrompt(k, { title: 'How memory works', who: '', secs: 2460 })).join(' '), ['video notes', 'lecture notes', 'transcribe the video'].map((t) => (quickTry(t) || {}).kind).join()]);
+    check('вопросы для Claude по-английски', !/[А-Яа-я]/.test(ask) && /Write in English/.test(ask), ask); check('в строке', kinds === 'gist,gist,gist', kinds);
+  },
   async reply() {
     // Диктовка и ответ по-английски: рассказ, скачивание, готово, говорит, перевод не вышел — по-русски ни слова, всё помещается.
     const READY = { ready: true, have: 490944928 }, world = (more) => open({ region: REGION, ears: READY, wordsEn: true, ...more }, { file: EN, saved: { ny: false, coachOn: false } });
