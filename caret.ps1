@@ -43,11 +43,11 @@ function Front($p) { for ($i = 0; $i -lt 40; $i++) { $p.Refresh(); if ($p.MainWi
 $url = 'file:///' + ("$PWD\page.html" -replace '\\', '/')
 $browsers = [ordered]@{ edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"; firefox = "$env:ProgramFiles\Mozilla Firefox\firefox.exe" }
 foreach ($b in $browsers.Keys) {
-  "=== $b"; if (-not (Test-Path $browsers[$b])) { 'нет'; continue }
+  "=== $b"; if (-not (Test-Path $browsers[$b])) { 'none'; continue }
   $a = if ($b -eq 'firefox') { '-no-remote', '-profile', (New-Item -ItemType Directory -Force "$env:TEMP\ff").FullName, '-new-window', $url } else { '--no-first-run', '--no-default-browser-check', "--user-data-dir=$env:TEMP\p-$b", '--window-position=20,20', '--window-size=980,680', "--app=$url" }
   Start-Process $browsers[$b] -ArgumentList $a
   $win = $null; for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep -Milliseconds 500; $win = Get-Process | Where-Object { $_.MainWindowTitle -like 'probe *' } | Select-Object -First 1 }
-  if (-not $win) { 'окно не открылось'; continue }
+  if (-not $win) { 'no window'; continue }
   Start-Sleep 2; Front $win; "title $([C]::Title())"
   $at = (([C]::Title() -replace '^probe ', '') -split ' ')[0] -split ';'; $names = 'blank', 'text', 'area', 'line', 'rich', 'role', 'btn'
   Case "$b just opened"
