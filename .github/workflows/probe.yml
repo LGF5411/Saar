@@ -7,10 +7,16 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: |
-          echo "=== store"
-          curl -fsSL "https://storage.googleapis.com/storage/v1/b/moz-fx-translations-data--303e-prod-translations-data/o?prefix=models/ru-en/&fields=items(name,size,updated)&maxResults=400" | jq -r '.items[] | select(.name | test("exported|metadata|eval")) | "\(.size) \(.updated[0:10]) \(.name)"' | head -80
+          B="https://storage.googleapis.com/storage/v1/b/moz-fx-translations-data--303e-prod-translations-data/o"
+          echo "=== runs"
+          for d in ru-en en-ru; do echo "-- $d"; curl -fsSL "$B?prefix=models/$d/&delimiter=/&fields=prefixes" | jq -r '.prefixes[]'; done
+          echo "=== exported"
+          for run in $(curl -fsSL "$B?prefix=models/ru-en/&delimiter=/&fields=prefixes" | jq -r '.prefixes[]'); do
+            curl -fsSL "$B?prefix=${run}exported/&fields=items(name,size,updated)" | jq -r '.items[]? | "\(.size) \(.updated[0:10]) \(.name)"'
+            curl -fsSL "$B?prefix=${run}evaluation/&fields=items(name)&maxResults=1000" | jq -r '.items[]?.name' | grep -E "quantized-flores-devtest.*metrics.json|quantized-sacrebleu-wmt21_B.*metrics.json" | while read -r f; do echo "$f"; curl -fsSL "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/$f" | tr -d '\n' | cut -c1-900; echo; done
+          done
           echo "=== firefox"
           for c in translations-models translations-models-v2; do
             echo "-- $c"
-            curl -fsSL "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/$c/records" | jq -r '.data[] | select((.fromLang // .sourceLanguage) == "ru" and (.toLang // .targetLanguage) == "en") | "\(.name) \(.version) \(.fileType) size=\(.attachment.size) hash=\(.attachment.hash) arch=\(.architecture // "-") filter=\(.filter_expression // "-")"' || true
+            curl -fsSL "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/$c/records" | jq -r '.data[] | select(((.fromLang // .sourceLanguage) == "ru" and (.toLang // .targetLanguage) == "en") or ((.fromLang // .sourceLanguage) == "en" and (.toLang // .targetLanguage) == "ru")) | "\(.name) \(.version) \(.fileType) size=\(.attachment.size) hash=\(.attachment.hash) arch=\(.architecture // "-") filter=\(.filter_expression // "-")"' || true
           done
