@@ -1,0 +1,27 @@
+   13  warm
+   16  --- talk
+   41  340-talk-first
+   46  341-talk-paused
+   47  342-talk-ready
+   57  343-talk-denied
+   80  343-talk-listen
+   85  344-talk-typed
+  128  345-talk-silence
+  144  346-talk-free
+  182  347-talk-quick
+  184  348-talk-from-quick
+  203  349-talk-tile
+  231  350-talk-site
+  251  350b-talk-nofield
+  258  350d-talk-film
+  263  350e-talk-film-said
+  288  350c-talk-files
+  301  351-talk-desktop
+  316  351b-talk-ask
+  320  352-talk-muted
+  341  353-talk-page
+  347  354-talk-list
+  371  355-talk-game
+  377  356-talk-game-said
+  423  357-talk-removed
+  425  end
