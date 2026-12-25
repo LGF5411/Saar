@@ -52,18 +52,24 @@ fn main() {
     // Новое — до sysinfo, чтобы память не путалась.
     let mut cpus = vec![SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION::default(); 256];
     b.run("NtQuery: время ядер", 40, || unsafe { let mut got = 0; let r = NtQuerySystemInformation(SystemProcessorPerformanceInformation, cpus.as_mut_ptr().cast(), (cpus.len() * size_of::<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION>()) as u32, &mut got); (r.0, got) });
-    let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
-    let mut rows: Vec<u32> = Vec::new();
-    b.run("GetIfTable2", 40, || unsafe {
-        if GetIfTable2(&mut table).is_ok() {
-            let t = &*table;
-            rows = std::slice::from_raw_parts(t.Table.as_ptr(), t.NumEntries as usize).iter().filter(|r| r.PhysicalAddressLength > 0 && r.TransmitLinkSpeed > 0).map(|r| r.InterfaceIndex).collect();
-            FreeMibTable(table as _);
-            return t.NumEntries;
-        }
-        0
-    });
-    println!("   сетевых записей с адресом: {rows:?}");
+    let table = || unsafe {
+        let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+        if GetIfTable2(&mut table).is_err() { return Vec::new(); }
+        let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize).to_vec();
+        FreeMibTable(table as _);
+        rows
+    };
+    b.run("GetIfTable2", 40, table);
+    let all = table();
+    // Какие сети считает sysinfo (как было) и какие — признак «сама карта» (как стало).
+    let old = Networks::new_with_refreshed_list();
+    let old: Vec<&String> = old.iter().map(|(name, _)| name).filter(|n| { let n = n.to_lowercase(); !["loopback", "vethernet", "virtual", "vmware"].iter().any(|w| n.contains(w)) }).collect();
+    println!("   записей {}, sysinfo берёт: {old:?}", all.len());
+    for r in all.iter().filter(|r| r.InterfaceAndOperStatusFlags._bitfield & 1 != 0 || r.PhysicalAddressLength > 0 && r.TransmitLinkSpeed > 0) {
+        let end = r.Alias.iter().position(|c| *c == 0).unwrap_or(0);
+        println!("   {:3} флаги {:08b} связь {} вошло {:12}  {}", r.InterfaceIndex, r.InterfaceAndOperStatusFlags._bitfield, r.MediaConnectState.0, r.InOctets, String::from_utf16_lossy(&r.Alias[..end]));
+    }
+    let rows: Vec<u32> = all.iter().filter(|r| r.InterfaceAndOperStatusFlags._bitfield & 1 != 0).map(|r| r.InterfaceIndex).collect();
     if let Some(index) = rows.first().copied() {
         b.run("GetIfEntry2, одна сеть", 40, || unsafe { let mut row = MIB_IF_ROW2 { InterfaceIndex: index, ..Default::default() }; (GetIfEntry2(&mut row).is_ok(), row.InOctets) });
     }
@@ -74,7 +80,20 @@ fn main() {
     let mut nets = Networks::new_with_refreshed_list();
     b.run("sysinfo: сеть (как сейчас)", 40, || nets.refresh(true));
     let mut monitor = saar_sys::Monitor::new();
-    b.run("Monitor::sample целиком (раз в 2 с)", 40, || monitor.sample().cpu);
+    b.run("Monitor::sample целиком, как теперь", 40, || monitor.sample().cpu);
+    // Те же ли цифры: полторы секунды работы на двух ядрах, потом тишина; sysinfo и Saar меряют одно и то же.
+    for load in [2, 0, 1] {
+        let stop = std::time::Instant::now() + Duration::from_millis(3200);
+        let busy: Vec<_> = (0..load).map(|_| std::thread::spawn(move || while Instant::now() < stop { std::hint::spin_loop(); })).collect();
+        std::thread::sleep(Duration::from_millis(600));
+        sys.refresh_cpu_usage(); nets.refresh(true); let _ = monitor.sample();
+        std::thread::sleep(Duration::from_millis(2000));
+        sys.refresh_cpu_usage(); sys.refresh_memory(); nets.refresh(true); let new = monitor.sample();
+        let core = sys.cpus().iter().map(|c| c.cpu_usage()).fold(0.0, f32::max);
+        println!("   занято ядер {load}: было cpu={:.1} core={core:.1} озу={:.2} ГБ | стало cpu={} core={} озу={:.2} ГБ, сеть {}/{}", sys.global_cpu_usage(), sys.used_memory() as f64 / 1073741824.0, new.cpu, new.core, new.ram_used_gb, new.down, new.up);
+        println!("      сеть было: {:?}", nets.iter().map(|(n, d)| (n.as_str(), d.received() / 2, d.transmitted() / 2)).collect::<Vec<_>>());
+        for t in busy { let _ = t.join(); }
+    }
     b.run("mics_in_use (раз в 4 с)", 40, saar_sys::mics_in_use);
     let (mut mic, mut out, mut player) = (saar_sys::Speaker::mic(), saar_sys::Speaker::default(), saar_sys::Player::default());
     b.run("Speaker::mic().read(true) (раз в 4 с)", 40, || mic.read(true).is_some());

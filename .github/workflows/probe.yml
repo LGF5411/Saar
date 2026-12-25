@@ -14,6 +14,13 @@ jobs:
         with: { ref: quiet, path: saar, persist-credentials: false }
       - name: Опыт
         shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          cargo run --release --quiet --manifest-path bench/Cargo.toml
-          if ($LASTEXITCODE) { exit 1 }
+          cargo build --release --quiet --manifest-path bench/Cargo.toml; if ($LASTEXITCODE) { exit 1 }
+          # Ровный поток из сети, чтобы было что считать.
+          $url = gh api repos/LGF5411/Saar/releases/tags/voice-1 --jq '[.assets[] | select(.size > 100000000)][0].browser_download_url'
+          $net = Start-Process curl.exe -PassThru -ArgumentList '-sL', '--limit-rate', '3M', '-o', 'NUL', $url
+          .\bench\target\release\bench.exe; $code = $LASTEXITCODE
+          "curl ещё качает: $(-not $net.HasExited)"
+          Stop-Process -Id $net.Id -ErrorAction SilentlyContinue
+          exit $code
