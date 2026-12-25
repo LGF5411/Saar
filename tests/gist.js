@@ -67,6 +67,11 @@ module.exports = ({ open, check }) => {
       const s = await world(); await begin(s); await say(s, 'done', 'end', 1260); await wait(s, 300); check('сразу «готово» — тоже говорит', (await notes(s)) === 1 && /Конспект готов/.test(await cap(s)), await cap(s));
       const game = await world({}, { gameOn: true }); await begin(game); await game.w(() => { S.game = { exe: 'cs2.exe' }; }); await say(game, 'done', 'end', 1260); await wait(game, 200); check('в игре — без капли', !(await game.w(() => !!S.drop)));
     },
+    async film() {
+      const p = await world(); await begin(p); await p.w(() => W.emit('unseen', true)); await say(p, 'rest', 'end', 1260); await wait(p, 300); check('на весь экран — кнопки ждут', !(await p.w(() => !!S.drop)) && (await notes(p)) === 1);
+      await p.w(() => W.emit('unseen', false)); await wait(p, 1100); check('свернули видео — вот они', /Конспект готов · 13 мин/.test(await cap(p)) && (await p.text('#drop')) === 'Главное', [await cap(p), await p.text('#drop')]);
+      const q = await world(); await begin(q); await q.w(() => W.emit('unseen', true)); await say(q, 'rest', 'pause', 1260); await say(q, 'on', '', 1270); await q.w(() => W.emit('unseen', false)); await wait(q, 1100); check('уже смотрят дальше — и говорить нечего', !(await q.w(() => !!S.drop)) && /Конспект · 1.270 слов/.test(await cap(q)), await cap(q));
+    },
     async pause() {
       const p = await world(); await begin(p); await say(p, 'rest', 'pause', 1260); await wait(p, 300); check('на паузе — текст уже есть', /Видео на паузе · текст уже есть/.test(await cap(p)) && await fits(p), await cap(p));
       await say(p, 'on', '', 1270); await wait(p, 400); check('включил снова — сообщение убрано, пишет дальше', !(await notes(p)) && !(await p.w(() => !!S.drop)) && /Конспект · 1.270 слов/.test(await cap(p)), await cap(p));

@@ -3960,7 +3960,7 @@ function setMode(mode) {
 }
 Beat.rest(() => S.mode === 'hidden' || S.unseen);      // островок спрятан — жучку не для кого моргать
 // Фильм или созвон на весь экран: окна нет на экране вовсе. Время, таймеры и сообщения идут, рисование стоит.
-listen('unseen', (e) => { S.unseen = !!e.payload; invoke('note', { text: 'unseen=' + S.unseen }); danceCheck(); flow(); Beat.wake(); });
+listen('unseen', (e) => { S.unseen = !!e.payload; invoke('note', { text: 'unseen=' + S.unseen }); danceCheck(); flow(); Beat.wake(); gistBack(); });
 // Карточка свернулась и погасла — её содержимое (картинки буфера, миниатюры полки, бегущие полоски) больше не держим.
 let restTimer;
 function cardRest() {

@@ -65,10 +65,24 @@ function gistReady(c, why) {
   S.gistTold = c.id;
   const wait = why === 'pause';
   notify('gist', 'gist', wait ? 'Видео на паузе' : 'Конспект готов', '', 3600e3, true, { gist: c, wait });
+  gistOffer(c, wait);
+}
+// Смотрят на весь экран — островка не видно: кнопки подождут, пока видео не свернут.
+let gistLate = null;
+function gistOffer(c, wait) {
+  gistLate = S.unseen ? [c, wait] : null;
+  if (S.unseen) return;
   offer('gist', [
     { id: 'main', art: bugIcon(18, 'curious'), text: 'Главное', label: 'Спросить у Claude главное', run: () => gistAsk(c.id, 'main') },
     { id: 'open', ic: 'gist', label: 'Открыть текст', run: () => gistShown(c.id) },
   ], { ic: 'gist', html: gistSaid({ gist: c, wait }) }, 15e3);
+}
+// Видео свернули — островок снова видно (app.js, unseen).
+function gistBack() {
+  const late = gistLate;
+  if (S.unseen || !late) return;
+  gistLate = null;
+  setTimeout(() => { if (S.notices.some((n) => n.key === 'gist' && n.gist.id === late[0].id)) gistOffer(...late); }, 700);
 }
 const gistSaid = ({ gist, wait }) => (wait ? 'Видео на паузе <span>· текст уже есть</span>' : `Конспект готов <span>· ${gistTime(gist.secs)}</span>`);
 function gistShown(id) { gistHush(); gistOpen(id); go('gist'); setMode('open'); }
