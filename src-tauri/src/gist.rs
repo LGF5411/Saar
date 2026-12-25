@@ -82,10 +82,7 @@ pub fn gist_remove(app: AppHandle, id: u64) -> bool {
 #[tauri::command(async)]
 pub fn gist_save(app: AppHandle, name: String, text: String) -> Result<String, String> {
     let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("Saar");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("{}.txt", saar_sys::gist::file_name(&name)));
-    // Блокнот Windows 10 узнаёт UTF-8 и без метки, а программы постарше — только с ней.
-    std::fs::write(&path, format!("\u{feff}{}", text.replace('\n', "\r\n"))).map_err(|e| e.to_string())?;
+    let path = saar_sys::gist::export(&dir, &name, &text).map_err(|e| e.to_string())?;
     selftest(format!("gist saved {}", path.display()));
     saar_sys::launch_app(&path.to_string_lossy());
     Ok(path.to_string_lossy().into())

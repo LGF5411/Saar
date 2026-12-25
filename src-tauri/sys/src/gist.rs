@@ -112,11 +112,28 @@ pub fn stamp(ms: i64) -> String {
 /* ---------- что уже есть на диске ---------- */
 
 /// Название видео, каким его примет Windows: без знаков, которых в именах файлов не бывает, и не длиннее 80 букв.
-pub fn file_name(title: &str) -> String {
+fn file_name(title: &str) -> String {
     let clean: String = title.chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { ' ' } else { c }).collect();
     let short: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
     let name = short.trim_matches(['.', ' ']);
     if name.is_empty() { "Saar".into() } else { name.into() }
+}
+
+/// Сохранить текст обычным файлом. Файл с таким именем уже есть, а текст в нём другой — его дописал человек или это второе видео
+/// с тем же названием: тогда рядом, «Название (2).txt».
+pub fn export(dir: &Path, title: &str, text: &str) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let name = file_name(title);
+    // Блокнот Windows 10 узнаёт UTF-8 и без метки, а программы постарше — только с ней.
+    let text = format!("\u{feff}{}", text.replace('\n', "\r\n"));
+    let mut path = dir.join(format!("{name}.txt"));
+    for n in 2..100 {
+        match std::fs::read(&path) {
+            Ok(there) if there != text.as_bytes() => path = dir.join(format!("{name} ({n}).txt")),
+            _ => break,
+        }
+    }
+    std::fs::write(&path, text).map(|_| path)
 }
 
 pub fn file(dir: &Path, id: u64) -> PathBuf {
@@ -525,6 +542,21 @@ mod tests {
             assert_eq!(file_name(title), name);
         }
         assert_eq!(file_name(&"я".repeat(200)).chars().count(), 80);
+    }
+
+    #[test]
+    fn a_saved_file_never_replaces_another() {
+        let dir = folder("export");
+        let save = |text: &str| export(&dir, "Лекция", text).unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(save("[0:00] Раз.\n\n[1:00] Два."), "Лекция.txt");
+        let path = dir.join("Лекция.txt");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "\u{feff}[0:00] Раз.\r\n\r\n[1:00] Два.", "как любит Блокнот");
+        assert_eq!(save("[0:00] Раз.\n\n[1:00] Два."), "Лекция.txt", "то же самое — тот же файл");
+        std::fs::write(&path, "мои заметки").unwrap();
+        assert_eq!(save("[0:00] Раз."), "Лекция (2).txt", "дописанное человеком остаётся");
+        assert_eq!(save("[0:00] Другое видео."), "Лекция (3).txt");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "мои заметки");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Видео играет, и в нём говорят: от одной секунды до другой, `at` — место в начале. Разбирают на 14 с позже.
