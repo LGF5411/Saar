@@ -124,6 +124,8 @@ const S = {
   cs: CS_NONE, csCallOn: store.get('csCall', true), csSound: store.get('csSound', false), csCur: 0, csFroze: 0, csFoot: null, csPeek: false, csHid: false, csErr: '', csBusy: false,
   // Диктовка (talk.js): что слушаю сейчас, последние фразы (только в памяти), скачан ли слух, какая клавиша и свободна ли она.
   talk: null, said: [], ears: null, talkKey: store.get('talkKey', 'ctrl+alt+d'), talkHot: null, talkBad: null, talkCopied: 0, talkHid: false, talkBar: null,
+  // Ответ по-английски (reply.js): переводчик на английский, что из нужного скачивается, свободна ли клавиша; talkWant — зачем открыли «Диктовку» ('ask', 'reply').
+  wordsEn: null, replyGet: null, replyHot: null, talkWant: '',
   live: null, liveCopied: 0,      // живой перевод — src/live.js, реплики только в памяти
   // Субтитры на слух (hear.js): так ли включали в прошлый раз, вверху ли показывать, что из нужного скачивается, почему выключились.
   hearLast: store.get('hearLast', false), hearTop: store.get('hearTop', false), hearGet: null, hearBad: '',
@@ -739,7 +741,7 @@ function quickTry(raw, again) {
     const v = Math.min(100, Number(m[1]));
     return { kind: 'vol', ic: 'volume', text: `Volume: ${v}%`, hint: 'Enter — set', v };
   }
-  const mix = mixQuick(t) || hearQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t) || introQuick(t) || modeQuick(t) || talkQuick(t) || csQuick(t) || newsQuick(t);
+  const mix = mixQuick(t) || hearQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t) || introQuick(t) || modeQuick(t) || talkQuick(t) || replyQuick(t) || csQuick(t) || newsQuick(t);
   if (mix) return mix;
   if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(?:for\s+)?(\d{1,2})\s*(?:мин\S*|хв\S*|m|min\S*)?)?$/i))) {
     const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
@@ -748,7 +750,7 @@ function quickTry(raw, again) {
   if (/^(?:перевод|переведи|переклад|переклади|translat(?:e|ion))(?:\s+(?:с\s+|з\s+|(?:from\s+)?(?:the\s+)?)?(?:экрана|екрана|екрану|скрина|скрин|screen))?$/i.test(t)) {
     return { kind: 'trscreen', ic: 'translate', text: 'Translate from the screen: select text with the mouse', hint: S.trKey && S.trHot ? 'Enter — start · or Ctrl+Alt+T' : 'Enter — start' };
   }
-  if ((m = t.match(/^(?:перевод|переведи|переклад|переклади|translate)\s*[:\-—]?\s+([\s\S]+)$/i))) {
+  if ((m = t.match(/^(?:перевод|переведи|переклад|переклади|translate|(?:как\s+(?:будет\s+|сказать\s+)?)?по-английски|(?:як\s+(?:буде\s+|сказати\s+)?)?англійською)\s*[:\-—]?\s+([\s\S]+)$/i))) {
     const into = EN && m[1].match(/^([\s\S]+?)\s+(?:in)?to\s+([a-z]+)$/i), to = into ? langOf(into[2]) : null, src = to ? into[1] : m[1];
     const tr = S.quickTr && S.quickTr.src === src && S.quickTr.to === to ? S.quickTr : null;
     return { kind: 'tr', ic: 'translate', text: tr ? tr.out : `Translate: “${src.slice(0, 60)}”`, hint: tr ? (tr.busy || tr.failed ? '' : tr.copied ? 'copied' : 'Enter — copy') : to ? langName(to) + ' · Enter' : 'Enter — translate', src, to };
@@ -831,6 +833,10 @@ function quickRun() {
   if (q.kind === 'live') { done(S.live ? 'live off' : 'live'); if (S.live) invoke('live_stop'); else setTimeout(() => invoke('snip_start', { mode: 'live' }), 150); return true; }
   if (q.kind === 'hear') { done(S.live ? 'live off' : 'hear'); if (S.live) invoke('live_stop'); else hearGo(); return true; }
   if (q.kind === 'talk' && talkReady()) { done('talk'); talkGo(); return true; }
+  if (q.kind === 'reply') {
+    if (replyReady()) { done('reply'); replyGo(); return true; }
+    if (el) el.value = ''; S.quick = null; S.talkWant = 'reply'; go('talk', true); return true;
+  }
   if (q.kind === 'mark') { done('mark'); markArea(); return true; }
   if (q.kind === 'snip') { done('snip'); setTimeout(() => invoke('snip_start', { mode: 'area' }), 150); return true; }
   if (q.kind === 'askscreen') { done('askscreen'); setTimeout(() => invoke('snip_start', { mode: 'ask' }), 150); return true; }
@@ -963,6 +969,7 @@ function pageTip(cur) {
       ? `<button class="cap fill grow" data-a="tip-copy" data-v="out">${ok('out')}${S.tipCopied === 'out' ? 'Copied' : 'Copy translation'}</button>`
       : `<button class="cap fill grow" data-a="tip-tr" ${t.busy ? 'disabled' : ''}>${icon('translate', 16)}${t.busy ? 'Translating…' : t.failed ? 'Try again' : 'Translate'}</button>`;
     if (t.failed) buttons += `<button class="cap" data-a="tip-gt">${icon('globe', 16)}Google Translate</button>`;
+    else if (t.out && !EN && replyReady() && isEnglish(t.src)) buttons += `<button class="cap" data-a="reply-go" title="Speak Russian and I'll type English where your cursor is">${icon('mic', 16)}Reply</button>`;
   } else if (t.kind === 'color') {
     buttons = ['hex', 'rgb', 'hsl'].map((k) => `<button class="cap ${k === 'hex' ? 'fill grow' : ''}" data-a="tip-copy" data-v="${k}">${ok(k)}${esc(t[k])}</button>`).join('');
   } else {
@@ -2351,6 +2358,7 @@ const HINTS = [
   { id: 'files', used: 'files', md: 'work', ic: 'folder', title: 'Any file in a couple of letters', text: 'Alt+Space and part of the name: arrow down and Enter open it, or drag the file with the mouse right into a chat' },
   { id: 'talk', used: 'talk', md: 'work', when: () => !talkReady() && !!S.ears && S.ears.able !== false, ic: 'mic', title: 'You talk, I\'ll type', text: 'Hold a key and talk: the text appears where your cursor is. Only this PC listens, no internet', try: 'Take a look', run: () => { go('talk'); setMode('open'); } },
   { id: 'ask', used: 'ask', when: () => talkReady(), ic: 'mic', title: 'Ask me out loud', text: 'Press and hold me and talk. Let go, and your question is in the chat, ready to send. From the keyboard: hold Ctrl+Alt+Space' },
+  { id: 'reply', used: 'reply', when: () => !EN && !(S.ears && S.ears.able === false), ic: 'translate', title: 'Reply in English by voice', text: 'Hold the keys and speak Russian, and English is typed into the chat. This PC translates on its own, the way people talk in chats', try: 'Take a look', run: () => replyFirst() },
   { id: 'places', used: 'places', md: 'work', ic: 'windows', title: 'Windows go to their places by themselves', text: 'Arrange them once and name the place: “study”, “work”, “game”. After that one word in the bar is enough', try: 'Try it', run: () => { go('places'); setMode('open'); } },
   { id: 'cs', used: 'cs', md: 'game', when: () => S.cs.found && !S.cs.on && S.plays.some((p) => /^cs2\.exe$/i.test(p.exe)), ic: 'target', title: 'I can call you back for the next CS2 round', text: 'Alt-Tab out, and I\'ll say when the next buy time starts and remember the score. It\'s Valve\'s own way, I don\'t touch the game', try: 'Take a look', run: () => { go('cs'); setMode('open'); } },
   { id: 'scenes', used: 'scenes', ic: 'wand', title: 'Scenes: Saar adapts by itself', text: 'Game, evening, focus and call — what Saar does without you. See them and turn them off in System', try: 'Take a look', run: () => { go('scenes'); setMode('open'); } },
@@ -2477,7 +2485,7 @@ function quickFill(text) {
 const QUICK_HELP = [
   ['folder', 'file contract', 'file contract'], ['timer', 'timer 25', 'timer 25'], ['focus', 'focus 50', 'focus 50', 'messages wait'], ['bell', 'remind me at 18:00 to call', 'remind me at 18:00 …'],
   ['gauge', '15% of 2400', '15% of 2400'], ['gauge', '100 usd to eur', '100 usd to eur'], ['translate', 'translate hello to french', 'translate hello to french'],
-  ['crop', 'translate', 'translate', 'from the screen'], ['subs', 'captions', 'captions', 'for a video'], ['translate', 'live translation', 'live translation', 'from the screen'], ['mic', 'dictation', 'dictation', 'by voice'], ['spark', 'claude ', 'claude …', 'question for Claude'], ['crop', 'claude screen', 'claude screen'], ['marker', 'markup', 'markup', 'arrow, blur'],
+  ['crop', 'translate', 'translate', 'from the screen'], ['subs', 'captions', 'captions', 'for a video'], ['translate', 'live translation', 'live translation', 'from the screen'], ['mic', 'dictation', 'dictation', 'by voice'], ['translate', 'in English', 'in English', 'reply by voice'], ['spark', 'claude ', 'claude …', 'question for Claude'], ['crop', 'claude screen', 'claude screen'], ['marker', 'markup', 'markup', 'arrow, blur'],
   ['sun', 'brightness 40', 'brightness 40'], ['volume', 'volume 30', 'volume 30'], ['volume', 'volume chrome 30', 'volume chrome 30', 'for one app'], ['windows', 'places', 'places', 'windows in place'], ['sofa', 'relax mode', 'relax mode', 'or game, work'], ['clock', 'break', 'break', '5 minutes'], ['gift', 'giveaways', 'giveaways', 'what\'s free'], ['gauge', 'pc check', 'pc check', 'for games'], ['phone', 'phone', 'phone', 'photos to the PC'], ['open', 'telegram', 'telegram', 'open an app'],
 ];
 
@@ -2517,6 +2525,9 @@ listen('words-ask', (e) => wordsAnswer(e.payload));
 listen('words', (e) => wordsEvent(e.payload));
 listen('read', (e) => { S.read = { ...e.payload, added: e.payload.en }; render(); });
 invoke('words_state').then((w) => { S.words = w || {}; }).catch(() => {});
+listen('words-en', (e) => replyEvent(e.payload || {}));
+invoke('words_state', { to: 'en' }).then((w) => { S.wordsEn = w || {}; replyHot(); }).catch(() => {});
+listen('talk-en', (e) => replySay(e.payload));
 listen('talk', (e) => talkEvent(e.payload || {}));
 listen('ears', (e) => earsEvent(e.payload || {}));
 listen('hear-over', (e) => hearOver(e.payload || {}));
@@ -2708,7 +2719,7 @@ const msgLogo = (m) => (m && m.logo ? `<img class="c-art" src="${m.logo}" alt=""
 const iconOf = (a, size) => (a.kind === 'talk' ? icon('mic', size) : a.kind === 'cs' ? icon('target', size) : a.kind === 'rec' ? icon('rec', size) : a.kind === 'call' ? icon(S.mic.muted ? 'micoff' : 'mic', size) : a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size))
   : a.kind === 'live' ? icon(liveIcon(), size) : a.kind === 'dl' ? icon('download', size) : a.kind === 'tel' ? icon('phone', size) : a.kind === 'notice' && a.n.key === 'msg' && S.msgs[0] && S.msgs[0].logo ? `<img src="${S.msgs[0].logo}" alt="">`
   : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : a.t.focus ? 'focus' : 'timer', size));
-const nameOf = (a) => (a.kind === 'talk' ? (S.talk.ask ? 'Question for Claude' : 'Dictation') : a.kind === 'cs' ? 'CS2 match' : a.kind === 'rec' ? 'Screen recording' : a.kind === 'call' ? 'Call' : a.kind === 'live' ? (S.live.ear ? 'Captions by ear' : 'Live translation') : a.kind === 'media' ? 'Music' : a.kind === 'dl' ? a.d.name || 'Download' : a.kind === 'tel' ? telFrom() : a.kind === 'notice' ? a.n.title : a.t.name);
+const nameOf = (a) => (a.kind === 'talk' ? (S.talk.ask ? 'Question for Claude' : S.talk.english ? 'Reply in English' : 'Dictation') : a.kind === 'cs' ? 'CS2 match' : a.kind === 'rec' ? 'Screen recording' : a.kind === 'call' ? 'Call' : a.kind === 'live' ? (S.live.ear ? 'Captions by ear' : 'Live translation') : a.kind === 'media' ? 'Music' : a.kind === 'dl' ? a.d.name || 'Download' : a.kind === 'tel' ? telFrom() : a.kind === 'notice' ? a.n.title : a.t.name);
 
 /* ---------- таймеры ---------- */
 function addTimer(min, name) {
@@ -4059,6 +4070,7 @@ const actions = {
   ...NEWS_ACTS,
   ...MODE_ACTS,
   ...TALK_ACTS,
+  ...REPLY_ACTS,
   'rec-start': () => {
     if (S.rec || S.recBusy) return;
     if (!T) { S.rec = { at: Date.now(), audio: S.recAudio }; S.current = 'rec'; setMode('compact'); return; }

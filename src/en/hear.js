@@ -11,12 +11,13 @@ const HEAR_TOP = [[false, 'Bottom'], [true, 'Top']];
 const wordsHere = () => EN || !!(S.words && S.words.ready);
 const hearReady = () => talkReady() && wordsHere();
 /* Скачивание одной кнопкой: распознавание, переводчик или оба. S.hearGet — что из этого качаем сейчас. */
-function hearParts() {
-  const e = S.ears || {}, w = S.words || {}, get = S.hearGet || {}, size = e.size || TALK_SIZE;
-  return [...(!e.ready || get.talk ? [[e.ready ? size : e.have || 0, size]] : []),
-    ...(!wordsHere() || get.words ? [[w.ready ? WORDS_SIZE : (w.pct || 0) / 100 * WORDS_SIZE, WORDS_SIZE]] : [])];
+const hearParts = () => loadParts(S.hearGet, EN ? { ready: true } : S.words, WORDS_SIZE);
+// Сколько уже есть и сколько всего: распознавание и переводчик words — те из них, которых ещё нет или которые качаем сейчас (get).
+function loadParts(get, words, size) {
+  const e = S.ears || {}, w = words || {}, now = get || {}, ears = e.size || TALK_SIZE;
+  return [...(!e.ready || now.talk ? [[e.ready ? ears : e.have || 0, ears]] : []), ...(!w.ready || now.words ? [[w.ready ? size : (w.pct || 0) / 100 * size, size]] : [])];
 }
-const hearSum = () => hearParts().reduce(([a, b], [have, size]) => [a + have, b + size], [0, 0]);
+const loadSum = (parts) => parts.reduce(([a, b], [have, size]) => [a + have, b + size], [0, 0]);
 const hearBusy = () => !!((S.ears && S.ears.busy) || (S.hearGet && S.words && S.words.busy));
 function hearLoad() {
   S.hearGet = { talk: !talkReady(), words: !wordsHere() };
@@ -48,7 +49,7 @@ const hearSig = () => [S.hearTop, S.hearBad, S.hearGet && 1, S.page === 'subs' &
 /* ---------- страница «Субтитры» ---------- */
 function pageSubs() {
   if (S.live) return pageLive();
-  const ready = hearReady(), busy = hearBusy(), [have, size] = hearSum(), e = S.ears || {}, w = S.words || {}, error = e.error || w.error;
+  const ready = hearReady(), busy = hearBusy(), [have, size] = loadSum(hearParts()), e = S.ears || {}, w = S.words || {}, error = e.error || w.error;
   const way = (ic, name, text, button) => `<div class="tile still sb-way">${icon(ic, 24)}<b>${name}</b><small>${text}</small>${button}</div>`;
   const get = e.able === false ? '<span class="sb-no">This PC\'s processor lacks AVX2 instructions</span>'
     : ready ? `<button class="cap fill" data-a="hear-go">${icon('play', 16)}Turn on</button>`
