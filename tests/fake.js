@@ -56,6 +56,11 @@ function pretend([world, saved, base]) {
     mic_toggle: () => false,
     // вопрос голосом: W.put — куда лёг (typed — в поле чата, new — чат пуст, clip — в буфер)
     ask_put: () => W.put || 'typed',
+    // конспекты: W.gists — что лежит на диске (карточка и текст), W.gistBad — почему файл не сохранился
+    gist_list: () => (W.gists || []).map((g) => ({ ...g.card })),
+    gist_read: (a) => { const g = (W.gists || []).find((x) => x.card.id === a.id); return g ? JSON.parse(JSON.stringify(g)) : null; },
+    gist_remove: (a) => { W.gists = (W.gists || []).filter((x) => x.card.id !== a.id); return true; },
+    gist_save: () => { if (W.gistBad) throw W.gistBad; return 'C:\\Users\\me\\Documents\\Saar\\1.txt'; },
     // матчи CS2: W.cs — что знает cs.rs, W.csBad — почему не подключилось, W.csRuns — игра уже запущена, W.csLost — её окна нет
     cs_state: () => JSON.parse(JSON.stringify({ found: false, on: false, restart: false, play: { on: false }, matches: [], ...W.cs })),
     cs_connect: () => { if (W.csBad) return W.csBad; W.cs = { ...W.cs, on: true, restart: !!W.csRuns }; return ''; },
@@ -69,7 +74,7 @@ function pretend([world, saved, base]) {
   };
   W.invoke = async (cmd, a = {}) => {
     W.all.push([cmd, a]);
-    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove)|talk_(start|stop|get|hold|remove|ask|said)|ask_put|claude_with_clip|hear_start|mic_toggle|cs_(connect|off|open|forget)|peek)/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
+    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove)|talk_(start|stop|get|hold|remove|ask|said)|ask_put|claude_with_clip|hear_start|mic_toggle|cs_(connect|off|open|forget)|gist_(start|stop|remove|save)|media_|peek)/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
     const said = answers[cmd] ? await answers[cmd](a) : null;
     return said === undefined ? null : said;
   };
