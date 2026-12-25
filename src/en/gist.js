@@ -37,7 +37,7 @@ function gistStop(then) {
   S.gist = { ...S.gist, state: 'write' };
   invoke('gist_stop'); render();
 }
-const GIST_OFF = { sound: 'No sound to listen to: no speakers found', stop: 'No speech was heard, nothing to write down', end: 'The video is over, and there was no speech in it', quiet: 'Notes are off: no speech for a while' };
+const GIST_OFF = { sound: 'No sound: no speakers or headphones', stop: 'No speech was heard, nothing to write down', end: 'The video is over, and there was no speech in it', quiet: 'Notes are off: no speech for a while' };
 function gistEvent(p) {
   const was = S.gist;
   if (p.state === 'on' || p.state === 'rest' || p.state === 'write') {

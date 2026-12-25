@@ -86,7 +86,7 @@ module.exports = ({ open, check }) => {
       const q = await world(); await begin(q); await say(q, 'none', 'next', 4); await wait(q, 200); check('прежний пуст — молча дальше', !(await notes(q)) && !!(await q.w(() => S.gist)) && !/Речи/.test(await cap(q)), await cap(q));
     },
     async nothing() {
-      for (const [why, text] of [['sound', /Звук играть не на чем/], ['stop', /Речи не было слышно/], ['quiet', /долго не было речи/], ['end', /речи в нём не слышно/], ['error', /Распознавание не ответило: движок <1>/]]) {
+      for (const [why, text] of [['sound', /Звука нет: ни колонок/], ['stop', /Речи не было слышно/], ['quiet', /долго не было речи/], ['end', /речи в нём не слышно/], ['error', /Распознавание не ответило: движок <1>/]]) {
         const p = await world(); await begin(p); await say(p, 'none', why, 2, { error: 'движок <1>' }); await p.calm(); check('почему ничего нет: ' + why, text.test(await cap(p)) && await fits(p) && !(await p.w(() => S.gist)), await cap(p));
         await p.show('gist'); await p.w(() => gistGo()); await p.show('gist'); await say(p, 'none', why, 2, { error: 'движок <1>' }); await wait(p, 300); check('на странице — тоже: ' + why, text.test(await card(p)), await card(p));
       }

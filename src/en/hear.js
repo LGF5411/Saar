@@ -4,7 +4,7 @@
    Всё на самом ПК, звук не сохраняется. Здесь — страница «Субтитры»: на слух или с экрана, скачать, чего не хватает, и где показывать;
    капсула и карточка, пока субтитры идут, — в live.js. */
 const WORDS_SIZE = 31117736;      // переводчик — words-1
-const HEAR_OVER = { none: 'No sound to listen to: no speakers found', quiet: 'Captions are off: no English for 20 minutes' };
+const HEAR_OVER = { none: 'No sound: no speakers or headphones', quiet: 'Captions are off: no English for 20 minutes' };
 const HEAR_TOP = [[false, 'Bottom'], [true, 'Top']];
 
 // По-английски островок показывает то, что сказано: переводчик ему не нужен.
