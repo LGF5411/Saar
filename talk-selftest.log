@@ -1,0 +1,409 @@
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=Some(0.0)
+probe mic=[] muted=Some(false) clip_seq=0
+probe apps=[("Notepad", Some(7666)), ("Hosted-compute-agent", None)]
+probe audio=Some(Audio { volume: 100, muted: false, device: "Speakers (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{28a28622-8bcb-4b03-a315-bb0c73f15f07}", name: "Speakers (VB-Audio Virtual Cable)", default: true }]
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(512,384) rect=(132,0,0,0)
+probe screens=[]
+toasts access=denied
+toasts watch=true
+probe radios=Radios { access: false, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((512, 384))
+ui: mood=calm
+bar on=false side=right room=60x20
+mini open=None full=false
+ui: started kind=timer stack=2
+ui: motion on=false windows-off=true chosen=null
+perf access=ok tool=true
+hotkey tr ok
+hotkey live ok
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-25","film":false,"first":"","game":0,"idle":151,"last":"","music":0,"off":false,"pc":0,"streak":151}
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: mood=happy
+ui: lyrics probe ok lines=21
+ui: rates ok 166
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+ui: weather ok city=Утрехт t=11.5 code=51 hours=8 days=7 rainIn=null
+ui: translate probe ok to=ru len=22
+--- talk ---
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+probe mic=[] muted=Some(false) clip_seq=0
+toasts access=denied
+toasts watch=true
+probe apps=[("Notepad", Some(7666)), ("Hosted-compute-agent", None)]
+probe meter=Some(0.24262945)
+probe audio=Some(Audio { volume: 100, muted: false, device: "Speakers (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{28a28622-8bcb-4b03-a315-bb0c73f15f07}", name: "Speakers (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,600) rect=(132,0,0,0)
+probe radios=Radios { access: false, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 600))
+ui: mood=calm
+bar on=false side=right room=60x20
+mini open=None full=false
+ui: started kind=idle stack=0
+ui: motion on=false windows-off=true chosen=null
+hotkey tr ok
+hotkey live ok
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: rates ok 166
+ui: lyrics probe ok lines=21
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-25","film":false,"first":"","game":0,"idle":158,"last":"","music":0,"off":false,"pc":0,"streak":158}
+screens []
+ui: scene evening start screens=0 from={} to=40
+ui: translate probe ok to=ru len=22
+ui: map {"open":[404,26],"claude":[286,26]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+probe stats=Stats { cpu: 15, core: 30, ram: 17, ram_used_gb: 2.7909813, ram_total_gb: 15.994869, gpu: None, down: 29983, up: 6692 }
+hit: inside=true cursor=(536,26) rect=(394,0,237,50)
+ui: mode=open kind=idle
+ui: open how=click page=home why=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[495,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+toasts error error 0x80070005
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: page=note
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[107,165],"note-new:text":[201,165],"note-new:list":[287,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: update checking 
+update: latest 0.48.0 newer=false size=5256898 sha256=true
+ui: update latest 0.48.0
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[107,165],"note-new:text":[201,165],"note-new:list":[287,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: page=talk
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-get":[380,367],"page:new":[82,428],"collapse":[600,428],"hide":[678,428]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-hold":[635,412],"page:new":[82,473],"collapse":[600,473],"hide":[678,473]}
+ears get загрузка остановлена
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-get":[380,367],"page:new":[82,428],"collapse":[600,428],"hide":[678,428]}
+ui: weather ok city=Утрехт t=11.5 code=51 hours=8 days=7 rainIn=null
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-hold":[635,412],"page:new":[82,473],"collapse":[600,473],"hide":[678,473]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-hold":[635,412],"page:new":[82,473],"collapse":[600,473],"hide":[678,473]}
+ears get ready
+hotkey talk ctrl+alt+d ok
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"reply-get":[630,301],"talk-key:ctrl+alt+d":[486,390],"talk-key:f8":[568,390],"talk-key":[649,390],"talk-remove":[651,435],"page:new":[82,496],"collapse":[600,496],"hide":[678,496]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(732,496) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+foreground=Some(("ConsoleWindowClass", false, true, false))
+ui: map {"open":[404,26],"claude":[262,26]}
+foreground=Some(("WindowsForms10.Window.8.app.0.333eb82_r11_ad1", false, true, false))
+talk off denied
+ui: drop talk acts=fix
+ears ready ms=274
+ui: map {"open":[354,26],"drop:fix":[555,26],"claude":[179,26]}
+ui: drop gone talk
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-31 words=true text=Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+talk done secs=9.6 took=2552 put=typed text=Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-31 words=true text=Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+talk heard level=-33 words=true text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk done secs=16.0 took=670 put=typed text=Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля. Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+talk heard level=-34 words=true text=В различных местах Рима были установлены большие телевизионные экраны, с помощью которых люди могли наблюдать за церемонией.
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+talk done secs=8.8 took=726 put=typed text=В различных местах Рима были установлены большие телевизионные экраны, с помощью которых люди могли наблюдать за церемонией.
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-33 words=true text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk done secs=6.9 took=1343 put=typed text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk off silence secs=2.2 
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-46 words=false text=
+talk off silence secs=4.1 
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+day now {"date":"2026-12-25","film":false,"first":"23:22","game":0,"idle":6,"last":"23:24","music":0,"off":false,"pc":120,"streak":278}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-34 words=true text=Не оскверняйте это место, но нося или выцарапывая граффити на объекты вокруг.
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+talk heard level=-34 words=true text=В частности, утверждается, что можно определить лжет для человека при помощи правильной интерпретации его микровыражений.
+talk off said secs=21.9 
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-54 words=true text=In some areas, boiling water for a minute is enough and others several minutes are needed.
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+talk off said secs=18.1 
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"open":[404,26],"claude":[262,26]}
+quick open
+ui: mode=open kind=idle
+ui: page=home
+start apps 152: Firefox, Firefox Private Browsing, Anaconda Prompt, Anaconda PowerShell Prompt, Blend for Visual Studio 2022, Python 3.11 (64-bit), Python 3.11 (32-bit), Python 3.12 (64-bit), Python 3.12 (32-bit), Python 3.13 (64-bit), Python 3.13 (32-bit), Python 3.14 (64-bit)
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+hit: inside=true cursor=(500,640) rect=(172,0,680,665)
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"page:play":[272,340],"page:game":[163,463],"page:free":[597,463],"claude":[82,575],"page:add":[132,575],"page:new":[82,635],"collapse":[600,635],"hide":[678,635]}
+ui: quick talk
+ui: mode=compact kind=idle
+foreground=Some(("WindowsForms10.Window.8.app.0.333eb82_r11_ad1", false, true, false))
+hit: inside=false cursor=(500,640) rect=(322,0,379,50)
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-47 words=true text=Переносчиками являются свиньи, от которых через комаров болезнь затем передается человеку.
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+talk off said secs=11.9 
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"open":[404,26],"claude":[262,26]}
+hit: inside=true cursor=(536,26) rect=(370,0,285,50)
+ui: mode=open kind=idle
+ui: open how=click page=home why=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+ui: mode work how=hand was=game
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"focus-min:25":[235,315],"focus-min:50":[285,315],"focus-min:90":[335,315],"focus-start:25":[416,315],"md-list":[597,288],"talk-go":[163,411],"snip:area":[380,411],"page:places":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(295,411) rect=(322,0,379,50)
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-33 words=true text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk off said secs=8.9 
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"open":[404,26],"claude":[262,26]}
+foreground=Some(("Chrome_WidgetWin_1", false, true, false))
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+talk heard level=-47 words=true text=Переносчиками являются свиньи, от которых через комаров болезнь затем передается человеку.
+talk done secs=9.0 took=650 put=typed text=Переносчиками являются свиньи, от которых через комаров болезнь затем передается человеку.
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+talk heard level=-54 words=true text=In some areas, boiling water for a minute is enough, in others several minutes are needed.
+talk done secs=6.7 took=0 put=typed text=In some areas, boiling water for a minute is enough, in others several minutes are needed.
+ui: map {"open":[404,26],"claude":[229,26]}
+ui: map {"open":[404,26],"claude":[262,26]}
+clip len=3 own=false
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-33 words=true text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+clip own ok=true ms=1
+talk done secs=7.0 took=1389 put=field text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+ui: drop talk acts=claude,note
+clip len=76 own=true
+foreground=Some(("Chrome_WidgetWin_1", true, false, false))
+fullscreen=true
+fullscreen exe=msedge.exe game=false
+ui: unseen=true
+ui: map {"open":[363,26],"drop:claude":[555,26],"drop:note":[589,26],"claude":[171,26]}
+peek on=true
+ui: unseen=false
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+talk heard level=-54 words=true text=In some areas, boiling water for a minute is enough and others several minutes are needed.
+day now {"date":"2026-12-25","film":true,"first":"23:22","game":0,"idle":7,"last":"23:26","music":0,"off":false,"pc":240,"streak":398}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+clip own ok=true ms=1
+talk done secs=9.6 took=0 put=field text=In some areas, boiling water for a minute is enough and others several minutes are needed.
+ui: drop talk acts=claude,note
+clip len=90 own=true
+ui: map {"open":[363,26],"drop:claude":[555,26],"drop:note":[589,26],"claude":[171,26]}
+ui: drop gone talk
+peek on=false
+ui: unseen=true
+foreground=Some(("WindowsForms10.Window.8.app.0.333eb82_r11_ad1", false, true, false))
+fullscreen=false
+ui: unseen=false
+ui: game=false
+ui: map {"open":[404,26],"claude":[262,26]}
+foreground=Some(("CabinetWClass", false, true, false))
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+talk heard level=-54 words=true text=In some areas, boiling water for a minute is enough and others several minutes are needed.
+clip own ok=true ms=1
+talk done secs=6.8 took=0 put=field text=In some areas, boiling water for a minute is enough and others several minutes are needed.
+ui: drop talk acts=claude,note
+clip len=90 own=true
+ui: map {"open":[363,26],"drop:claude":[555,26],"drop:note":[589,26],"claude":[171,26]}
+foreground=Some(("WindowsForms10.Window.8.app.0.333eb82_r11_ad1", false, true, false))
+foreground=Some(("Progman", true, false, false))
+clip len=3 own=false
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-33 words=true text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+clip own ok=true ms=0
+talk done secs=7.1 took=1602 put=desktop text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+ui: drop talk acts=claude,note
+clip len=76 own=true
+ui: map {"open":[363,26],"drop:claude":[555,26],"drop:note":[589,26],"claude":[171,26]}
+hit: inside=true cursor=(721,26) rect=(279,0,466,50)
+ui: map {"open":[363,26],"drop:claude":[555,26],"drop:note":[589,26],"claude":[171,26]}
+ui: drop tap talk note
+ui: drop note kind=text len=76
+hit: inside=false cursor=(721,26) rect=(336,0,351,50)
+ui: map {"open":[404,26],"claude":[229,26]}
+foreground=Some(("WindowsForms10.Window.8.app.0.333eb82_r11_ad1", false, true, false))
+foreground=Some(("ConsoleWindowClass", false, true, false))
+ui: map {"open":[404,26],"claude":[262,26]}
+foreground=Some(("#32770", false, true, false))
+clip len=3 own=false
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+hit: inside=true cursor=(721,26) rect=(274,0,475,50)
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+hit: inside=false cursor=(721,26) rect=(322,0,379,50)
+talk heard level=-54 words=true text=In some areas, boiling water for a minute is enough and others several minutes are needed.
+hit: inside=true cursor=(721,26) rect=(274,0,475,50)
+clip own ok=true ms=1
+talk done secs=6.8 took=0 put=button text=In some areas, boiling water for a minute is enough and others several minutes are needed.
+ui: drop talk acts=claude,note
+clip len=90 own=true
+ui: map {"open":[363,26],"drop:claude":[555,26],"drop:note":[589,26],"claude":[171,26]}
+foreground=Some(("WindowsForms10.Window.8.app.0.333eb82_r11_ad1", false, true, false))
+hit: inside=false cursor=(500,640) rect=(279,0,466,50)
+talk off muted
+ui: drop talk acts=fix
+ui: map {"open":[359,26],"drop:fix":[555,26],"claude":[184,26]}
+hit: inside=true cursor=(687,26) rect=(292,0,441,50)
+ui: map {"open":[359,26],"drop:fix":[555,26],"claude":[184,26]}
+ui: drop tap talk fix
+hit: inside=false cursor=(687,26) rect=(336,0,351,50)
+ui: map {"open":[404,26],"claude":[229,26]}
+hit: inside=true cursor=(536,26) rect=(336,0,351,50)
+ui: mode=open kind=idle
+ui: open how=click page=home why=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"focus-min:25":[235,315],"focus-min:50":[285,315],"focus-min:90":[335,315],"focus-start:25":[416,315],"md-list":[597,288],"talk-go":[163,411],"snip:area":[380,411],"page:places":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+ui: page=note
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[146,165],"note-new:text":[280,165],"note-new:list":[366,165],"note-del":[678,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: page=talk
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"talk-copy:18":[564,275],"talk-claude:18":[610,275],"talk-note:18":[656,275],"talk-copy:17":[564,342],"talk-claude:17":[610,342],"talk-note:17":[656,342],"talk-copy:16":[564,409],"talk-claude:16":[610,409],"talk-note:16":[656,409],"talk-copy:15":[564,476],"talk-claude:15":[610,476],"talk-note:15":[656,476],"talk-copy:14":[564,543],"talk-claude:14":[610,543],"talk-note:14":[656,543],"talk-copy:13":[564,609],"talk-claude:13":[610,609],"talk-note:13":[656,609],"talk-copy:12":[564,676],"talk-claude:12":[610,676],"talk-note:12":[656,676],"talk-copy:11":[564,743],"talk-claude:11":[610,743],"talk-note:11":[656,743],"talk-copy:10":[564,810],"talk-claude:10":[610,810],"talk-note:10":[656,810],"talk-copy:9":[564,877],"talk-claude:9":[610,877],"talk-note:9":[656,877],"talk-copy:8":[564,944],"talk-claude:8":[610,944],"talk-note:8":[656,944],"talk-copy:5":[564,1010],"talk-claude:5":[610,1010],"talk-note:5":[656,1010],"talk-copy:4":[564,1077],"talk-claude:4":[610,1077],"talk-note:4":[656,1077],"talk-copy:3":[564,1144],"talk-claude:3":[610,1144],"talk-note:3":[656,1144],"talk-copy:2":[564,1211],"talk-claude:2":[610,1211],"talk-note:2":[656,1211],"reply-get":[630,469],"talk-key:ctrl+alt+d":[486,558],"talk-key:f8":[568,558],"talk-key":[649,558],"talk-remove":[651,603],"page:new":[82,664],"collapse":[600,664],"hide":[678,664]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"talk-copy:18":[564,275],"talk-claude:18":[610,275],"talk-note:18":[656,275],"talk-copy:17":[564,342],"talk-claude:17":[610,342],"talk-note:17":[656,342],"talk-copy:16":[564,409],"talk-claude:16":[610,409],"talk-note:16":[656,409],"talk-copy:15":[564,476],"talk-claude:15":[610,476],"talk-note:15":[656,476],"talk-copy:14":[564,543],"talk-claude:14":[610,543],"talk-note:14":[656,543],"talk-copy:13":[564,609],"talk-claude:13":[610,609],"talk-note:13":[656,609],"talk-copy:12":[564,676],"talk-claude:12":[610,676],"talk-note:12":[656,676],"talk-copy:11":[564,743],"talk-claude:11":[610,743],"talk-note:11":[656,743],"talk-copy:10":[564,810],"talk-claude:10":[610,810],"talk-note:10":[656,810],"talk-copy:9":[564,877],"talk-claude:9":[610,877],"talk-note:9":[656,877],"talk-copy:8":[564,944],"talk-claude:8":[610,944],"talk-note:8":[656,944],"talk-copy:5":[564,1010],"talk-claude:5":[610,1010],"talk-note:5":[656,1010],"talk-copy:4":[564,1077],"talk-claude:4":[610,1077],"talk-note:4":[656,1077],"talk-copy:3":[564,1144],"talk-claude:3":[610,1144],"talk-note:3":[656,1144],"talk-copy:2":[564,1211],"talk-claude:2":[610,1211],"talk-note:2":[656,1211],"reply-get":[630,469],"talk-key:ctrl+alt+d":[486,558],"talk-key:f8":[568,558],"talk-key":[649,558],"talk-remove":[651,603],"page:new":[82,664],"collapse":[600,664],"hide":[678,664]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"talk-copy:18":[564,275],"talk-claude:18":[610,275],"talk-note:18":[656,275],"talk-copy:17":[564,342],"talk-claude:17":[610,342],"talk-note:17":[656,342],"talk-copy:16":[564,409],"talk-claude:16":[610,409],"talk-note:16":[656,409],"talk-copy:15":[564,476],"talk-claude:15":[610,476],"talk-note:15":[656,476],"talk-copy:14":[564,543],"talk-claude:14":[610,543],"talk-note:14":[656,543],"talk-copy:13":[564,609],"talk-claude:13":[610,609],"talk-note:13":[656,609],"talk-copy:12":[564,676],"talk-claude:12":[610,676],"talk-note:12":[656,676],"talk-copy:11":[564,743],"talk-claude:11":[610,743],"talk-note:11":[656,743],"talk-copy:10":[564,810],"talk-claude:10":[610,810],"talk-note:10":[656,810],"talk-copy:9":[564,877],"talk-claude:9":[610,877],"talk-note:9":[656,877],"talk-copy:8":[564,944],"talk-claude:8":[610,944],"talk-note:8":[656,944],"talk-copy:5":[564,1010],"talk-claude:5":[610,1010],"talk-note:5":[656,1010],"talk-copy:4":[564,1077],"talk-claude:4":[610,1077],"talk-note:4":[656,1077],"talk-copy:3":[564,1144],"talk-claude:3":[610,1144],"talk-note:3":[656,1144],"talk-copy:2":[564,1211],"talk-claude:2":[610,1211],"talk-note:2":[656,1211],"reply-get":[630,469],"talk-key:ctrl+alt+d":[486,558],"talk-key:f8":[568,558],"talk-key":[649,558],"talk-remove":[651,603],"page:new":[82,664],"collapse":[600,664],"hide":[678,664]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"talk-copy:18":[564,275],"talk-claude:18":[610,275],"talk-note:18":[656,275],"talk-copy:17":[564,342],"talk-claude:17":[610,342],"talk-note:17":[656,342],"talk-copy:16":[564,409],"talk-claude:16":[610,409],"talk-note:16":[656,409],"talk-copy:15":[564,476],"talk-claude:15":[610,476],"talk-note:15":[656,476],"talk-copy:14":[564,543],"talk-claude:14":[610,543],"talk-note:14":[656,543],"talk-copy:13":[564,609],"talk-claude:13":[610,609],"talk-note:13":[656,609],"talk-copy:12":[564,676],"talk-claude:12":[610,676],"talk-note:12":[656,676],"talk-copy:11":[564,743],"talk-claude:11":[610,743],"talk-note:11":[656,743],"talk-copy:10":[564,810],"talk-claude:10":[610,810],"talk-note:10":[656,810],"talk-copy:9":[564,877],"talk-claude:9":[610,877],"talk-note:9":[656,877],"talk-copy:8":[564,944],"talk-claude:8":[610,944],"talk-note:8":[656,944],"talk-copy:5":[564,1010],"talk-claude:5":[610,1010],"talk-note:5":[656,1010],"talk-copy:4":[564,1077],"talk-claude:4":[610,1077],"talk-note:4":[656,1077],"talk-copy:3":[564,1144],"talk-claude:3":[610,1144],"talk-note:3":[656,1144],"talk-copy:2":[564,1211],"talk-claude:2":[610,1211],"talk-note:2":[656,1211],"reply-get":[630,469],"talk-key:ctrl+alt+d":[486,558],"talk-key:f8":[568,558],"talk-key":[649,558],"talk-remove":[651,603],"page:new":[82,664],"collapse":[600,664],"hide":[678,664]}
+talk heard level=-31 words=true text=Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"talk-copy:18":[564,275],"talk-claude:18":[610,275],"talk-note:18":[656,275],"talk-copy:17":[564,342],"talk-claude:17":[610,342],"talk-note:17":[656,342],"talk-copy:16":[564,409],"talk-claude:16":[610,409],"talk-note:16":[656,409],"talk-copy:15":[564,476],"talk-claude:15":[610,476],"talk-note:15":[656,476],"talk-copy:14":[564,543],"talk-claude:14":[610,543],"talk-note:14":[656,543],"talk-copy:13":[564,609],"talk-claude:13":[610,609],"talk-note:13":[656,609],"talk-copy:12":[564,676],"talk-claude:12":[610,676],"talk-note:12":[656,676],"talk-copy:11":[564,743],"talk-claude:11":[610,743],"talk-note:11":[656,743],"talk-copy:10":[564,810],"talk-claude:10":[610,810],"talk-note:10":[656,810],"talk-copy:9":[564,877],"talk-claude:9":[610,877],"talk-note:9":[656,877],"talk-copy:8":[564,944],"talk-claude:8":[610,944],"talk-note:8":[656,944],"talk-copy:5":[564,1010],"talk-claude:5":[610,1010],"talk-note:5":[656,1010],"talk-copy:4":[564,1077],"talk-claude:4":[610,1077],"talk-note:4":[656,1077],"talk-copy:3":[564,1144],"talk-claude:3":[610,1144],"talk-note:3":[656,1144],"talk-copy:2":[564,1211],"talk-claude:2":[610,1211],"talk-note:2":[656,1211],"reply-get":[630,469],"talk-key:ctrl+alt+d":[486,558],"talk-key:f8":[568,558],"talk-key":[649,558],"talk-remove":[651,603],"page:new":[82,664],"collapse":[600,664],"hide":[678,664]}
+talk heard level=-68 words=false text=
+talk done secs=12.1 took=0 put=page text=Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"talk-copy:20":[564,275],"talk-claude:20":[610,275],"talk-note:20":[656,275],"talk-copy:18":[564,342],"talk-claude:18":[610,342],"talk-note:18":[656,342],"talk-copy:17":[564,409],"talk-claude:17":[610,409],"talk-note:17":[656,409],"talk-copy:16":[564,476],"talk-claude:16":[610,476],"talk-note:16":[656,476],"talk-copy:15":[564,543],"talk-claude:15":[610,543],"talk-note:15":[656,543],"talk-copy:14":[564,609],"talk-claude:14":[610,609],"talk-note:14":[656,609],"talk-copy:13":[564,676],"talk-claude:13":[610,676],"talk-note:13":[656,676],"talk-copy:12":[564,743],"talk-claude:12":[610,743],"talk-note:12":[656,743],"talk-copy:11":[564,810],"talk-claude:11":[610,810],"talk-note:11":[656,810],"talk-copy:10":[564,877],"talk-claude:10":[610,877],"talk-note:10":[656,877],"talk-copy:9":[564,944],"talk-claude:9":[610,944],"talk-note:9":[656,944],"talk-copy:8":[564,1010],"talk-claude:8":[610,1010],"talk-note:8":[656,1010],"talk-copy:5":[564,1077],"talk-claude:5":[610,1077],"talk-note:5":[656,1077],"talk-copy:4":[564,1144],"talk-claude:4":[610,1144],"talk-note:4":[656,1144],"talk-copy:3":[564,1211],"talk-claude:3":[610,1211],"talk-note:3":[656,1211],"talk-copy:2":[564,1278],"talk-claude:2":[610,1278],"talk-note:2":[656,1278],"reply-get":[630,469],"talk-key:ctrl+alt+d":[486,558],"talk-key:f8":[568,558],"talk-key":[649,558],"talk-remove":[651,603],"page:new":[82,664],"collapse":[600,664],"hide":[678,664]}
+hotkey talk ctrl+alt+d off
+hotkey talk f8 ok
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"talk-copy:20":[564,275],"talk-claude:20":[610,275],"talk-note:20":[656,275],"talk-copy:18":[564,342],"talk-claude:18":[610,342],"talk-note:18":[656,342],"talk-copy:17":[564,409],"talk-claude:17":[610,409],"talk-note:17":[656,409],"talk-copy:16":[564,476],"talk-claude:16":[610,476],"talk-note:16":[656,476],"talk-copy:15":[564,543],"talk-claude:15":[610,543],"talk-note:15":[656,543],"talk-copy:14":[564,609],"talk-claude:14":[610,609],"talk-note:14":[656,609],"talk-copy:13":[564,676],"talk-claude:13":[610,676],"talk-note:13":[656,676],"talk-copy:12":[564,743],"talk-claude:12":[610,743],"talk-note:12":[656,743],"talk-copy:11":[564,810],"talk-claude:11":[610,810],"talk-note:11":[656,810],"talk-copy:10":[564,877],"talk-claude:10":[610,877],"talk-note:10":[656,877],"talk-copy:9":[564,944],"talk-claude:9":[610,944],"talk-note:9":[656,944],"talk-copy:8":[564,1010],"talk-claude:8":[610,1010],"talk-note:8":[656,1010],"talk-copy:5":[564,1077],"talk-claude:5":[610,1077],"talk-note:5":[656,1077],"talk-copy:4":[564,1144],"talk-claude:4":[610,1144],"talk-note:4":[656,1144],"talk-copy:3":[564,1211],"talk-claude:3":[610,1211],"talk-note:3":[656,1211],"talk-copy:2":[564,1278],"talk-claude:2":[610,1278],"talk-note:2":[656,1278],"reply-get":[630,469],"talk-key:ctrl+alt+d":[486,558],"talk-key:f8":[568,558],"talk-key":[649,558],"talk-remove":[651,603],"page:new":[82,664],"collapse":[600,664],"hide":[678,664]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(732,664) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+ui: map {"talk-stop":[404,26],"claude":[167,26]}
+ui: map {"talk-stop":[404,26],"claude":[215,26]}
+talk heard level=-33 words=true text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+talk done secs=7.0 took=1322 put=typed text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+ui: map {"open":[404,26],"claude":[229,26]}
+foreground=Some(("ConsoleWindowClass", false, true, false))
+ui: map {"open":[404,26],"claude":[262,26]}
+foreground=Some(("WindowsForms10.Window.8.app.0.f7b794_r14_ad1", true, false, false))
+fullscreen=true
+fullscreen exe=powershell.exe game=true
+bar keys on 4/4
+game monitor=[0, 0, 1024, 768]
+ui: scene game start exe=powershell.exe nothing to do
+ui: game=true exe=powershell.exe side=right mode=standard
+bar on=true side=right room=60x20
+bar on=true side=right room=220x32
+ui: mode=hidden kind=idle
+fps start target=5972 lite=false
+fps state=wait 
+ui: msg hold why=game
+thrift on=true processes=7/7
+ui: map {}
+ping ms=Some(7) via=tcp
+bar on=true side=right room=280x32
+bar on=true side=right room=340x32
+ui: map {}
+ping ms=Some(5) via=tcp
+fps lite target=5972: no frames with display tracking in 8 s
+ping ms=Some(5) via=tcp
+fps start target=5972 lite=true
+fps header: Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,TimeInMs,MsBetweenSimulationStart,MsBetweenPresents,MsInPresentAPI,MsRenderPresentLatency,CPUStartTimeInMs,MsBetweenAppStart,MsCPUBusy,MsCPUWait
+game sure exe=powershell.exe
+fps now fps=60 low=32 frame=16.5 latency=None kind= mode= total=53
+ui: fps shown 60 mode=standard
+bar on=true side=right room=380x32
+talk heard level=-33 words=true text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+clip own ok=true ms=0
+talk done secs=7.9 took=268 put=game text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+bar on=true side=right room=440x32
+clip len=76 own=true
+ui: map {}
+foreground=Some(("WindowsForms10.Window.8.app.0.333eb82_r11_ad1", false, true, false))
+fullscreen=false
+bar keys off 4/4
+ui: unseen=false
+ui: game=false
+thrift on=false processes=7/7
+ui: mode=compact kind=idle
+fps stop target=5972
+ui: map {"open":[404,26],"claude":[262,26]}
+day now {"date":"2026-12-25","film":false,"first":"23:22","game":0,"idle":7,"last":"23:28","music":0,"off":false,"pc":360,"streak":519}
+played worth=false {"exe":"powershell.exe","mins":0,"hz":64,"fps":null,"low":null,"limit":"","cpu":8,"gpu":null,"temp":null,"vram":null,"ram":22,"ping":5,"spikes":0.0,"lost":0.0,"composed":false,"hdd":false}
+ui: map {"open":[404,26],"claude":[262,26]}
+ears closed
+hit: inside=true cursor=(536,26) rect=(370,0,285,50)
+ui: mode=open kind=idle
+ui: open how=click page=home why=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"focus-min:25":[235,315],"focus-min:50":[285,315],"focus-min:90":[335,315],"focus-start:25":[416,315],"md-list":[597,288],"talk-go":[163,411],"snip:area":[380,411],"page:places":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+ui: page=note
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[146,165],"note-new:text":[280,165],"note-new:list":[366,165],"note-del":[678,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[146,165],"note-new:text":[280,165],"note-new:list":[366,165],"note-del":[678,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: page=talk
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"talk-copy:22":[564,275],"talk-claude:22":[610,275],"talk-note:22":[656,275],"talk-copy:21":[564,342],"talk-claude:21":[610,342],"talk-note:21":[656,342],"talk-copy:20":[564,409],"talk-claude:20":[610,409],"talk-note:20":[656,409],"talk-copy:18":[564,476],"talk-claude:18":[610,476],"talk-note:18":[656,476],"talk-copy:17":[564,543],"talk-claude:17":[610,543],"talk-note:17":[656,543],"talk-copy:16":[564,609],"talk-claude:16":[610,609],"talk-note:16":[656,609],"talk-copy:15":[564,676],"talk-claude:15":[610,676],"talk-note:15":[656,676],"talk-copy:14":[564,743],"talk-claude:14":[610,743],"talk-note:14":[656,743],"talk-copy:13":[564,810],"talk-claude:13":[610,810],"talk-note:13":[656,810],"talk-copy:12":[564,877],"talk-claude:12":[610,877],"talk-note:12":[656,877],"talk-copy:11":[564,944],"talk-claude:11":[610,944],"talk-note:11":[656,944],"talk-copy:10":[564,1010],"talk-claude:10":[610,1010],"talk-note:10":[656,1010],"talk-copy:9":[564,1077],"talk-claude:9":[610,1077],"talk-note:9":[656,1077],"talk-copy:8":[564,1144],"talk-claude:8":[610,1144],"talk-note:8":[656,1144],"talk-copy:5":[564,1211],"talk-claude:5":[610,1211],"talk-note:5":[656,1211],"talk-copy:4":[564,1278],"talk-claude:4":[610,1278],"talk-note:4":[656,1278],"talk-copy:3":[564,1344],"talk-claude:3":[610,1344],"talk-note:3":[656,1344],"talk-copy:2":[564,1411],"talk-claude:2":[610,1411],"talk-note:2":[656,1411],"reply-get":[630,469],"talk-key:ctrl+alt+d":[486,558],"talk-key:f8":[568,558],"talk-key":[649,558],"talk-remove":[651,603],"page:new":[82,664],"collapse":[600,664],"hide":[678,664]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-page":[96,189],"talk-copy:22":[564,275],"talk-claude:22":[610,275],"talk-note:22":[656,275],"talk-copy:21":[564,342],"talk-claude:21":[610,342],"talk-note:21":[656,342],"talk-copy:20":[564,409],"talk-claude:20":[610,409],"talk-note:20":[656,409],"talk-copy:18":[564,476],"talk-claude:18":[610,476],"talk-note:18":[656,476],"talk-copy:17":[564,543],"talk-claude:17":[610,543],"talk-note:17":[656,543],"talk-copy:16":[564,609],"talk-claude:16":[610,609],"talk-note:16":[656,609],"talk-copy:15":[564,676],"talk-claude:15":[610,676],"talk-note:15":[656,676],"talk-copy:14":[564,743],"talk-claude:14":[610,743],"talk-note:14":[656,743],"talk-copy:13":[564,810],"talk-claude:13":[610,810],"talk-note:13":[656,810],"talk-copy:12":[564,877],"talk-claude:12":[610,877],"talk-note:12":[656,877],"talk-copy:11":[564,944],"talk-claude:11":[610,944],"talk-note:11":[656,944],"talk-copy:10":[564,1010],"talk-claude:10":[610,1010],"talk-note:10":[656,1010],"talk-copy:9":[564,1077],"talk-claude:9":[610,1077],"talk-note:9":[656,1077],"talk-copy:8":[564,1144],"talk-claude:8":[610,1144],"talk-note:8":[656,1144],"talk-copy:5":[564,1211],"talk-claude:5":[610,1211],"talk-note:5":[656,1211],"talk-copy:4":[564,1278],"talk-claude:4":[610,1278],"talk-note:4":[656,1278],"talk-copy:3":[564,1344],"talk-claude:3":[610,1344],"talk-note:3":[656,1344],"talk-copy:2":[564,1411],"talk-claude:2":[610,1411],"talk-note:2":[656,1411],"reply-get":[630,469],"talk-key:ctrl+alt+d":[486,558],"talk-key:f8":[568,558],"talk-key":[649,558],"talk-remove":[630,603],"page:new":[82,664],"collapse":[600,664],"hide":[678,664]}
+hotkey talk f8 off
+hit: inside=false cursor=(762,603) rect=(172,0,680,458)
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-get":[380,367],"page:new":[82,428],"collapse":[600,428],"hide":[678,428]}
+hit: inside=true cursor=(732,428) rect=(172,0,680,458)
+ui: mode=compact kind=idle
+hit: inside=false cursor=(732,428) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}

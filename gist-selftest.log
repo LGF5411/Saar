@@ -1,0 +1,396 @@
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=Some(0.0)
+probe mic=[] muted=Some(false) clip_seq=0
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(512,384) rect=(132,0,0,0)
+probe apps=[("Notepad", Some(7666)), ("Hosted-compute-agent", None)]
+probe audio=Some(Audio { volume: 100, muted: false, device: "Speakers (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{51dbd8a1-5978-42cc-b071-5f819b59b848}", name: "Speakers (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+toasts access=denied
+toasts watch=true
+probe radios=Radios { access: false, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((512, 384))
+ui: mood=calm
+bar on=false side=right room=60x20
+mini open=None full=false
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: started kind=timer stack=2
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+ui: ui peripherals 0 Приёмник Logitech не найден
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-25","film":false,"first":"","game":0,"idle":274,"last":"","music":0,"off":false,"pc":0,"streak":274}
+ui: lyrics probe ok lines=21
+ui: mood=happy
+ui: rates ok 166
+ui: weather ok city=Утрехт t=11.5 code=51 hours=8 days=7 rainIn=null
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+--- gist ---
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+probe meter=Some(0.0)
+probe mic=[] muted=Some(false) clip_seq=0
+toasts access=denied
+toasts watch=true
+probe apps=[("Notepad", Some(7666)), ("Hosted-compute-agent", None)]
+probe audio=Some(Audio { volume: 100, muted: false, device: "Speakers (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{51dbd8a1-5978-42cc-b071-5f819b59b848}", name: "Speakers (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,600) rect=(132,0,0,0)
+probe radios=Radios { access: false, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 600))
+ui: mood=calm
+bar on=false side=right room=60x20
+mini open=None full=false
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: started kind=idle stack=0
+perf access=ok tool=true
+ui: motion on=false windows-off=true chosen=null
+hotkey tr ok
+hotkey live ok
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: rates ok 166
+ui: lyrics probe ok lines=21
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-25","film":false,"first":"","game":0,"idle":292,"last":"","music":0,"off":false,"pc":0,"streak":292}
+screens []
+ui: scene evening start screens=0 from={} to=40
+ui: translate probe ok to=ru len=22
+ui: map {"open":[404,26],"claude":[286,26]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+probe stats=Stats { cpu: 2, core: 4, ram: 18, ram_used_gb: 2.884079, ram_total_gb: 15.994869, gpu: None, down: 14584, up: 850 }
+hit: inside=true cursor=(536,26) rect=(394,0,237,50)
+ui: mode=open kind=idle
+ui: open how=click page=home why=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[495,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: page=note
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[107,165],"note-new:text":[201,165],"note-new:list":[287,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: update checking 
+update: latest 0.48.0 newer=false size=5256898 sha256=true
+ui: update latest 0.48.0
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[107,165],"note-new:text":[201,165],"note-new:list":[287,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: weather ok city=Утрехт t=11.5 code=51 hours=8 days=7 rainIn=null
+ui: page=gist
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-get":[380,382],"page:new":[82,443],"collapse":[600,443],"hide":[678,443]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"talk-hold":[635,426],"page:new":[82,487],"collapse":[600,487],"hide":[678,487]}
+ears get ready
+hotkey talk ctrl+alt+d ok
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-go":[96,189],"page:new":[82,366],"collapse":[600,366],"hide":[678,366]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-go":[96,189],"page:new":[82,366],"collapse":[600,366],"hide":[678,366]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(732,366) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+hit: inside=true cursor=(536,26) rect=(370,0,285,50)
+ui: mode=open kind=idle
+ui: open how=click page=home why=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: page=note
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[107,165],"note-new:text":[201,165],"note-new:list":[287,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: page=gist
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-go":[96,189],"gist-open:1766600000000":[311,268],"gist-main:1766600000000":[591,268],"gist-del:1766600000000":[666,268],"page:new":[82,389],"collapse":[600,389],"hide":[678,389]}
+ui: claude gist len=346
+ui: mood=love
+mini_open claude q=true len=1843
+ui: mode=compact kind=idle
+clip len=4000 own=false
+ui: drop clip acts=claude,note
+hit: inside=false cursor=(723,268) rect=(296,0,432,50)
+mini open=None full=false
+mini open=Some("claude") full=false
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"open":[363,26],"drop:claude":[538,26],"drop:note":[572,26],"claude":[188,26]}
+ui: mood=curious
+ui: drop gone clip
+mini open=None full=false
+foreground=Some(("Notepad", false, true, false))
+ui: mood=calm
+ui: map {"open":[404,26],"claude":[262,26]}
+claude writing on=false
+ui: drop claude-ask acts=call
+ui: map {"open":[366,26],"drop:call":[555,26],"claude":[191,26]}
+foreground=Some(("Chrome_WidgetWin_1", false, true, false))
+media playing=true pos=592 dur=346320
+media track=("Как устроена память", "Лекторий") app="" art_bytes=None
+ui: mood=happy
+ui: lyrics 0 lines
+ui: map {"open":[366,26],"drop:call":[555,26],"claude":[191,26]}
+hit: inside=true cursor=(498,26) rect=(298,0,427,50)
+ui: page=fresh
+ui: mode=open kind=idle
+ui: open how=click page=fresh why=text
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:shelf":[218,118],"page:phone":[316,118],"fresh:claude":[317,241],"fresh:note":[641,241],"tab:media":[82,350],"page:new":[132,350],"collapse":[600,350],"hide":[678,350]}
+ui: mix msedge.exe=100 playing, windows=100 player=msedge.exe
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"gist-go":[610,134],"m-prev":[318,233],"m-toggle":[380,233],"m-next":[442,233],"#vol":[224,283],"vol:msedge.exe":[590,283],"tab:media":[82,342],"page:new":[132,342],"m-open":[501,342],"collapse":[600,342],"hide":[678,342]}
+ui: mode=compact kind=gist
+gist on  words=0 secs=0 title= 
+hit: inside=false cursor=(742,134) rect=(301,0,422,50)
+gist video Some(("Как устроена память", "", 9380, 346320, 1.0))
+gist on  words=0 secs=0 title=Как устроена память 
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+foreground=Some(("Chrome_WidgetWin_1", true, false, false))
+fullscreen=true
+fullscreen exe=msedge.exe game=false
+ui: unseen=true
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+claude done on=false secs=27
+ears ready ms=303
+gist on  words=10 secs=4 title=Как устроена память 
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+media track=("Big Sale Today", "Лекторий") app="" art_bytes=None
+ui: lyrics 0 lines
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+media track=("Как устроена память", "Лекторий") app="" art_bytes=None
+ui: lyrics 0 lines
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+gist on  words=38 secs=11 title=Как устроена память 
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+gist on  words=49 secs=31 title=Как устроена память 
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+media none
+ui: map {"open":[404,26],"claude":[217,26]}
+ui: mood=calm
+gist on  words=79 secs=39 title=Как устроена память 
+ui: map {"open":[404,26],"claude":[217,26]}
+media playing=true pos=995 dur=319040
+media track=("How Memory Works", "Open Lectures") app="" art_bytes=None
+ui: lyrics 0 lines
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+ui: mood=happy
+day now {"date":"2026-12-25","film":true,"first":"23:22","game":0,"idle":69,"last":"23:24","music":80,"off":false,"pc":120,"streak":412}
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+gist rest end words=79 secs=39 title=Как устроена память 
+ui: mood=surprised
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+ui: mood=happy
+ui: notice yield key=gist to=media
+rest let go windows=1 processes=9/9
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+gist done next words=79 secs=39 title=Как устроена память 
+gist video Some(("How Memory Works", "", 45896, 319040, 1.0))
+gist video Some(("How Memory Works", "", 45896, 319040, 1.0))
+gist on  words=98 secs=4 title=How Memory Works 
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+foreground=Some(("Chrome_WidgetWin_1", false, true, false))
+fullscreen=false
+ui: unseen=false
+ui: game=false
+ui: drop gist acts=main,open
+ui: map {"open":[335,26],"drop:main":[538,26],"drop:open":[600,26],"claude":[160,26]}
+hit: inside=true cursor=(732,26) rect=(268,0,488,50)
+ui: map {"open":[335,26],"drop:main":[538,26],"drop:open":[600,26],"claude":[160,26]}
+ui: drop tap gist open
+ui: page=gist
+ui: mode=open kind=idle
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-back":[82,166],"gist-copy":[626,166],"gist-file":[678,166],"gist-ask:main:1798240979384":[262,438],"gist-ask:more:1798240979384":[521,438],"gist-ask:quiz:1798240979384":[639,438],"tab:gist":[82,499],"tab:media":[132,499],"page:new":[182,499],"collapse":[600,499],"hide":[678,499]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-stop":[96,189],"gist-end":[315,433],"tab:gist":[82,494],"tab:media":[132,494],"page:new":[182,494],"collapse":[600,494],"hide":[678,494]}
+ui: mode=compact kind=media
+hit: inside=false cursor=(732,494) rect=(301,0,422,50)
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+gist on  words=138 secs=45 title=How Memory Works 
+ui: map {"talk-stop":[380,26],"next":[569,26],"claude":[191,26]}
+ui: map {"talk-stop":[380,26],"next":[617,26],"claude":[143,26]}
+talk heard level=-53 words=true text=In some areas, boiling water for a minute is enough, in others several minutes are needed.
+clip own ok=true ms=1
+talk done secs=5.2 took=60 put=field text=In some areas, boiling water for a minute is enough, in others several minutes are needed.
+ui: drop talk acts=claude,note
+clip len=90 own=true
+ui: map {"open":[363,26],"drop:claude":[555,26],"drop:note":[589,26],"claude":[171,26]}
+hit: inside=true cursor=(495,26) rect=(279,0,466,50)
+ui: mode=open kind=media
+ui: open how=click page=act why=media
+ui: mix saar.exe=100 playing, msedge.exe=100 playing, windows=100 player=msedge.exe
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:gist":[612,134],"m-prev":[318,233],"m-toggle":[380,233],"m-next":[442,233],"#vol":[224,283],"vol:msedge.exe":[590,283],"tab:gist":[82,342],"tab:media":[132,342],"page:new":[182,342],"m-open":[501,342],"collapse":[600,342],"hide":[678,342]}
+gist on  words=169 secs=49 title=How Memory Works 
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:gist":[612,134],"m-prev":[318,233],"m-toggle":[380,233],"m-next":[442,233],"#vol":[224,283],"vol:msedge.exe":[590,283],"tab:gist":[82,342],"tab:media":[132,342],"page:new":[182,342],"m-open":[501,342],"collapse":[600,342],"hide":[678,342]}
+ui: page=gist
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-stop":[96,189],"gist-end":[315,467],"tab:gist":[82,528],"tab:media":[132,528],"page:new":[182,528],"collapse":[600,528],"hide":[678,528]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-stop":[96,189],"gist-end":[315,467],"tab:gist":[82,528],"tab:media":[132,528],"page:new":[182,528],"collapse":[600,528],"hide":[678,528]}
+gist write stop words=169 secs=49 title=How Memory Works 
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-stop":[639,467],"tab:gist":[82,528],"tab:media":[132,528],"page:new":[182,528],"collapse":[600,528],"hide":[678,528]}
+gist done stop words=215 secs=59 title=How Memory Works 
+ui: claude gist len=1661
+ui: mood=love
+mini_open claude q=true len=3480
+mini open=Some("claude") full=false
+ui: mode=compact kind=media
+hit: inside=false cursor=(447,467) rect=(324,0,375,50)
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"open":[404,26],"claude":[217,26]}
+ui: mood=happy
+mini open=None full=false
+foreground=Some(("Chrome_WidgetWin_1", false, true, false))
+ui: map {"open":[404,26],"claude":[217,26]}
+hit: inside=true cursor=(536,26) rect=(324,0,375,50)
+ui: mode=open kind=media
+ui: open how=click page=act why=media
+ui: mix msedge.exe=100 playing, saar.exe=100, windows=100 player=msedge.exe
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"gist-go":[610,134],"m-prev":[318,233],"m-toggle":[380,233],"m-next":[442,233],"#vol":[224,283],"vol:msedge.exe":[590,283],"tab:media":[82,342],"page:new":[132,342],"m-open":[501,342],"collapse":[600,342],"hide":[678,342]}
+ui: page=note
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[107,165],"note-new:text":[201,165],"note-new:list":[287,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"tab:media":[82,462],"page:new":[132,462],"collapse":[600,462],"hide":[678,462]}
+ui: page=gist
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-go":[96,189],"gist-open:1798241084138":[311,268],"gist-main:1798241084138":[591,268],"gist-del:1798241084138":[666,268],"gist-open:1798240979384":[311,321],"gist-main:1798240979384":[591,321],"gist-del:1798240979384":[666,321],"gist-open:1766600000000":[311,374],"gist-main:1766600000000":[591,374],"gist-del:1766600000000":[666,374],"tab:media":[82,495],"page:new":[132,495],"collapse":[600,495],"hide":[678,495]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-back":[82,166],"gist-copy":[626,166],"gist-file":[678,166],"gist-seek:0":[80,209],"gist-seek:34":[80,383],"gist-ask:main:1798241084138":[262,572],"gist-ask:more:1798241084138":[521,572],"gist-ask:quiz:1798241084138":[639,572],"tab:media":[82,633],"page:new":[132,633],"collapse":[600,633],"hide":[678,633]}
+media_seek 0 ok=true
+gist saved C:\Users\runneradmin\Documents\Saar\How Memory Works.txt
+ui: mode=compact kind=media
+foreground=Some(("Notepad", false, true, false))
+hit: inside=false cursor=(810,166) rect=(324,0,375,50)
+ui: map {"open":[404,26],"claude":[217,26]}
+ui: map {"open":[404,26],"claude":[217,26]}
+media none
+ui: mood=calm
+ui: map {"open":[404,26],"claude":[262,26]}
+foreground=Some(("Chrome_WidgetWin_1", false, true, false))
+media playing=true pos=395 dur=25480
+media track=("Как быстро всё забыть?", "Лекторий") app="" art_bytes=None
+ui: mood=happy
+ears closed
+ui: lyrics 0 lines
+ui: map {"open":[404,26],"claude":[217,26]}
+quick open
+ui: mode=open kind=media
+ui: page=home
+hit: inside=true cursor=(810,166) rect=(172,0,680,613)
+start apps 152: Firefox, Firefox Private Browsing, Anaconda Prompt, Anaconda PowerShell Prompt, Blend for Visual Studio 2022, Python 3.11 (64-bit), Python 3.11 (32-bit), Python 3.12 (64-bit), Python 3.12 (32-bit), Python 3.13 (64-bit), Python 3.13 (32-bit), Python 3.14 (64-bit)
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"tab:media":[82,583],"page:new":[132,583],"collapse":[600,583],"hide":[678,583]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"calc-copy":[380,243],"page:play":[272,340],"page:game":[163,463],"page:free":[597,463],"claude":[82,575],"page:add":[132,575],"tab:media":[82,635],"page:new":[132,635],"collapse":[600,635],"hide":[678,635]}
+ui: quick gist
+ui: mode=compact kind=media
+hit: inside=false cursor=(810,166) rect=(301,0,422,50)
+gist on  words=0 secs=0 title= 
+foreground=Some(("Chrome_WidgetWin_1", false, true, false))
+gist video Some(("Как быстро всё забыть?", "", 6956, 25480, 1.0))
+gist on  words=0 secs=0 title=Как быстро всё забыть? 
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+ears ready ms=298
+gist on  words=14 secs=4 title=Как быстро всё забыть? 
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+gist forget words=14 title=Как быстро всё забыть?
+gist video Some(("Как быстро всё забыть?", "", 620, 322920, 1.25))
+gist on  words=0 secs=0 title=Как быстро всё забыть? 
+day now {"date":"2026-12-25","film":false,"first":"23:22","game":0,"idle":19,"last":"23:26","music":200,"off":false,"pc":240,"streak":533}
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+gist on  words=26 secs=4 title=Как быстро всё забыть? 
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+media none
+ui: mood=calm
+ui: map {"open":[404,26],"claude":[217,26]}
+gist on  words=36 secs=16 title=Как быстро всё забыть? 
+ui: map {"open":[404,26],"claude":[217,26]}
+rest let go windows=1 processes=11/11
+ui: map {"open":[404,26],"claude":[217,26]}
+gist rest end words=36 secs=16 title=Как быстро всё забыть? 
+ui: drop gist acts=main,open
+ui: mood=surprised
+ui: map {"open":[335,26],"drop:main":[538,26],"drop:open":[600,26],"claude":[160,26]}
+hit: inside=true cursor=(670,26) rect=(268,0,488,50)
+ui: map {"open":[335,26],"drop:main":[538,26],"drop:open":[600,26],"claude":[160,26]}
+ui: drop tap gist main
+ui: claude gist len=625
+ui: mood=love
+mini_open claude q=true len=3362
+mini open=Some("claude") full=false
+gist write stop words=36 secs=16 title=Как быстро всё забыть? 
+foreground=Some(("Tauri Window", false, true, true))
+ui: map {"open":[404,26],"claude":[217,26]}
+ui: mood=curious
+gist done stop words=36 secs=16 title=Как быстро всё забыть? 
+hit: inside=false cursor=(670,26) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}
+mini open=None full=false
+foreground=Some(("Chrome_WidgetWin_1", false, true, false))
+ui: mood=calm
+ui: map {"open":[404,26],"claude":[262,26]}
+foreground=Some(("Notepad", false, true, false))
+ui: map {"open":[404,26],"claude":[262,26]}
+ears closed
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=1 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=Some(0.0)
+probe mic=[] muted=Some(false) clip_seq=10
+toasts access=denied
+toasts watch=true
+probe apps=[("Notepad", Some(7666)), ("Hosted-compute-agent", None)]
+probe audio=Some(Audio { volume: 100, muted: false, device: "Speakers (VB-Audio Virtual Cable)" })
+probe outputs=[AudioOut { id: "{0.0.0.00000000}.{51dbd8a1-5978-42cc-b071-5f819b59b848}", name: "Speakers (VB-Audio Virtual Cable)", default: true }]
+probe screens=[]
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,600) rect=(132,0,0,0)
+probe radios=Radios { access: false, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 600))
+ui: mood=calm
+bar on=false side=right room=60x20
+mini open=None full=false
+ui: started kind=idle stack=0
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+hotkey tr ok
+hotkey live ok
+ui: ui peripherals 0 Приёмник Logitech не найден
+hotkey talk ctrl+alt+d ok
+ui: weather ok city=Утрехт t=11.5 code=51 hours=8 days=7 rainIn=null
+ui: lyrics probe ok lines=21
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-25","film":false,"first":"23:22","game":0,"idle":40,"last":"23:27","music":220,"off":false,"pc":295,"streak":40}
+ui: translate probe ok to=ru len=22
+ui: map {"open":[404,26],"claude":[262,26]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+probe stats=Stats { cpu: 3, core: 4, ram: 17, ram_used_gb: 2.7916107, ram_total_gb: 15.994869, gpu: None, down: 6332, up: 1055 }
+hit: inside=true cursor=(536,26) rect=(370,0,285,50)
+ui: mode=open kind=idle
+ui: open how=click page=home why=home
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"mode:work":[117,129],"mode:game":[218,129],"mode:rest":[317,129],"mode-self":[388,129],"page:weather":[475,129],"page:day":[541,129],"page:ai":[587,129],"page:ny":[657,129],"#ask":[262,191],"ask-google":[489,191],"ask-ai":[598,191],"ask-next":[678,191],"page:play":[272,288],"page:game":[163,411],"page:free":[597,411],"claude":[82,523],"page:add":[132,523],"page:new":[82,583],"collapse":[600,583],"hide":[678,583]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: page=note
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[107,165],"note-new:text":[201,165],"note-new:list":[287,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: update checking 
+update: latest 0.48.0 newer=false size=5256898 sha256=true
+ui: update latest 0.48.0
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"note-tab:n1":[107,165],"note-new:text":[201,165],"note-new:list":[287,165],"#note":[380,263],"#remind":[317,401],"rem-add":[641,401],"page:new":[82,462],"collapse":[600,462],"hide":[678,462]}
+ui: page=gist
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-go":[96,189],"gist-open:1798241170283":[311,268],"gist-main:1798241170283":[591,268],"gist-del:1798241170283":[666,268],"gist-open:1798241084138":[311,321],"gist-main:1798241084138":[591,321],"gist-del:1798241084138":[666,321],"gist-open:1798240979384":[311,374],"gist-main:1798240979384":[591,374],"gist-del:1798240979384":[666,374],"gist-open:1766600000000":[311,427],"gist-main:1766600000000":[591,427],"gist-del:1766600000000":[666,427],"page:new":[82,548],"collapse":[600,548],"hide":[678,548]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-go":[96,189],"gist-open:1798241170283":[311,268],"gist-main:1798241170283":[591,268],"gist-del:1798241170283":[666,268],"gist-open:1798241084138":[311,321],"gist-main:1798241084138":[591,321],"gist-del:1798241084138":[666,321],"gist-open:1798240979384":[311,374],"gist-main:1798240979384":[591,374],"gist-del:1798240979384":[666,374],"gist-open:1766600000000":[311,427],"gist-main:1766600000000":[591,427],"gist-del:1766600000000":[666,427],"page:new":[82,548],"collapse":[600,548],"hide":[678,548]}
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:talk":[214,118],"page:gist":[323,118],"gist-go":[96,189],"gist-open:1798241084138":[311,268],"gist-main:1798241084138":[591,268],"gist-del:1798241084138":[666,268],"gist-open:1798240979384":[311,321],"gist-main:1798240979384":[591,321],"gist-del:1798240979384":[666,321],"gist-open:1766600000000":[311,374],"gist-main:1766600000000":[591,374],"gist-del:1766600000000":[666,374],"page:new":[82,495],"collapse":[600,495],"hide":[678,495]}
+ui: mode=compact kind=idle
+hit: inside=false cursor=(732,495) rect=(370,0,285,50)
+ui: map {"open":[404,26],"claude":[262,26]}

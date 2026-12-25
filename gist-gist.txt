@@ -1,0 +1,41 @@
+ears get ready
+mini_open claude q=true len=1843
+gist on  words=0 secs=0 title= 
+gist video Some(("Как устроена память", "", 9380, 346320, 1.0))
+gist on  words=0 secs=0 title=Как устроена память 
+ears ready ms=303
+gist on  words=10 secs=4 title=Как устроена память 
+gist on  words=38 secs=11 title=Как устроена память 
+gist on  words=49 secs=31 title=Как устроена память 
+gist on  words=79 secs=39 title=Как устроена память 
+gist rest end words=79 secs=39 title=Как устроена память 
+gist done next words=79 secs=39 title=Как устроена память 
+gist video Some(("How Memory Works", "", 45896, 319040, 1.0))
+gist video Some(("How Memory Works", "", 45896, 319040, 1.0))
+gist on  words=98 secs=4 title=How Memory Works 
+ui: drop gist acts=main,open
+gist on  words=138 secs=45 title=How Memory Works 
+talk heard level=-53 words=true text=In some areas, boiling water for a minute is enough, in others several minutes are needed.
+talk done secs=5.2 took=60 put=field text=In some areas, boiling water for a minute is enough, in others several minutes are needed.
+gist on  words=169 secs=49 title=How Memory Works 
+gist write stop words=169 secs=49 title=How Memory Works 
+gist done stop words=215 secs=59 title=How Memory Works 
+mini_open claude q=true len=3480
+gist saved C:\Users\runneradmin\Documents\Saar\How Memory Works.txt
+ears closed
+gist on  words=0 secs=0 title= 
+gist video Some(("Как быстро всё забыть?", "", 6956, 25480, 1.0))
+gist on  words=0 secs=0 title=Как быстро всё забыть? 
+ears ready ms=298
+gist on  words=14 secs=4 title=Как быстро всё забыть? 
+gist forget words=14 title=Как быстро всё забыть?
+gist video Some(("Как быстро всё забыть?", "", 620, 322920, 1.25))
+gist on  words=0 secs=0 title=Как быстро всё забыть? 
+gist on  words=26 secs=4 title=Как быстро всё забыть? 
+gist on  words=36 secs=16 title=Как быстро всё забыть? 
+gist rest end words=36 secs=16 title=Как быстро всё забыть? 
+ui: drop gist acts=main,open
+mini_open claude q=true len=3362
+gist write stop words=36 secs=16 title=Как быстро всё забыть? 
+gist done stop words=36 secs=16 title=Как быстро всё забыть? 
+ears closed
