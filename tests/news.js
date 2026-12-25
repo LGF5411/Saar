@@ -52,6 +52,7 @@ module.exports = ({ open, check }) => {
       const p = await from('0.47.0'); await p.show('settings'); await p.shot('news-settings');
       await p.click('.set.upd [data-v="news"]'); await wait(p, 400);
       check('из «Настроек»: последнее из всего, шестерёнка горит', (await names(p)).startsWith('ask,cs,hear') && /Что нового в Saar 0\.47/.test(await card(p)) && (await p.w(() => !!document.querySelector('.nt.gear.on'))), [await names(p), await card(p)]);
+      await p.w(() => { S.ears = { ready: false }; }); await p.click('[data-a="news-go"][data-v="ask"]'); await wait(p, 400); check('«Вопрос голосом» без распознавания — страница про жучка', /Спроси меня голосом/.test(await card(p)) && /Скачать · 491 МБ/.test(await card(p)), await card(p));
       await p.show('home'); const kinds = await p.w(() => ['что нового', 'Что нового?', 'новинки', 'новое', "what's new", 'whats new', 'новое видео', 'news today'].map((t) => (quickTry(t) || {}).kind || '')); check('слова в строке', kinds.join() === 'news,news,news,news,news,news,,', kinds);
       await p.fill('#ask', 'что нового'); await wait(p, 150); await p.press('#ask', 'Enter'); await wait(p, 400); check('Enter — открылось', (await p.w(() => S.page)) === 'news');
       const bad = [];

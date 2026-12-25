@@ -162,6 +162,8 @@ pub fn key(app: &AppHandle, down: bool) {
     let mut now = NOW.lock().unwrap();
     match now.as_ref() {
         None if down => begin(app, &mut now, false, Goal::Cursor),
+        // Вопрос для Claude эта клавиша не трогает: им правят жучок и Ctrl+Alt+Пробел.
+        Some(talk) if matches!(talk.goal, Goal::Claude { .. }) => {}
         // Без рук второе нажатие — конец. А держали клавишу — палец соскользнул и вернулся: слушаем ту же фразу дальше.
         Some(talk) if down => talk.stop.store(talk.free.load(Ordering::Relaxed), Ordering::Relaxed),
         Some(talk) if talk.goal == Goal::Cursor && !talk.free.load(Ordering::Relaxed) => {

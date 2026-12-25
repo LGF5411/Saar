@@ -160,9 +160,10 @@ document.addEventListener('pointerdown', (e) => {
 // Отпустили после вопроса — это не нажатие.
 document.addEventListener('click', (e) => { if (askHeld) { e.stopPropagation(); e.preventDefault(); } }, true);
 
-// Слушать ещё нечем: показать, что скачать.
+// Слушать ещё нечем: показать, что скачать. Держать жучка под пальцем больше незачем — островок вернётся на середину.
 function askFirst() {
   S.askWant = true;
+  askAt = null;
   go('talk'); setMode('open');
 }
 // Договорили. true — дальше объяснять нечего: вопрос у Claude, или это было просто неспешное нажатие.
