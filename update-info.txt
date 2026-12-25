@@ -1,0 +1,11 @@
+screen 1024x768
+warm: ready=True in 9 s
+update: clean before = True
+tap open ok
+tap page:settings ok
+tap update-install ok
+update: old process exited = True
+update: installed after = True; relaunched = True C:\Users\runneradmin\AppData\Local\Saar\saar.exe
+update: installed version = 0.49.0
+update: temp file Saar_0.49.0_x64-setup.exe 5306478 bytes
+time: update 41 s

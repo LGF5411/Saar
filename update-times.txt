@@ -1,0 +1,8 @@
+   13  warm
+   16  --- update
+   34  55-update-capsule
+   38  56-update-card
+   42  57-update-settings
+   45  58-update-downloading
+   57  59-update-relaunched
+   57  end

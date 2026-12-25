@@ -1,0 +1,108 @@
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=None
+probe mic=[] muted=None clip_seq=0
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(512,384) rect=(132,0,0,0)
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((512, 384))
+ui: mood=calm
+ui: started kind=timer stack=2
+ui: motion on=false windows-off=true chosen=null
+bar on=false side=right room=60x20
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+perf access=ok tool=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+ui: mood=happy
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-25","film":false,"first":"","game":0,"idle":91,"last":"","music":0,"off":false,"pc":0,"streak":91}
+ui: lyrics probe ok lines=21
+ui: rates ok 166
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+--- update ---
+lang ru
+hotkey hide ok
+hotkey claude ok
+hotkey quick ok
+day load days=0 off=false path=C:\Users\runneradmin\AppData\Roaming\ee.lgf.saar\days.json
+dl dir=C:\Users\runneradmin\Downloads
+dl watch=true
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+probe meter=None
+probe mic=[] muted=None clip_seq=0
+toasts access=denied
+toasts watch=true
+kbd lang=0409 ENG caps=false show=
+hit: inside=false cursor=(200,600) rect=(132,0,0,0)
+probe apps=[("Notepad", Some(7666)), ("Windows Terminal Host", Some(3344))]
+probe audio=None
+probe outputs=[]
+probe screens=[]
+probe radios=Radios { access: true, wifi: None, bluetooth: None, network: Some("Ethernet 3"), wlan: false, bars: None, online: true, devices: [] }
+probe power=Some(Power { has_battery: false, plugged: true, percent: 0 })
+probe media=None
+probe fullscreen=false cursor=Some((200, 600))
+ui: mood=calm
+bar on=false side=right room=60x20
+ui: started kind=timer stack=2
+ui: motion on=false windows-off=true chosen=null
+ui: calc probe [{"text":"= 360","value":"360"},{"text":"= 1 440","value":"1440"},{"text":"= 14","value":"14"},null]
+mini open=None full=false
+hotkey tr ok
+hotkey live ok
+peripherals receivers=0 devices=[] note=Приёмник Logitech не найден
+ui: ui peripherals 0 Приёмник Logitech не найден
+perf access=ok tool=true
+ui: rates ok 166
+ui: lyrics probe ok lines=21
+foreground=Some(("Notepad", false, true, false))
+day now {"date":"2026-12-25","film":false,"first":"","game":0,"idle":96,"last":"","music":0,"off":false,"pc":0,"streak":96}
+ui: mood=happy
+ui: weather ok city=Утрехт t=11.5 code=51 hours=8 days=7 rainIn=null
+ui: translate probe ok to=ru len=22
+accept_files ["Tauri Window~+", "WRY_WEBVIEW+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@+", "Intermediate D3D Window@~+"]
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+probe stats=Stats { cpu: 5, core: 8, ram: 19, ram_used_gb: 3.00074, ram_total_gb: 15.994869, gpu: None, down: 41932, up: 17496 }
+toasts error error 0x80070005
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: update checking 
+ui: map {"open":[380,26],"next":[545,26],"claude":[215,26]}
+update: latest 0.49.0 newer=true size=5306478 sha256=true
+ui: update available 0.49.0
+ui: mood=surprised
+ui: map {"open":[380,26],"next":[567,26],"claude":[193,26]}
+hit: inside=true cursor=(512,26) rect=(301,0,422,50)
+ui: mode=open kind=notice
+ui: open how=click page=act why=notice
+ui: mood=happy
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"update-install":[338,199],"dismiss:n1798241505203":[662,199],"tab:n1798241505203":[82,260],"tab:t1798241495988":[132,260],"tab:media":[182,260],"page:new":[232,260],"collapse":[600,260],"hide":[678,260]}
+accept_files ["Tauri Window~+", "WRY_WEBVIEW~+", "Chrome_WidgetWin_0~+", "Chrome_WidgetWin_1@~+", "Chrome_RenderWidgetHostHWND@~+", "Intermediate D3D Window@~+"]
+ui: card tall settings 1283>534
+ui: page=settings
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:news":[514,127],"update-install":[635,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[640,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"page:talk":[640,574],"tab:n1798241505203":[82,678],"tab:t1798241495988":[132,678],"tab:media":[182,678],"page:new":[232,678],"collapse":[600,678],"hide":[678,678]}
+update: install 0.49.0
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:news":[493,127],"auto":[665,172],"lang:ru":[583,218],"lang:en":[653,218],"intro-start":[640,265],"calls-on":[665,398],"tr-key":[665,486],"files-on":[665,530],"page:talk":[640,574],"tab:n1798241505203":[82,678],"tab:t1798241495988":[132,678],"tab:media":[182,678],"page:new":[232,678],"collapse":[600,678],"hide":[678,678]}
+update: downloaded and verified C:\Users\RUNNER~1\AppData\Local\Temp\Saar-update\Saar_0.49.0_x64-setup.exe sha256=true
+ui: update install 0.49.0
+ui: card tall settings 1297>534
+ui: map {"page:home":[111,51],"page:screen":[230,51],"page:clip":[349,51],"page:note":[468,51],"page:pc":[587,51],"page:settings":[677,51],"page:news":[479,134],"auto":[665,185],"lang:ru":[583,232],"lang:en":[653,232],"intro-start":[640,279],"calls-on":[665,411],"tr-key":[665,499],"files-on":[665,543],"page:talk":[640,588],"tab:n1798241505203":[82,678],"tab:t1798241495988":[132,678],"tab:media":[182,678],"page:new":[232,678],"collapse":[600,678],"hide":[678,678]}
+update: installer started, exiting
