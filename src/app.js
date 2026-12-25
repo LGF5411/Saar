@@ -30,9 +30,9 @@ const GROUPS = [
   ['sys', 'cpu', 'Система', [['pc', 'cpu', 'ПК'], ['control', 'sliders', 'Управление'], ['game', 'gamepad', 'Игра'], ['scenes', 'wand', 'Сценарии']]],
 ];
 // Страницы без своей подвкладки подсвечивают ту, из которой в них попадают.
-const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home', checkup: 'game', play: 'game', cs: 'game', report: 'settings' };
+const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home', checkup: 'game', play: 'game', cs: 'game', report: 'settings', news: 'settings' };
 const groupOf = (page) => GROUPS.find((g) => g[3].some((x) => x[0] === (PAGE_AS[page] || page))) || null;
-const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, tel: 316, call: 132, live: 236, claude: 416, talk: 320, talking: 416, cs: 316 };
+const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, tel: 316, call: 132, live: 236, claude: 416, talk: 320, talking: 416, asking: 344, cs: 316 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
 // Сервисы, которые удобно держать в мини-окне (предлагаются при добавлении в док).
@@ -738,7 +738,7 @@ function quickTry(raw, again) {
     const v = Math.min(100, Number(m[1]));
     return { kind: 'vol', ic: 'volume', text: `Громкость: ${v}%`, hint: 'Enter — поставить', v };
   }
-  const mix = mixQuick(t) || hearQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t) || introQuick(t) || modeQuick(t) || talkQuick(t) || csQuick(t);
+  const mix = mixQuick(t) || hearQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t) || introQuick(t) || modeQuick(t) || talkQuick(t) || csQuick(t) || newsQuick(t);
   if (mix) return mix;
   if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(?:for\s+)?(\d{1,2})\s*(?:мин\S*|хв\S*|m|min\S*)?)?$/i))) {
     const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
@@ -837,6 +837,7 @@ function quickRun() {
   // Открыла страницу — она остаётся, пока он не нажмёт Esc или другое окно (как сама строка).
   if (q.kind === 'intro') { if (el) el.value = ''; S.quick = null; quickSession = false; typing(false); actions['intro-start'](); return true; }
   if (q.kind === 'lang') { if (el) el.value = ''; S.quick = null; go('settings', true); return true; }
+  if (q.kind === 'news') { if (el) el.value = ''; S.quick = null; go('news'); return true; }
   if (['free', 'ny', 'phone', 'checkup', 'play', 'report', 'talk', 'cs'].includes(q.kind)) { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
   if (q.kind === 'app') { launchStart(q.app); return true; }
   return false;
@@ -2331,8 +2332,9 @@ const HINTS = [
   { id: 'quick', used: 'quick', ic: 'search', title: 'Alt + Пробел — быстрая строка', text: 'Таймер, расчёт, перевод, программы и «claude …» прямо с клавиатуры. Набери «?» — покажет всё, что она умеет', try: 'Открыть строку', run: () => quickFill('?') },
   { id: 'files', used: 'files', md: 'work', ic: 'folder', title: 'Любой файл — за пару букв', text: 'Alt+Пробел и часть имени: стрелка вниз и Enter откроют, а мышью файл можно утащить прямо в чат' },
   { id: 'talk', used: 'talk', md: 'work', when: () => !talkReady() && !!S.ears && S.ears.able !== false, ic: 'mic', title: 'Говори, а печатать буду я', text: 'Держишь клавишу и говоришь: текст сам встаёт там, где курсор. Слушает только этот ПК, без интернета', try: 'Посмотреть', run: () => { go('talk'); setMode('open'); } },
+  { id: 'ask', used: 'ask', when: () => talkReady(), ic: 'mic', title: 'Спроси меня голосом', text: 'Зажми меня и говори, а отпустишь — вопрос уже в чате, останется отправить. С клавиатуры: держи Ctrl+Alt+Пробел' },
   { id: 'places', used: 'places', md: 'work', ic: 'windows', title: 'Окна сами встанут по местам', text: 'Расставь их один раз и назови место: «учёба», «работа», «игра». Дальше хватит одного слова в строке', try: 'Попробовать', run: () => { go('places'); setMode('open'); } },
-  { id: 'cs', used: 'cs', md: 'game', when: () => S.cs.found && !S.cs.on && S.plays.some((p) => /^cs2\.exe$/i.test(p.exe)), ic: 'target', title: 'Позову к началу раунда в CS2', text: 'Свернул игру — скажу, когда все снова закупаются, и запомню счёт. Это способ самой Valve, в игру я не лезу', try: 'Посмотреть', run: () => { go('cs'); setMode('open'); } },
+  { id: 'cs', used: 'cs', md: 'game', when: () => S.cs.found && !S.cs.on && S.plays.some((p) => /^cs2\.exe$/i.test(p.exe)), ic: 'target', title: 'Позову к началу раунда в CS2', text: 'Свернёшь игру — скажу, когда все снова закупаются, и запомню счёт. Это способ самой Valve, в игру я не лезу', try: 'Посмотреть', run: () => { go('cs'); setMode('open'); } },
   { id: 'scenes', used: 'scenes', ic: 'wand', title: 'Сценарии: Saar подстраивается сам', text: 'Игра, вечер, фокус и созвон — что Saar делает без тебя. Смотреть и выключать — в «Системе»', try: 'Посмотреть', run: () => { go('scenes'); setMode('open'); } },
   { id: 'focus', used: 'focus', md: 'work', ic: 'focus', title: 'Фокус: сообщения подождут', text: 'Напиши в строке «фокус 50» — до конца таймера островок не отвлекает, потом позову размяться', try: 'Фокус 25 минут', run: () => startFocus(25) },
   { id: 'trscreen', used: 'trscreen', ic: 'translate', title: 'Ctrl + Alt + T — перевод прямо на экране', text: 'Выдели мышью текст на любом языке — перевод появится рядом, Enter скопирует', try: 'Попробовать', run: () => invoke('snip_start', { mode: 'tr' }) },
@@ -2516,9 +2518,10 @@ listen('kbd', (e) => {
 
 /* ---------- настроение жучка ---------- */
 // Жучок не меняет лицо случайно: настроение — это то, что сейчас происходит.
-let lastMood = '', lastLook = 0, petUntil = 0, petMood = 'love', lastTouch = Date.now(), lookX = 0, lookAt = 0;
+let lastMood = '', lastLook = 0, lastUp = 0, petUntil = 0, petMood = 'love', lastTouch = Date.now(), lookX = 0, lookAt = 0, earsUp = 0;
 function bugMood() {
   const now = Date.now();
+  if (S.talk && S.talk.ask) return S.talk.state === 'write' ? 'think' : 'listen';      // его держат и спрашивают
   if (now < petUntil) return petMood;                                                  // нажали, погладили, сделал дело, утро
   if (S.timers.some((t) => t.done) || (S.drop && S.drop.key === 'cs') || S.notices.some((n) => now - (n.at || 0) < 9000 && n.key !== 'hello' && n.key !== 'day')) return 'surprised';
   if (S.media && S.media.playing) return 'happy';                                      // играет музыка
@@ -2532,14 +2535,20 @@ function bugMood() {
 function showMood() {
   const mood = bugMood();
   if (lookX && Date.now() - lookAt > 3000) lookX = 0;                                  // курсор ушёл — снова смотрит прямо
-  if (mood === lastMood && lookX === lastLook) return;
+  if (mood === lastMood && lookX === lastLook && (earsUp === lastUp || mood !== 'listen')) return;
   const changed = mood !== lastMood, sleepy = (m) => m === 'yawn' || m === 'sleepy';
   const quiet = sleepy(mood) && sleepy(lastMood);
-  lastMood = mood; lastLook = lookX;
-  buddy.innerHTML = bugIcon(22, mood, [1, 0], lookX);
+  lastMood = mood; lastLook = lookX; lastUp = earsUp;
+  buddy.innerHTML = bugIcon(22, mood, [1, 0], lookX, earsUp);
+  if (!changed && mood !== 'listen') return;
+  try { if (T && T.event.emit) T.event.emit('mood', mood === 'listen' ? mood + earsUp : mood); } catch {}
   if (!changed) return;
-  try { if (T && T.event.emit) T.event.emit('mood', mood); } catch {}
   if (!quiet) invoke('note', { text: 'mood=' + mood });
+}
+// Усики слушающего жучка: три позы, а между ними не рисуется ничего.
+function bugEars(level) {
+  const up = level > 0.55 ? 2 : level > 0.15 ? 1 : 0;
+  if (up !== earsUp) { earsUp = up; showMood(); }
 }
 ['click', 'wheel', 'mousemove'].forEach((ev) => document.addEventListener(ev, () => {
   // Вернулся после перерыва — жучок машет: рад видеть.
@@ -2681,7 +2690,7 @@ const msgLogo = (m) => (m && m.logo ? `<img class="c-art" src="${m.logo}" alt=""
 const iconOf = (a, size) => (a.kind === 'talk' ? icon('mic', size) : a.kind === 'cs' ? icon('target', size) : a.kind === 'rec' ? icon('rec', size) : a.kind === 'call' ? icon(S.mic.muted ? 'micoff' : 'mic', size) : a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size))
   : a.kind === 'live' ? icon(liveIcon(), size) : a.kind === 'dl' ? icon('download', size) : a.kind === 'tel' ? icon('phone', size) : a.kind === 'notice' && a.n.key === 'msg' && S.msgs[0] && S.msgs[0].logo ? `<img src="${S.msgs[0].logo}" alt="">`
   : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : a.t.focus ? 'focus' : 'timer', size));
-const nameOf = (a) => (a.kind === 'talk' ? 'Диктовка' : a.kind === 'cs' ? 'Матч CS2' : a.kind === 'rec' ? 'Запись экрана' : a.kind === 'call' ? 'Созвон' : a.kind === 'live' ? (S.live.ear ? 'Субтитры на слух' : 'Живой перевод') : a.kind === 'media' ? 'Музыка' : a.kind === 'dl' ? a.d.name || 'Загрузка' : a.kind === 'tel' ? telFrom() : a.kind === 'notice' ? a.n.title : a.t.name);
+const nameOf = (a) => (a.kind === 'talk' ? (S.talk.ask ? 'Вопрос Claude' : 'Диктовка') : a.kind === 'cs' ? 'Матч CS2' : a.kind === 'rec' ? 'Запись экрана' : a.kind === 'call' ? 'Созвон' : a.kind === 'live' ? (S.live.ear ? 'Субтитры на слух' : 'Живой перевод') : a.kind === 'media' ? 'Музыка' : a.kind === 'dl' ? a.d.name || 'Загрузка' : a.kind === 'tel' ? telFrom() : a.kind === 'notice' ? a.n.title : a.t.name);
 
 /* ---------- таймеры ---------- */
 function addTimer(min, name) {
@@ -3063,7 +3072,7 @@ function gooMode(mode) {
 }
 
 /* ---------- отрисовка ---------- */
-let lastSig = '', lastFace = '', lastPageKey = '';
+let lastSig = '', lastFace = '', lastPageKey = '', compactShown = '', bubbleShown = '';
 const glows = {};       // где стояла подсветка вкладок в прошлый раз: ряд сверху и подвкладки каждого дела
 function pageOf(cur) {
   // Какая страница карточки показана: выбранная, иначе текущая задача, иначе «дом».
@@ -3148,7 +3157,9 @@ function render() {
     // Поле, в котором сейчас печатают, переживает пересборку: текст, курсор и фокус возвращаются.
     const field = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) ? document.activeElement : null;
     const typed = field && { id: field.id, value: field.value, at: field.selectionStart };
-    compact.innerHTML = compactHTML(cur);
+    // Слова в капсуле те же — разметка остаётся: пересобранные всплывали бы заново при любой перемене, хоть раз в минуту.
+    const face = compactHTML(cur), side = bubbleHTML(S.side);
+    if (face !== compactShown) { compact.innerHTML = face; compactShown = face; }
     // Свёрнутой карточки не видно: не собираем её заново при каждой перемене (cardRest опустошит её, когда погаснет).
     if (S.mode === 'open') card.innerHTML = cardHTML(list, cur, page);
     Beat.wake();
@@ -3157,7 +3168,7 @@ function render() {
     const again = typed && typed.id && document.getElementById(typed.id);
     if (again) { again.value = typed.value; again.focus(); try { again.setSelectionRange(typed.at, typed.at); } catch {} }
     if (again && typed.id === 'ask') { askShow(); card.querySelector('.calc').classList.add('still'); card.querySelector('.qfiles').classList.remove('fresh'); }      // и плашка под строкой — на месте, без нового появления
-    bubble.innerHTML = bubbleHTML(S.side);
+    if (side !== bubbleShown) { bubble.innerHTML = side; bubbleShown = side; }
     bubble.dataset.a = S.kind === 'mini' ? 'open' : 'next';
     // Кнопки капли пересобираются, только когда меняются сами (иначе они каждый раз заново «выпадали» бы).
     // Ушедшая капля держит прежние кнопки, пока втягивается обратно.
@@ -3255,6 +3266,8 @@ function compactHTML(cur) {
     ic = icon(S.mic.muted ? 'micoff' : 'mic'); label = ''; val = '<span data-b="callt"></span>';
   } else if (cur.kind === 'notice' && cur.n.key === 'intro') {
     ic = bugIcon(18, 'hello'); label = esc(cur.n.title); val = icon('chev', 16);
+  } else if (cur.kind === 'notice' && cur.n.key === 'news') {
+    [ic, label, val] = newsCapsule(cur.n);
   } else if (cur.kind === 'notice' && cur.n.key === 'hint') {
     ic = bugIcon(18, 'curious'); label = esc(cur.n.title); val = icon('info', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'claude') {
@@ -3351,6 +3364,7 @@ function pageAct(cur) {
   if (cur.kind === 'notice' && cur.n.key === 'claude') return pageCalls();
   if (cur.kind === 'notice' && cur.n.key === 'game-over') return pageGameOver(cur);
   if (cur.kind === 'notice' && cur.n.key === 'hint') return pageHint(cur);
+  if (cur.kind === 'notice' && cur.n.key === 'news') return pageNews(cur);
   if (cur.kind === 'notice' && cur.n.key === 'free') return pageFree();
   if (cur.kind === 'notice' && cur.n.key === 'checkup') return pageCheckup();
   if (cur.kind === 'notice' && cur.n.key === 'play') return pagePlay();
@@ -3604,11 +3618,11 @@ function trKeys() {
 function pageSettings() {
   const key = (k) => `<kbd>${k}</kbd>`;
   return `
-    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}${S.ownMb ? ` · занимает ${S.ownMb} МБ памяти${S.mini.id ? ' вместе с окном сайта' : ''}${S.idle.calm ? `, а без дела ${S.idle.calm[0]}` : ''}` : ''}</small></span>${updButton(false)}${updBar()}</div>
+    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}${S.ownMb ? ` · занимает ${S.ownMb} МБ памяти${S.mini.id ? ' вместе с окном сайта' : ''}${S.idle.calm ? `, а без дела ${S.idle.calm[0]}` : ''}` : ''}</small></span><button class="cap small" data-a="page" data-v="news">${icon('spark', 14)}Что нового</button>${updButton(false)}${updBar()}</div>
     <div class="set">${icon('power', 18)}<span class="grow">Запускать вместе с Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Запускать вместе с Windows"><i></i></button></div>
     ${introSets()}
     <div class="set">${icon('keyboard', 18)}<span class="grow">Спрятать или показать островок<small>или колесом мыши над островком: вверх — спрятать, вниз — раскрыть</small></span>${key('Ctrl')}${key('Shift')}${key('Пробел')}</div>
-    <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude</span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
+    <div class="set">${bugIcon(20)}<span class="grow">Открыть или закрыть Claude<small>${talkReady() ? 'держи и говори, и вопрос сам встанет в чат · то же, если зажать жучка' : 'а с диктовкой можно и голосом: держи клавиши или жучка и говори'}</small></span>${key('Ctrl')}${key('Alt')}${key('Пробел')}</div>
     ${callsSet()}
     <div class="set">${icon('search', 18)}<span class="grow">Быстрая строка: поиск, расчёт, таймер, перевод, программы, «claude …»<small>${S.quickHot === false ? 'Alt + Пробел занят другой программой (например, PowerToys Run)' : 'открывает «Главную» с курсором в строке · Esc — закрыть'}</small></span>${key('Alt')}${key('Пробел')}</div>
     <div class="set">${icon('translate', 18)}<span class="grow">Перевод с экрана: выдели текст — перевод появится рядом<small>${!S.trKey ? 'клавиша выключена · переводи из «Экрана» или словом «перевод» в строке' : S.trHot === false ? 'Ctrl + Alt + T занята другой программой · переводи из «Экрана» или словом «перевод» в строке' : 'и в играх в окне без рамки · Enter — скопировать, Esc — закрыть'}</small></span>${key('Ctrl')}${key('Alt')}${key('T')}<button class="switch ${S.trKey ? 'on' : ''}" data-a="tr-key" role="switch" aria-checked="${S.trKey}" aria-label="Клавиша перевода с экрана"><i></i></button></div>
@@ -3732,7 +3746,7 @@ function cardHTML(list, cur, page) {
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl()
     : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : page === 'free' ? pageFree() : page === 'ny' ? pageNy() : page === 'phone' ? pagePhone()
-    : page === 'places' ? pagePlaces() : page === 'checkup' ? pageCheckup() : page === 'play' ? pagePlay() : page === 'report' ? pageReport() : page === 'talk' ? pageTalk() : page === 'subs' ? pageSubs() : page === 'cs' ? pageCs() : pageHome();
+    : page === 'places' ? pagePlaces() : page === 'checkup' ? pageCheckup() : page === 'play' ? pagePlay() : page === 'report' ? pageReport() : page === 'talk' ? pageTalk() : page === 'subs' ? pageSubs() : page === 'cs' ? pageCs() : page === 'news' ? pageNews() : pageHome();
   // Вкладки сверху: пять дел с подписями и шестерёнка «Настроек»; под ними — подвкладки этого дела.
   const as = page === 'ny' ? page : PAGE_AS[page] || page, grp = groupOf(page);      // у «Нового года» горит своя кнопка справа
   const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
@@ -3846,12 +3860,15 @@ function layout(list = stack()) {
     island.style.width = ''; island.style.height = '';
     rect = S.game ? [0, 0, 0, 0] : [(WIN_W - 120) / 2, 0, 120, 16];      // в игре клики проходят насквозь
   } else {
-    w = S.kind === 'idle' && nyEve() ? WIDTH.idleNy : S.kind === 'idle' && S.weather ? WIDTH.idleWeather : S.kind === 'notice' && callFresh() ? WIDTH.claude : S.toast && S.toast.w ? S.toast.w : S.kind === 'talk' && S.talk.text ? WIDTH.talking : WIDTH[S.kind] || WIDTH.idle;
-    island.style.width = w + 'px'; island.style.height = ''; island.style.setProperty('--w', w);
+    w = S.kind === 'idle' && nyEve() ? WIDTH.idleNy : S.kind === 'idle' && S.weather ? WIDTH.idleWeather : S.kind === 'notice' && callFresh() ? WIDTH.claude : S.toast && S.toast.w ? S.toast.w : S.kind === 'talk' && S.talk.text ? WIDTH.talking : S.kind === 'talk' && S.talk.ask ? WIDTH.asking : WIDTH[S.kind] || WIDTH.idle;
     // Слева — значок Claude, справа — кружок задачи или капля с действиями; вся группа остаётся по центру.
     // Зазор 11 px: при меньшем «жидкий» фильтр склеивает соседей и в покое.
     const dw = droplet.offsetWidth, right = hasDrop ? 11 + dw : hasBubble ? 47 : 0;
-    const shift = (47 - right) / 2;
+    // Жучка держат — он остаётся под пальцем, а капсула растёт от него вправо, до края окна.
+    const held = Number.isFinite(askAt);
+    if (held) w = Math.min(w, WIN_W / 2 - right - 58 - askAt);
+    island.style.width = w + 'px'; island.style.height = ''; island.style.setProperty('--w', w);
+    const shift = held ? askAt + 47 + w / 2 : (47 - right) / 2;
     island.style.marginLeft = shift + 'px';
     // Кружки и капля «вытекают» из краёв капсулы: скрытые сидят внутри её края, видимые — рядом.
     bubble.style.transform = `translateX(${hasBubble ? w / 2 + 11 + shift : w / 2 - 34 + shift}px)`;
@@ -4021,6 +4038,7 @@ const actions = {
   ...COACH_ACTS,
   ...PLACE_ACTS,
   ...INTRO_ACTS,
+  ...NEWS_ACTS,
   ...MODE_ACTS,
   ...TALK_ACTS,
   'rec-start': () => {
@@ -4757,6 +4775,7 @@ setInterval(loadWeather, 15 * 60e3);
   if (!T) telDemoStart();
   if ((S.msgOn || S.callsOn) && T) toastsEnable();
   introStart(!!(boot && boot.firstRun) || (!T && qs.has('intro')));
+  newsStart(!!(boot && boot.firstRun), boot && boot.newsTest);
   langBack();
   // Первое включение за день: Saar запустился вместе с Windows — поздороваться (если сегодня ещё не здоровался).
   if (T || qs.has('hello')) setTimeout(() => helloCheck('start'), T ? 2500 : 300);

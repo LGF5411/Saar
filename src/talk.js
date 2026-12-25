@@ -1,12 +1,17 @@
 /* Диктовка (0.44): держишь клавишу и говоришь, отпустил — и текст стоит там, где курсор. Нажал коротко — слушает без рук: каждая
    фраза ложится сама, пока не нажмёшь ещё раз или не замолчишь. Микрофон, распознавание и печать — talk.rs; слушает сам ПК, без
-   интернета. Здесь — островок: капсула «Слушаю», страница «Диктовка» с последними фразами, скачать распознавание, выбрать клавишу. */
+   интернета. Здесь — островок: капсула «Слушаю», страница «Диктовка» с последними фразами, скачать распознавание, выбрать клавишу.
+   Держишь жучка или Ctrl+Alt+Пробел (0.47) — сказанное становится вопросом в чате Claude. Отправляет его человек. */
 const TALK_KEYS = [['ctrl+alt+d', 'Ctrl + Alt + D'], ['f8', 'F8'], ['', 'Без клавиши']];
 const TALK_KEEP = 20;            // столько фраз помнит страница: только в памяти
 const TALK_SIZE = 490944928;     // сколько занимает распознавание, пока talk.rs не ответил сам
 // Почему напечатать не вышло: текст тогда ждёт в буфере обмена.
-const TALK_WHY = { game: 'В игре не печатаю', desktop: 'Некуда печатать', button: 'Некуда печатать', admin: 'Сюда печатать нельзя', moved: 'Окно сменилось', keys: 'Клавиши зажаты' };
+const TALK_WHY = { game: 'В игре не печатаю', desktop: 'Некуда печатать', button: 'Некуда печатать', field: 'Курсор не в поле', admin: 'Сюда печатать нельзя', moved: 'Окно сменилось', keys: 'Клавиши зажаты' };
 const TALK_OFF = { none: 'Микрофон не найден', busy: 'Микрофон занят другой программой', lost: 'Микрофон отключился', silence: 'Не расслышал' };
+
+const ASK_HOLD = 300;            // жучка держат дольше — это уже вопрос, а не нажатие
+const ASK_FAR = 800;             // слушать ещё нечем: рассказать об этом, только если держат явно
+const ASK_SLIP = 1100;           // подержали не дольше и промолчали — значит, просто нажали не спеша
 
 const mbOf = (n) => Math.round(n / 1e6);
 const talkSize = () => mbOf((S.ears && S.ears.size) || TALK_SIZE);
@@ -29,7 +34,7 @@ function earsEvent(p) {
     e.ready = true;
     talkHot();
     if (S.hearGet) hearGot();
-    else if (!(S.mode === 'open' && S.page === 'talk')) notify('talk', 'mic', 'Диктовка готова', S.talkKey ? `Держи ${talkKeyName()} и говори` : 'Открой «Заметки» → «Диктовка»', 10 * 60e3, true);
+    else if (!(S.mode === 'open' && S.page === 'talk')) notify('talk', 'mic', S.askWant ? 'Жучок слушает' : 'Диктовка готова', S.askWant ? 'Зажми его и говори: вопрос сам встанет в чат' : S.talkKey ? `Держи ${talkKeyName()} и говори` : 'Открой «Заметки» → «Диктовка»', 10 * 60e3, true);
   }
   render();
 }
@@ -38,23 +43,27 @@ function earsEvent(p) {
 function talkEvent(p) {
   const t = S.talk && S.talk.id === p.id ? S.talk : null;
   if (p.state === 'on') {
-    S.talk = { id: p.id, state: 'on', free: !!p.free, page: !!p.page, text: '' };
+    S.talk = { id: p.id, state: 'on', free: !!p.free, page: !!p.page, ask: !!p.ask, at: Date.now(), text: '' };
     S.talkBad = null;
-    used('talk');
+    used(p.ask ? 'ask' : 'talk');
     talkUp(p.page);
     flow(1200);
   } else if (p.state === 'done' || p.state === 'off') return talkEnd(p, t);
+  else if (p.state === 'first') return askFirst();
   else if (!t) return;      // прошлая фраза ещё пишется, а клавишу уже нажали снова
   else if (p.state === 'free') t.free = true;
   else if (p.state === 'write') t.state = 'write';
   else if (p.state === 'text') t.text = p.text || '';
+  if (p.ask) showMood();
   render();
   if (p.state === 'text' && S.mode === 'open') layout();      // текст на странице растёт
 }
-// Спрятанный островок показывается, пока слушает, и прячется снова.
+// Спрятанный островок показывается, пока слушает, и прячется снова; поверх фильма на весь экран — тоже (peek в lib.rs).
 function talkUp(page) {
   dropOff(); S.toast = null;
-  if (S.mode === 'hidden' && !S.game && !page) { S.talkHid = true; setMode('compact'); }
+  if (S.game || page) return;
+  if (S.unseen) { S.talkPeek = true; invoke('peek', { on: true }); }
+  if (S.mode === 'hidden') { S.talkHid = true; setMode('compact'); }
 }
 function talkEnd(p, t) {
   const typed = p.state === 'done' ? !p.why : p.why === 'said';
@@ -65,8 +74,11 @@ function talkEnd(p, t) {
     talkUp();                         // микрофон не открылся: «слушаю» не было, а сказать почему нужно
   }
   S.talk = null;
+  askAt = null;
   flow(1200);
-  if (S.game) talkInGame(p, typed);
+  if (p.ask) showMood();
+  if (p.ask && askDone(p, t)) { /* вопрос уже у Claude */ }
+  else if (S.game) talkInGame(p, typed);
   else if (S.mode === 'open') {
     // Карточка открыта: напечатано — ничего не говорю, иначе — почему, на странице «Диктовка» или строкой внизу любой другой.
     if (!typed && p.why !== 'page') S.talkBad = { ...p, until: Date.now() + 8000 };
@@ -103,24 +115,78 @@ function talkBar() {
   const t = S.talk, said = S.talkBar;
   return t && !t.page ? `<span class="tk-bar">${icon('mic', 12)}${t.state === 'write' ? 'пишу' : 'слушаю'}</span>` : said ? `<span class="tk-bar">${icon(said.ic, 12)}${said.text}</span>` : '';
 }
-// Круг вокруг большой кнопки дышит вместе с голосом.
+// Круг вокруг большой кнопки дышит вместе с голосом, а у жучка, которого спрашивают, поднимаются усики.
 function talkLevel(v) {
+  if (S.talk && S.talk.ask) bugEars(v);
   const mic = S.talk && S.mode === 'open' && card.querySelector('.tk-mic');
   if (mic) mic.style.setProperty('--lv', v.toFixed(2));
 }
 function talkTick() {
   if (S.talkBar && Date.now() > S.talkBar.until) S.talkBar = null;
   if (S.talkBad && S.page !== 'talk' && Date.now() > S.talkBad.until) S.talkBad = null;
-  if (!S.talkHid || S.talk) return;
-  // Раскрыл островок сам — значит, прятать уже не нужно.
+  if (!(S.talkHid || S.talkPeek) || S.talk) return;
+  // Раскрыли островок руками — значит, прятать уже не нужно; поверх фильма он всё равно только на время.
   if (S.mode !== 'compact') S.talkHid = false;
-  else if (!S.toast && !S.drop) { S.talkHid = false; setMode('hidden'); }
+  if (S.mode === 'open' || S.toast || S.drop) return;
+  if (S.talkPeek) invoke('peek', { on: false });
+  if (S.talkHid) setMode('hidden');
+  S.talkPeek = S.talkHid = false;
+}
+
+/* ---------- спросить Claude голосом (0.47) ---------- */
+// Жучок — в капсуле или в доке карточки: нажал — открыл Claude, держишь — говоришь. Пока держат, слушает talk.rs; он же смотрит,
+// не отпустили ли мышь: палец мог уехать с островка, и страница об этом не узнала бы.
+let askTimer = 0, askHeld = false, askAt = null;
+document.addEventListener('pointerdown', (e) => {
+  clearTimeout(askTimer); askHeld = false;
+  const bug = e.button === 0 && e.target.closest && e.target.closest('[data-a="claude"]');
+  if (!bug) return;
+  const mouse = e.pointerType === 'mouse';
+  askTimer = setTimeout(() => {
+    askHeld = true;
+    clearTimeout(petTimer);
+    petMood = 'listen'; petUntil = Date.now() + 1500; showMood();      // микрофон ещё открывается, а уши уже торчком
+    // Капсула станет шире, а жучок под пальцем останется на месте (layout).
+    askAt = bug === buddy ? parseFloat((/translateX\((-?[\d.]+)/.exec(buddy.style.transform) || [])[1]) : null;
+    invoke('talk_ask', { down: true, mouse });
+  }, talkReady() ? ASK_HOLD : ASK_FAR);
+}, true);
+['pointerup', 'pointercancel'].forEach((type) => document.addEventListener(type, () => {
+  clearTimeout(askTimer);
+  if (!askHeld) return;
+  invoke('talk_ask', { down: false, mouse: false });
+  setTimeout(() => { askHeld = false; }, 400);
+}, true));
+// Отпустили после вопроса — это не нажатие.
+document.addEventListener('click', (e) => { if (askHeld) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+// Слушать ещё нечем: показать, что скачать. Держать жучка под пальцем больше незачем — островок вернётся на середину.
+function askFirst() {
+  S.askWant = true;
+  askAt = null;
+  go('talk'); setMode('open');
+}
+// Договорили. true — дальше объяснять нечего: вопрос у Claude, или это было просто неспешное нажатие.
+function askDone(p, t) {
+  if (p.state === 'done') { askClaude(p.text); return true; }
+  if (p.why !== 'silence' || !t || Date.now() - t.at > ASK_SLIP) return false;
+  actions.claude();
+  return true;
+}
+// Чат открыт — вопрос ложится в его поле, туда, где курсор (ask_put в talk.rs); закрыт или пуст — откроется новый с готовым вопросом.
+async function askClaude(text) {
+  const how = S.mini.id === 'claude' ? await invoke('ask_put', { text }) : 'new';
+  if (how === 'clip') return claudeClip(true);
+  if (how === 'typed') { petMood = 'love'; petUntil = Date.now() + 2400; showMood(); }
+  else if (text.length > 3000) return talkClaude(text);
+  else tellClaude(text, 'ask');
+  talkSay('spark', 'Вопрос в чате, Enter отправит', 4000);
 }
 
 /* ---------- капсула ---------- */
 function talkCapsule() {
   const t = S.talk;
-  return [icon('mic'), t.text ? '<span class="tk-now"><b data-b="talk"></b></span>' : t.state === 'write' ? 'Разбираю слова' : `Слушаю <span>· ${!t.free ? 'отпусти, и напечатаю' : S.talkKey ? 'нажми ещё раз, и закончу' : 'нажми, и закончу'}</span>`,
+  return [icon('mic'), t.text ? '<span class="tk-now"><b data-b="talk"></b></span>' : t.state === 'write' ? 'Разбираю слова' : `Слушаю <span>· ${t.ask ? 'отпусти, и спрошу Claude' : !t.free ? 'отпусти, и напечатаю' : S.talkKey ? 'нажми ещё раз, и закончу' : 'нажми, и закончу'}</span>`,
     t.state === 'write' ? '<span class="tk-write">пишу</span>' : eq(true)];
 }
 // Карточка открыта на другой странице, а клавишу нажали: сказанное видно внизу, рядом с вкладками; не вышло — там же почему.
@@ -157,26 +223,27 @@ function pageTalk() {
       ${!t && fix ? `<button class="cap" data-a="talk-fix">${fix[1]}</button>` : ''}
     </div>
     ${S.said.length ? `<div class="scroll tk-list">${S.said.map(talkRow).join('')}</div>` : `<div class="hint pad">${icon('info', 13)}Здесь будут последние фразы, только в памяти. А кнопка сверху записывает прямо сюда</div>`}
+    <div class="set tk-bug">${bugIcon(20, 'listen')}<span class="grow">Спросить Claude голосом<small>зажми жучка слева от островка или держи Ctrl + Alt + Пробел: отпустишь, и вопрос в чате</small></span></div>
     <div class="set">${icon('keyboard', 18)}<span class="grow">Клавиша диктовки<small>${S.talkHot === false ? 'занята другой программой, выбери другую' : S.talkKey ? 'держать или нажать · в любой программе' : 'начать можно отсюда или с «Главной»'}</small></span>${TALK_KEYS.map(([id, name]) => `<button class="cap small ${id === S.talkKey ? 'on' : ''}" data-a="talk-key" data-v="${id}">${name}</button>`).join('')}</div>
     <div class="set">${icon('drive', 18)}<span class="grow">Распознавание речи на этом ПК<small>${talkSize()} МБ на диске · 25 языков, переключать не нужно · звук не сохраняется</small></span><button class="cap small ${S.confirm === 'talk' ? 'ask' : ''}" data-a="talk-remove">${icon('trash', 14)}${S.confirm === 'talk' ? 'Точно удалить?' : 'Удалить'}</button></div>`;
 }
 function talkRow(s) {
   const b = (a, ic, label) => `<button class="tab" data-a="${a}" data-v="${s.n}" aria-label="${label}" title="${label}">${icon(ic, 16)}</button>`;
-  return `<div class="tk-row"><div class="grow"><b>${esc(s.text)}</b><small>${msgAgo(s.at)}${s.why === '' ? ' · напечатано' : TALK_WHY[s.why] ? ' · в буфер обмена' : ''}</small></div>${b('talk-copy', S.talkCopied === s.n ? 'check' : 'copy', 'Скопировать')}${b('talk-claude', 'spark', 'Спросить Claude')}${b('talk-note', 'edit', 'В заметку')}</div>`;
+  return `<div class="tk-row"><div class="grow"><b>${esc(s.text)}</b><small>${msgAgo(s.at)}${s.why === '' ? ' · напечатано' : s.why === 'claude' ? ' · вопрос Claude' : TALK_WHY[s.why] ? ' · в буфер обмена' : ''}</small></div>${b('talk-copy', S.talkCopied === s.n ? 'check' : 'copy', 'Скопировать')}${b('talk-claude', 'spark', 'Спросить Claude')}${b('talk-note', 'edit', 'В заметку')}</div>`;
 }
 // Распознавания ещё нет: что это даст и кнопка «Скачать».
 function talkFirst() {
   const e = S.ears || {}, have = e.have || 0, size = e.size || TALK_SIZE, left = mbOf(size - have);
-  const fact = (ic, name, text) => `<div class="tile still tk-fact">${icon(ic, 20)}<b>${name}</b><small>${text}</small></div>`;
+  const fact = (ic, name, text) => `<div class="tile still tk-fact">${ic ? icon(ic, 20) : bugIcon(24, 'listen')}<b>${name}</b><small>${text}</small></div>`;
   const go = e.able === false ? `<div class="hint pad bad">${icon('info', 13)}Процессору этого ПК не хватает команд AVX2, без них диктовка не заработает</div>`
     : e.busy ? `<div class="tk-get"><span>Скачиваю распознавание речи: <b>${mbOf(have)}</b> из ${mbOf(size)} МБ</span><div class="track"><i style="width:${(have / size * 100).toFixed(1)}%"></i></div></div><div class="buttons"><span class="hint grow">${icon('info', 13)}островок можно свернуть: скажу, когда будет готово</span><button class="cap" data-a="talk-hold">${icon('pause', 16)}Остановить</button></div>`
     : `${e.error ? `<div class="hint pad bad">${icon('info', 13)}Не скачалось: ${esc(e.error)}</div>` : ''}<div class="buttons"><button class="cap fill grow" data-a="talk-get">${icon('download', 16)}${have > 1e6 ? `Докачать · осталось ${left} МБ` : `Скачать · ${mbOf(size)} МБ, один раз`}</button></div>`;
   return `
-    <div class="row"><div class="art tk-art">${icon('mic', 26)}</div><div class="grow"><div class="title">Говори, а текст появится там, где курсор</div><div class="sub wrap">В чате, письме, документе, поиске. Слушает сам ПК: интернет не нужен, звук не сохраняется</div></div></div>
+    <div class="row"><div class="art tk-art">${icon('mic', 26)}</div><div class="grow"><div class="title">${S.askWant ? 'Спроси меня голосом' : 'Говори, а текст появится там, где курсор'}</div><div class="sub wrap">${S.askWant ? 'Зажми жучка и говори: отпустишь, и вопрос уже в чате Claude.' : 'В чате, письме, документе, поиске: 25 языков, переключать не нужно.'} Слушает сам ПК, без интернета, звук не сохраняется</div></div></div>
     <div class="tiles three">
       ${fact('keyboard', 'Держи и говори', `${TALK_KEYS[0][1]}: отпустишь клавиши, и текст на месте`)}
       ${fact('mic', 'Или без рук', 'нажми коротко: фразы ложатся сами, пока не замолчишь')}
-      ${fact('globe', '25 языков', 'русский, английский, украинский, эстонский: переключать не нужно')}
+      ${fact('', 'Спроси меня', 'зажми жучка слева от островка: вопрос встанет в чат Claude')}
     </div>
     ${go}`;
 }

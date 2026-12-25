@@ -26,7 +26,7 @@ module.exports = ({ open, check }) => ({
     // Каждая страница с примером данных: ни одного русского слова, всё помещается.
     const p = await open({ region: REGION }, { file: EN, saved: { city: { name: 'London', lat: 51.5, lon: 0 } } });
     await weather(p); await p.w(() => { S.weather = null; loadWeather(true); demo(); }); await p.waitForTimeout(700);
-    for (const name of ['home', 'weather', 'city', 'day', 'ai', 'screen', 'text', 'places', 'clip', 'shelf', 'phone', 'note', 'pc', 'control', 'game', 'scenes', 'settings', 'checkup', 'play', 'report', 'free', 'ny', 'new', 'add']) {
+    for (const name of ['home', 'weather', 'city', 'day', 'ai', 'screen', 'text', 'places', 'clip', 'shelf', 'phone', 'note', 'pc', 'control', 'game', 'scenes', 'settings', 'checkup', 'play', 'report', 'free', 'ny', 'new', 'add', 'news']) {
       await p.show(name); const bad = await p.w(look); check(name, !bad.length, bad);
       await p.shot('en-' + name);
     }

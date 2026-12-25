@@ -13,12 +13,13 @@ const PC = { win11: true, windows: 'Windows 11 24H2 (26100.1742)', cpu: 'AMD Ryz
 // Выполняется в странице до её собственных скриптов.
 function pretend([world, saved, base]) {
   // Режим один и тот же в любое время суток, и в нём Saar ни о чём не молчит.
-  const quiet = { helloOn: false, hintsOn: false, breakOn: false, freeOn: false, motion: true, md: { id: 'game', how: 'auto', at: 0 }, mdOn: false };
+  const quiet = { helloOn: false, hintsOn: false, breakOn: false, freeOn: false, motion: true, md: { id: 'game', how: 'auto', at: 0 }, mdOn: false, ver: '0.37.0' };
   for (const [k, v] of Object.entries({ ...quiet, ...saved })) if (localStorage.getItem('saar.' + k) == null) localStorage.setItem('saar.' + k, JSON.stringify(v));
   const W = window.W = Object.assign({ notes: [], calls: [], all: [], sent: [], handlers: {}, ok: true, words: true }, world);
   W.emit = (name, payload) => (W.handlers[name] || []).forEach((fn) => fn({ payload }));
   const answers = {
-    boot: () => ({ version: '0.37.0', region: W.region, firstRun: !!W.first }),
+    // W.version — какая версия запущена (прежняя — saved.ver: сменилась, и Saar расскажет, что нового)
+    boot: () => ({ version: W.version || '0.37.0', region: W.region, firstRun: !!W.first }),
     note: (a) => { W.notes.push(a.text); },
     copy_text: () => W.ok,
     // смена языка: W.busy — почему сейчас нельзя
@@ -53,6 +54,8 @@ function pretend([world, saved, base]) {
     talk_state: () => ({ ready: false, busy: false, size: 490944928, have: 0, able: true, ...W.ears }),
     talk_key: (a) => !!a.key && !W.taken,
     mic_toggle: () => false,
+    // вопрос голосом: W.put — куда лёг (typed — в поле чата, new — чат пуст, clip — в буфер)
+    ask_put: () => W.put || 'typed',
     // матчи CS2: W.cs — что знает cs.rs, W.csBad — почему не подключилось, W.csRuns — игра уже запущена, W.csLost — её окна нет
     cs_state: () => JSON.parse(JSON.stringify({ found: false, on: false, restart: false, play: { on: false }, matches: [], ...W.cs })),
     cs_connect: () => { if (W.csBad) return W.csBad; W.cs = { ...W.cs, on: true, restart: !!W.csRuns }; return ''; },
@@ -66,7 +69,7 @@ function pretend([world, saved, base]) {
   };
   W.invoke = async (cmd, a = {}) => {
     W.all.push([cmd, a]);
-    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove)|talk_(start|stop|get|hold|remove)|hear_start|mic_toggle|cs_(connect|off|open|forget)|peek)/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
+    if (/^(checkup_set|rate_|power_set|copy_text|launch_app|mini_|live_|snip_|toasts?_|files_|places_(go|back)|shelf_(reveal|drag)|words_(get|remove)|talk_(start|stop|get|hold|remove|ask)|ask_put|claude_with_clip|hear_start|mic_toggle|cs_(connect|off|open|forget)|peek)/.test(cmd)) W.calls.push([cmd, JSON.parse(JSON.stringify(a))]);
     const said = answers[cmd] ? await answers[cmd](a) : null;
     return said === undefined ? null : said;
   };
@@ -96,6 +99,12 @@ async function start(chromium, options) {
     if (!bare) await page.addInitScript(pretend, [{ pc: JSON.parse(JSON.stringify(PC)), ...world }, saved, base]);      // bare — у страницы своя «Windows»
     await page.goto(base + file); await page.waitForTimeout(700);
     page.w = (fn, arg) => page.evaluate(fn, arg);
+    // Дождаться, пока движение кончится: занятая машина начинает его позже, и замер через «столько-то мс» попадает на полпути.
+    page.calm = (sel = '#island') => page.w(async (s) => {
+      const moving = () => document.querySelector(s).getAnimations().filter((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity);
+      for (let i = 0; i < 5 && moving().length; i++) await Promise.all(moving().map((a) => a.finished.catch(() => {})));
+      const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.width), +r.height.toFixed(1)];
+    }, sel);
     page.text = (sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, sel);
     page.show = async (name) => { await page.w((n) => { go(n); setMode('open'); }, name); await page.waitForTimeout(800); };
     page.drag = async (x, y, w, h) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + w / 2, y + h / 2); await page.mouse.move(x + w, y + h); await page.mouse.up(); await page.waitForTimeout(250); };

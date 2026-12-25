@@ -1,6 +1,6 @@
 // Сделано из src/cs.js (lang/build.js) — править там.
 /* Матчи CS2 (0.46): игра сама рассказывает Saar счёт и начало раундов — это её собственный способ (Game State Integration), в неё
-   ничего не внедряется. Приём и подсчёт — src-tauri/src/cs.rs. Здесь — островок: свернул игру — в капсуле счёт, начинается раунд —
+   ничего не внедряется. Приём и подсчёт — src-tauri/src/cs.rs. Здесь — островок: игра свёрнута — в капсуле счёт, начинается раунд —
    зову, и страница «Матчи CS2». Матчи лежат только на этом ПК. */
 const CS_LAST = 20;              // по стольким матчам сводка
 const CS_NONE = { found: false, on: false, restart: false, play: { on: false }, matches: [] };
@@ -34,7 +34,7 @@ function csEvent(p) {
   S.cs = { ...S.cs, on: true, restart: false, play: now };
   if (now.step === 'freeze' && was.step !== 'freeze') S.csFroze = Date.now();
   if (now.front || (was.on && !now.on)) csHush();      // вернулся в игру или матч кончился — прежний зов ни к чему
-  else if (now.on && (was.front || !was.on)) { if (S.mode !== 'open') S.current = 'cs'; flow(1200); }      // свернул игру — счёт впереди
+  else if (now.on && (was.front || !was.on)) { if (S.mode !== 'open') S.current = 'cs'; flow(1200); }      // игру свернули — счёт впереди
   if (events.includes('done')) csLoad();      // матч уже в истории
   const what = ['done', 'round', 'map'].find((e) => events.includes(e));
   if (what) csCall(what); else if (events.includes('go')) csGo();

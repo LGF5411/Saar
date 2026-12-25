@@ -42,21 +42,6 @@ function Checked($what, $line, $typed) {
   if ($null -ne $typed) { Must "$what напечатано слово в слово" ($typed.Trim() -eq $text) }
 }
 Must 'микрофон есть' (-not [Snd]::Muted())
-# Микрофон для программ — «Параметры → Конфиденциальность → Микрофон». На сборочной Windows он закрыт, и записи в реестре пользователя
-# не помогают: открывает только правило для всего ПК (так же делают проверки cubeb в Firefox).
-$consent = 'SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
-$rules = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'
-function MicState { "open=$([Snd]::Open()) $(("HKLM:\$consent", "HKCU:\$consent", "HKCU:\$consent\NonPackaged" | ForEach-Object { "$($_.Substring(0, 4))=$((Get-ItemProperty $_ -ErrorAction SilentlyContinue).Value)" }) -join ' ') policy=$((Get-ItemProperty $rules -ErrorAction SilentlyContinue).LetAppsAccessMicrophone)" }
-# 1 — открыть, 2 — закрыть. Ответ — что понадобилось, чтобы Windows заметила правило.
-function MicRule($value) {
-  if (-not (Test-Path $rules)) { New-Item $rules -Force | Out-Null }
-  Set-ItemProperty $rules -Name LetAppsAccessMicrophone -Type DWord -Value $value
-  foreach ($how in 'сразу', 'camsvc', 'Audiosrv') {
-    if ($how -ne 'сразу') { Restart-Service $how -Force -ErrorAction SilentlyContinue }
-    for ($i = 0; $i -lt 10; $i++) { if (([Snd]::Open() -eq '00000000') -eq ($value -eq 1)) { return $how }; Start-Sleep -Milliseconds 500 }
-  }
-  return 'не вышло'
-}
 Say "микрофон для программ: $(MicState)"
 
 StartSaar
@@ -130,8 +115,27 @@ for ($i = 0; $i -lt 40 -and -not (& $page); $i++) { Start-Sleep 1 }
 # Браузер бывает и позади окна с полем: щелчок достался бы не ему.
 Start-Sleep 2; if (& $page) { [M]::Front((& $page).MainWindowHandle) }; Start-Sleep 1; [M]::SetCursorPos(500, 600) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1
 $line = Hold 'ru-4'; Start-Sleep 1; Shot "350-talk-site"; $text = LogText $line; $t = & $title; Checked 'ru-4' $line $null
-Say "сайт: $t"; Must 'на сайте весь текст' ($text.Length -gt 20 -and $t -like "*words=$(@($text -split '\s+').Count) end=$($text.Substring($text.Length - 16))*")
+function Whole($text) { "*words=$(@($text -split '\s+').Count) end=$($text.Substring([Math]::Max(0, $text.Length - 16)))*" }
+Say "сайт: $t"; Must 'на сайте весь текст' ($text.Length -gt 20 -and $t -like (Whole $text))
+# Всё в поле выделено — сказанное встаёт вместо него, как при печати руками: выделенное для Saar тоже «курсор в поле».
+Keys '^a' 1; $line = Hold 'en-5'; Start-Sleep 1; $text = LogText $line; $t = & $title
+Say "вместо выделенного: $line | $t"; Must 'сказанное вместо выделенного' ($text.Length -gt 20 -and $t -like (Whole $text))
+
+# --- Курсор не в поле: пустое место страницы, а потом список файлов. Буквы нажимали бы там клавиши сайта и прыгали по именам, а слова пропали бы ---
+[M]::SetCursorPos(500, 330) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1; Set-Clipboard 'old'
+$line = Hold 'ru-3'; Start-Sleep -Milliseconds 700; Shot "350b-talk-nofield"; Say "мимо поля: $line | $(& $title)"
+Must 'мимо поля не печатает' ($line -match 'put=field' -and (& $title) -eq $t); Must 'мимо поля: слова в буфере' ((Get-Clipboard -Raw) -eq (LogText $line))
+# То же на весь экран, как кино: «Слушаю» видно поверх него, а договорили — островок прячется снова.
+LogMark; Keys '{F11}' 1; Must 'страница на весь экран' (WaitLog '^ui: unseen=true' 8)
+$line = Hold 'en-5' $ctrlAltD '350d-talk-film'; Must 'поверх фильма' (WaitLog '^peek on=true' 1 200); Start-Sleep -Milliseconds 700; Shot "350e-talk-film-said"; Say "поверх фильма: $line"
+Must 'и прячется снова' (WaitLog '^peek on=false' 14)
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+$list = "$env:TEMP\saar-list"; New-Item -ItemType Directory -Force $list | Out-Null; 'a', 'b' | ForEach-Object { Set-Content "$list\$_.txt" $_ }; explorer.exe $list
+$files = { (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like '*saar-list*' } | Select-Object -First 1 }
+for ($i = 0; $i -lt 40 -and -not (& $files); $i++) { Start-Sleep -Milliseconds 500 }
+Start-Sleep 2; if (& $files) { [M]::Front([IntPtr](& $files).HWND) }; Start-Sleep 1
+$line = Hold 'en-5'; Start-Sleep -Milliseconds 700; Shot "350c-talk-files"; Say "список файлов: $line"; Must 'в список файлов не печатает' ($line -match 'put=field')
+if (& $files) { (& $files).Quit() }; Start-Sleep 1
 
 # --- Печатать некуда: рабочий стол. Текст в буфере, рядом с капсулой — что с ним сделать ---
 $shell = New-Object -ComObject Shell.Application; NoDialog; $shell.MinimizeAll(); Start-Sleep 2; [M]::SetCursorPos(700, 500) | Out-Null; Click; Start-Sleep 1

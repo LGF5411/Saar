@@ -64,7 +64,7 @@ module.exports = ({ open, check }) => {
     },
     async why() {
       const p = await world(), at = async (why) => { await start(p); await end(p, 'done', { text: 'Перезапусти сервер', why }); return [await cap(p), await drop(p)]; };
-      for (const [why, text] of [['moved', 'Окно сменилось'], ['admin', 'Сюда печатать нельзя'], ['desktop', 'Некуда печатать'], ['button', 'Некуда печатать'], ['keys', 'Клавиши зажаты']]) {
+      for (const [why, text] of [['moved', 'Окно сменилось'], ['admin', 'Сюда печатать нельзя'], ['desktop', 'Некуда печатать'], ['button', 'Некуда печатать'], ['field', 'Курсор не в поле'], ['keys', 'Клавиши зажаты']]) {
         const [face, acts] = await at(why); check(`${why}: почему и что делать`, face.includes(text) && /вставь Ctrl\+V/.test(face) && acts === 'Спросить Claude,В заметку', [face, acts]);
         // Капсула ещё тянется под слова: занятой машине мало полсекунды — мерить, когда ширина перестала меняться.
         await p.w(async () => { for (let last = -1, n = 0; n < 40; n++) { const now = $('#island').getBoundingClientRect().width; if (now === last) return; last = now; await new Promise((r) => setTimeout(r, 120)); } });
@@ -142,6 +142,14 @@ module.exports = ({ open, check }) => {
       const q = await world({ ears: { ready: false } }, { md: { id: 'work', how: 'hand', at: Date.now() }, mdOn: true }); await q.show('home'); check('не скачано — ведёт на страницу', /Диктовка Печатать голосом без интернета/.test(await card(q)), await card(q)); await q.click('[data-a="page"][data-v="talk"]'); await wait(q, 300); check('страница', (await q.w(() => S.page)) === 'talk');
       check('подсказка — только пока не скачано', (await q.w(() => HINTS.find((h) => h.id === 'talk').when())) === true && (await p.w(() => HINTS.find((h) => h.id === 'talk').when())) === false);
       await p.show('settings'); check('строка в «Настройках»', /Диктовка: говоришь, а текст появляется там, где курсор/.test(await card(p)));
+    },
+    async film() {
+      const p = await world(); await p.w(() => W.emit('unseen', true)); await wait(p, 200); await start(p); const peeks = async () => JSON.stringify(await calls(p, 'peek'));
+      check('фильм на весь экран — «Слушаю» видно поверх него', (await peeks()) === '[{"on":true}]' && /Слушаю/.test(await cap(p)), await peeks());
+      await p.w(() => W.emit('unseen', false)); await end(p, 'done', { text: 'Да', why: 'field' }); await wait(p, 1500);
+      check('пока не прочли, что делать, — не уходит', (await peeks()) === '[{"on":true}]' && /Курсор не в поле/.test(await cap(p)), await cap(p));
+      await p.w(() => { S.drop.until = S.toast.until = Date.now() - 1; }); await wait(p, 1500);
+      check('и прячется снова', (await peeks()) === '[{"on":true},{"on":false}]', await peeks());
     },
     async life() {
       const p = await world(); await p.w(() => setMode('hidden')); await start(p); check('спрятанный островок показывается, пока слушает', (await p.w(() => S.mode)) === 'compact' && /Слушаю/.test(await cap(p)));

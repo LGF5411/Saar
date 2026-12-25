@@ -2,24 +2,36 @@
 //! остаётся как был. Enter не нажимается никогда: отправляет человек сам.
 use crate::game::elevated;
 use std::time::Duration;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::core::{Interface, VARIANT};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Security::TOKEN_QUERY;
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::UI::Accessibility::{IAccessible, ObjectFromLresult};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
-    VK_CONTROL, VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT,
+    VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON, VK_RETURN, VK_RWIN, VK_SHIFT,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetParent, GetSystemMetrics, GetWindowThreadProcessId, SendMessageTimeoutW, GUITHREADINFO, OBJID_CARET,
+    SMTO_ABORTIFHUNG, SM_SWAPBUTTON, WM_GETOBJECT,
+};
 
 /// Можно ли печатать в окно, которое сейчас впереди: "" — можно, "desktop" — впереди рабочий стол или панель задач,
-/// "button" — выделена кнопка, "admin" — программа запущена от администратора, и Windows не пускает к ней чужие нажатия.
+/// "button" — выделена кнопка, "field" — курсор не в поле, "admin" — программа запущена от администратора, и Windows не пускает
+/// к ней чужие нажатия.
 pub fn typing_blocked() -> &'static str {
     let (_, class) = crate::foreground_look();
     if class.is_empty() || matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
         return "desktop";
     }
-    if on_button() {
-        return "button";
+    if let Some((focus, class)) = focused() {
+        if is_button(&class) {
+            return "button";
+        }
+        if no_field(focus, &class) {
+            return "field";
+        }
     }
     let same = unsafe { is_elevated(GetCurrentProcess()) } == Some(true);
     if !same && crate::foreground_pid().is_some_and(|pid| over_us(pid)) {
@@ -28,20 +40,58 @@ pub fn typing_blocked() -> &'static str {
     ""
 }
 
-/// Выделена кнопка — чаще всего это вопрос «Сохранить изменения?». Слова печатать некуда, а одна буква нажала бы в нём «Да» или «Нет».
-fn on_button() -> bool {
+/// Окно с фокусом и имя его класса маленькими буквами.
+fn focused() -> Option<(HWND, String)> {
     let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-    let mut class = [0u16; 64];
-    let len = unsafe {
+    unsafe {
         let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
-        if GetGUIThreadInfo(thread, &mut info).is_err() || info.hwndFocus.is_invalid() {
-            return false;
-        }
-        GetClassNameW(info.hwndFocus, &mut class).max(0) as usize
-    };
+        GetGUIThreadInfo(thread, &mut info).ok()?;
+    }
+    (!info.hwndFocus.is_invalid()).then(|| (info.hwndFocus, class_of(info.hwndFocus)))
+}
+
+fn class_of(hwnd: HWND) -> String {
+    let mut name = [0u16; 64];
+    let len = unsafe { GetClassNameW(hwnd, &mut name) }.max(0) as usize;
+    String::from_utf16_lossy(&name[..len]).to_lowercase()
+}
+
+/// Выделена кнопка — чаще всего это вопрос «Сохранить изменения?». Слова печатать некуда, а одна буква нажала бы в нём «Да» или «Нет».
+fn is_button(class: &str) -> bool {
     // У Windows Forms своё имя: «WindowsForms10.BUTTON.app.0.…».
-    let class = String::from_utf16_lossy(&class[..len]).to_lowercase();
     class == "button" || class.starts_with("windowsforms10.button.")
+}
+
+/// Поля для текста точно нет: список файлов в Проводнике, где буквы прыгали бы по именам, или страница в браузере, где они нажимали
+/// бы клавиши сайта, а сказанное пропало бы. Про программу, по которой этого не видно, — false: печатаем, как раньше.
+fn no_field(focus: HWND, class: &str) -> bool {
+    let plain = class.strip_prefix("windowsforms10.").and_then(|c| c.split('.').next()).unwrap_or(class);
+    if matches!(plain, "syslistview32" | "systreeview32" | "listbox") {
+        return true;
+    }
+    if class == "directuihwnd" {
+        return unsafe { GetParent(focus) }.is_ok_and(|parent| class_of(parent) == "shelldll_defview");
+    }
+    class.starts_with("chrome_widgetwin_") && caret_width(focus) == Some(0)
+}
+
+/// Ширина курсора в программе на Chromium (браузеры, Discord, VS Code, Claude): 1 — стоит в поле, 0 — поля нет. Проверено на Edge
+/// и Chrome в обеих Windows (25.12). Такой вопрос ничего в них не включает, а UI Automation заставила бы браузер описывать страницы.
+fn caret_width(hwnd: HWND) -> Option<i32> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        // Программа зависла — не ждать её: диктовка важнее.
+        let mut answer = 0usize;
+        let sent = SendMessageTimeoutW(hwnd, WM_GETOBJECT, WPARAM(0), LPARAM(OBJID_CARET.0 as isize), SMTO_ABORTIFHUNG, 300, Some(&mut answer));
+        if sent.0 == 0 || answer == 0 {
+            return None;
+        }
+        let mut caret: Option<IAccessible> = None;
+        ObjectFromLresult(LRESULT(answer as isize), &IAccessible::IID, WPARAM(0), &mut caret as *mut _ as *mut *mut std::ffi::c_void).ok()?;
+        let (mut x, mut y, mut wide, mut high) = (0, 0, 0, 0);
+        caret?.accLocation(&mut x, &mut y, &mut wide, &mut high, &VARIANT::from(0)).ok()?;
+        Some(wide)
+    }
 }
 
 /// Программа с правами администратора. Не дают даже спросить — тоже она.
@@ -65,6 +115,14 @@ unsafe fn is_elevated(process: HANDLE) -> Option<bool> {
 /// Отпущены ли Ctrl, Alt, Shift и Win: с ними буквы стали бы командами программы.
 pub fn keys_free() -> bool {
     [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].iter().all(|key| unsafe { GetAsyncKeyState(key.0 as i32) } >= 0)
+}
+
+/// Держат ли главную кнопку мыши (у левшей это правая).
+pub fn mouse_held() -> bool {
+    unsafe {
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(button.0 as i32) < 0
+    }
 }
 
 /// Нажимали ли Enter с прошлого вопроса: сообщение ушло, и новое начинается без пробела.

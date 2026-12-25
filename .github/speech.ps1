@@ -1,4 +1,4 @@
-# Живая речь для проверок диктовки (smoke-talk.ps1) и перевода на слух (smoke-hear.ps1). Записи — ветка speech, играют в виртуальную
+# Живая речь для проверок диктовки (smoke-talk.ps1), вопроса голосом (smoke-ask.ps1) и перевода на слух (smoke-hear.ps1). Записи — ветка speech, играют в виртуальную
 # звуковую карту (sound-card.ps1). Подключается из части; Say и Must — оттуда.
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -35,12 +35,14 @@ public static class Snd {
 $speech = "$env:TEMP\saar-speech"; New-Item -ItemType Directory -Force $speech | Out-Null
 $said = @{}
 # Скачать записи: Speech 'ru-1', 'en-5'. Что в них сказано — $said['ru-1'], сам звук — "$speech\ru-1.wav".
+# GitHub порой отвечает «503, слишком много вопросов»: спросить ещё раз, а не проверять диктовку на тишине.
 function Speech {
+  $again = @{ MaximumRetryCount = 6; RetryIntervalSec = 5 }
   $from = 'https://raw.githubusercontent.com/LGF5411/Saar/speech'
   foreach ($l in $args | ForEach-Object { ($_ -split '-')[0] } | Sort-Object -Unique) {
-    foreach ($x in (Invoke-WebRequest "$from/$l/phrases.json").Content | ConvertFrom-Json) { $script:said["$l-$($x.file -replace '.wav')"] = $x.said }
+    foreach ($x in (Invoke-WebRequest "$from/$l/phrases.json" @again).Content | ConvertFrom-Json) { $script:said["$l-$($x.file -replace '.wav')"] = $x.said }
   }
-  foreach ($f in $args) { Invoke-WebRequest "$from/$($f -replace '-', '/').wav" -OutFile "$speech\$f.wav" }
+  foreach ($f in $args) { Invoke-WebRequest "$from/$($f -replace '-', '/').wav" @again -OutFile "$speech\$f.wav" }
 }
 # Запись 16 кГц, моно, 16 бит — такие же, как в ветке speech.
 function Write-Wav($name, [byte[]]$data) {
@@ -70,4 +72,19 @@ function Right($said, $got) {
     for ($j = 1; $j -le $b.Count; $j++) { $was = $row[$j]; $row[$j] = [Math]::Min([Math]::Min($row[$j] + 1, $row[$j - 1] + 1), $prev + [int]($a[$i - 1] -ne $b[$j - 1])); $prev = $was }
   }
   return [int](100 * (1 - $row[$b.Count] / $a.Count))
+}
+# Микрофон для программ — «Параметры → Конфиденциальность → Микрофон». На сборочной Windows он закрыт, и записи в реестре пользователя
+# не помогают: открывает только правило для всего ПК (так же делают проверки cubeb в Firefox).
+$consent = 'SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
+$rules = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'
+function MicState { "open=$([Snd]::Open()) $(("HKLM:\$consent", "HKCU:\$consent", "HKCU:\$consent\NonPackaged" | ForEach-Object { "$($_.Substring(0, 4))=$((Get-ItemProperty $_ -ErrorAction SilentlyContinue).Value)" }) -join ' ') policy=$((Get-ItemProperty $rules -ErrorAction SilentlyContinue).LetAppsAccessMicrophone)" }
+# 1 — открыть, 2 — закрыть. Ответ — что понадобилось, чтобы Windows заметила правило.
+function MicRule($value) {
+  if (-not (Test-Path $rules)) { New-Item $rules -Force | Out-Null }
+  Set-ItemProperty $rules -Name LetAppsAccessMicrophone -Type DWord -Value $value
+  foreach ($how in 'сразу', 'camsvc', 'Audiosrv') {
+    if ($how -ne 'сразу') { Restart-Service $how -Force -ErrorAction SilentlyContinue }
+    for ($i = 0; $i -lt 10; $i++) { if (([Snd]::Open() -eq '00000000') -eq ($value -eq 1)) { return $how }; Start-Sleep -Milliseconds 500 }
+  }
+  return 'не вышло'
 }

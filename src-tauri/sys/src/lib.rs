@@ -952,7 +952,7 @@ pub use mic::Mic;
 #[cfg(windows)]
 mod keys;
 #[cfg(windows)]
-pub use keys::{enter_pressed, keys_free, type_text, typing_blocked};
+pub use keys::{enter_pressed, keys_free, mouse_held, type_text, typing_blocked};
 
 #[cfg(windows)]
 mod rec;
@@ -1094,6 +1094,7 @@ mod stub {
     }
     pub fn typing_blocked() -> &'static str { "desktop" }
     pub fn keys_free() -> bool { true }
+    pub fn mouse_held() -> bool { false }
     pub fn enter_pressed() -> bool { false }
     pub fn type_text(_hwnd: isize, _text: &str) -> bool { false }
     pub fn mic_muted() -> Option<bool> { None }
