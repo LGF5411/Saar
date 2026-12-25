@@ -1,0 +1,243 @@
+﻿2026-12-23T14:02:56.6079037Z Current runner version: '2.338.2'
+2026-12-23T14:02:56.6110263Z ##[group]Runner Image Provisioner
+2026-12-23T14:02:56.6111336Z Hosted Compute Agent
+2026-12-23T14:02:56.6112147Z Version: 20261207.648
+2026-12-23T14:02:56.6112954Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-23T14:02:56.6113942Z Build Date: 2026-12-07T12:11:09Z
+2026-12-23T14:02:56.6114946Z Worker ID: {9bb908ab-f192-43bb-b91f-76a353e4e3a6}
+2026-12-23T14:02:56.6115919Z Region: northcentralus
+2026-12-23T14:02:56.6116683Z Cloud: Azure
+2026-12-23T14:02:56.6117383Z ##[endgroup]
+2026-12-23T14:02:56.6119152Z ##[group]Operating System
+2026-12-23T14:02:56.6120045Z Microsoft Windows Server 2022
+2026-12-23T14:02:56.6120824Z 10.0.20348
+2026-12-23T14:02:56.6121511Z Datacenter
+2026-12-23T14:02:56.6122192Z ##[endgroup]
+2026-12-23T14:02:56.6122892Z ##[group]Runner Image
+2026-12-23T14:02:56.6123740Z Image: windows-2022
+2026-12-23T14:02:56.6124481Z Version: 20261213.394.1
+2026-12-23T14:02:56.6126885Z Included Software: https://github.com/actions/runner-images/blob/win22/20261213.394/images/windows/Windows2022-Readme.md
+2026-12-23T14:02:56.6129060Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261213.394
+2026-12-23T14:02:56.6130434Z ##[endgroup]
+2026-12-23T14:02:56.6131926Z ##[group]GITHUB_TOKEN Permissions
+2026-12-23T14:02:56.6134765Z Actions: read
+2026-12-23T14:02:56.6135387Z Contents: read
+2026-12-23T14:02:56.6136120Z Metadata: read
+2026-12-23T14:02:56.6136811Z ##[endgroup]
+2026-12-23T14:02:56.6139762Z Secret source: Actions
+2026-12-23T14:02:56.6140945Z Cache mode: write
+2026-12-23T14:02:56.6141774Z Prepare workflow directory
+2026-12-23T14:02:56.6522155Z Prepare all required actions
+2026-12-23T14:02:56.6591054Z Getting action download info
+2026-12-23T14:02:57.0108794Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-23T14:02:57.1324349Z Download action repository 'actions/download-artifact@v4' (SHA:d3f86a106a0bac45b974a628896c90dbdf5c8093)
+2026-12-23T14:02:57.5151980Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-23T14:02:57.8337337Z Complete job name: screen+shelf+game · windows-2022
+2026-12-23T14:02:58.0091528Z ##[group]Run actions/checkout@v4
+2026-12-23T14:02:58.0092943Z with:
+2026-12-23T14:02:58.0093429Z   persist-credentials: false
+2026-12-23T14:02:58.0094054Z   repository: LGF5411/Saar
+2026-12-23T14:02:58.0098294Z   token: ***
+2026-12-23T14:02:58.0098797Z   ssh-strict: true
+2026-12-23T14:02:58.0099248Z   ssh-user: git
+2026-12-23T14:02:58.0099687Z   clean: true
+2026-12-23T14:02:58.0100177Z   sparse-checkout-cone-mode: true
+2026-12-23T14:02:58.0100733Z   fetch-depth: 1
+2026-12-23T14:02:58.0101179Z   fetch-tags: false
+2026-12-23T14:02:58.0101668Z   show-progress: true
+2026-12-23T14:02:58.0102140Z   lfs: false
+2026-12-23T14:02:58.0102577Z   submodules: false
+2026-12-23T14:02:58.0103048Z   set-safe-directory: true
+2026-12-23T14:02:58.0104041Z   allow-unsafe-pr-checkout: false
+2026-12-23T14:02:58.0105139Z ##[endgroup]
+2026-12-23T14:02:58.1527754Z Syncing repository: LGF5411/Saar
+2026-12-23T14:02:58.1529791Z ##[group]Getting Git version info
+2026-12-23T14:02:58.1530602Z Working directory is 'D:\a\Saar\Saar'
+2026-12-23T14:02:58.2403778Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-23T14:02:58.5763479Z git version 2.56.1.windows.2
+2026-12-23T14:02:58.5809804Z ##[endgroup]
+2026-12-23T14:02:58.5823934Z Temporarily overriding HOME='D:\a\_temp\6e5c78ad-eda9-46f3-b655-ccdcc376b2ff' before making global git config changes
+2026-12-23T14:02:58.5826929Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-23T14:02:58.5834575Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\Saar\Saar
+2026-12-23T14:02:58.6455988Z Deleting the contents of 'D:\a\Saar\Saar'
+2026-12-23T14:02:58.6465537Z ##[group]Initializing the repository
+2026-12-23T14:02:58.6475383Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\Saar\Saar
+2026-12-23T14:02:58.7229787Z Initialized empty Git repository in D:/a/Saar/Saar/.git/
+2026-12-23T14:02:58.7268791Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/LGF5411/Saar
+2026-12-23T14:02:58.7929435Z ##[endgroup]
+2026-12-23T14:02:58.7932089Z ##[group]Disabling automatic garbage collection
+2026-12-23T14:02:58.7937560Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-23T14:02:58.8242261Z ##[endgroup]
+2026-12-23T14:02:58.8244394Z ##[group]Setting up auth
+2026-12-23T14:02:58.8254106Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T14:02:58.8545702Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-23T14:03:00.2532978Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T14:03:00.2816532Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-23T14:03:00.7389976Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T14:03:00.7674123Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-23T14:03:01.2268095Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-23T14:03:01.2550991Z ##[endgroup]
+2026-12-23T14:03:01.2551709Z ##[group]Fetching the repository
+2026-12-23T14:03:01.2567908Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +1873725a420ca55726abf926a7b94cdd81dc2e16:refs/remotes/origin/cs2
+2026-12-23T14:03:02.2762987Z From https://github.com/LGF5411/Saar
+2026-12-23T14:03:02.2767595Z  * [new ref]         1873725a420ca55726abf926a7b94cdd81dc2e16 -> origin/cs2
+2026-12-23T14:03:02.2800936Z ##[endgroup]
+2026-12-23T14:03:02.2801601Z ##[group]Determining the checkout info
+2026-12-23T14:03:02.2803385Z ##[endgroup]
+2026-12-23T14:03:02.2816681Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-23T14:03:02.3268628Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-23T14:03:02.3553913Z ##[group]Checking out the ref
+2026-12-23T14:03:02.3563277Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B cs2 refs/remotes/origin/cs2
+2026-12-23T14:03:02.4645397Z Switched to a new branch 'cs2'
+2026-12-23T14:03:02.4713157Z branch 'cs2' set up to track 'origin/cs2'.
+2026-12-23T14:03:02.4754817Z ##[endgroup]
+2026-12-23T14:03:02.5164252Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-23T14:03:02.5414604Z 1873725a420ca55726abf926a7b94cdd81dc2e16
+2026-12-23T14:03:02.5448804Z ##[group]Removing auth
+2026-12-23T14:03:02.5456510Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T14:03:02.5738788Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-23T14:03:03.0418226Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T14:03:03.0668452Z http.https://github.com/.extraheader
+2026-12-23T14:03:03.0702265Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-23T14:03:03.0995176Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-23T14:03:03.5562793Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T14:03:03.5851220Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-23T14:03:04.0429960Z ##[endgroup]
+2026-12-23T14:03:04.0812209Z ##[group]Run actions/download-artifact@v4
+2026-12-23T14:03:04.0812673Z with:
+2026-12-23T14:03:04.0812958Z   name: saar-44c1db8c83e25504
+2026-12-23T14:03:04.0813264Z   path: src-tauri/target/release
+2026-12-23T14:03:04.0813598Z   run-id: 51349815287
+2026-12-23T14:03:04.0816017Z   github-token: ***
+2026-12-23T14:03:04.0816295Z   merge-multiple: false
+2026-12-23T14:03:04.0816589Z   repository: LGF5411/Saar
+2026-12-23T14:03:04.0816886Z ##[endgroup]
+2026-12-23T14:03:04.2420617Z Downloading single artifact
+2026-12-23T14:03:04.2502116Z (node:5796) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-23T14:03:04.2502837Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-23T14:03:04.2877893Z (node:5796) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-23T14:03:04.5992816Z Preparing to download the following artifacts:
+2026-12-23T14:03:04.5994020Z - saar-44c1db8c83e25504 (ID: 17670182655, Size: 11541583, Expected Digest: sha256:bd89d14e6daea71b8270add210eace2e957527786221f71616d2490a86de7658)
+2026-12-23T14:03:04.6040984Z Downloading artifact '17670182655' from 'LGF5411/Saar'
+2026-12-23T14:03:04.8757829Z Redirecting to blob download url: https://productionresultssa2.blob.core.windows.net/actions-results/891f5d29-385c-4baa-b4b4-99c9a26f6e4d/workflow-job-run-651d9b15-626e-5949-9931-7ca26761bd5c/artifacts/a4c3f07e9787e358521899fe493b6b48b099f8015414c8c2fc2f5a1c2e40ca17.zip
+2026-12-23T14:03:04.8759784Z Starting download of artifact to: D:\a\Saar\Saar\src-tauri\target\release
+2026-12-23T14:03:04.9982405Z (node:5796) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2026-12-23T14:03:05.3438482Z SHA256 digest of downloaded artifact is bd89d14e6daea71b8270add210eace2e957527786221f71616d2490a86de7658
+2026-12-23T14:03:05.3439100Z Artifact download completed successfully.
+2026-12-23T14:03:05.3439508Z Total of 1 artifact(s) downloaded
+2026-12-23T14:03:05.3445626Z Download artifact has finished successfully
+2026-12-23T14:03:05.3780249Z ##[group]Run ./.github/smoke.ps1
+2026-12-23T14:03:05.3780766Z [36;1m./.github/smoke.ps1[0m
+2026-12-23T14:03:05.3878724Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-23T14:03:05.3879169Z env:
+2026-12-23T14:03:05.3879488Z   SAAR_SMOKE: screen+shelf+game
+2026-12-23T14:03:05.3879831Z ##[endgroup]
+2026-12-23T14:08:55.9412026Z screen 1024x768
+2026-12-23T14:08:55.9413288Z warm: ready=True in 12 s
+2026-12-23T14:08:55.9419097Z tap open ok
+2026-12-23T14:08:55.9441847Z tap dismiss:n1798034613191 ok
+2026-12-23T14:08:55.9444437Z tap open ok
+2026-12-23T14:08:55.9446993Z tap page:screen ok
+2026-12-23T14:08:55.9447898Z tap snip:full ok
+2026-12-23T14:08:55.9449243Z tap open ok
+2026-12-23T14:08:55.9449979Z tap page:screen ok
+2026-12-23T14:08:55.9454164Z tap snip:area ok
+2026-12-23T14:08:55.9456436Z tap open ok
+2026-12-23T14:08:55.9459855Z tap page:screen ok
+2026-12-23T14:08:55.9465298Z tap snip:text ok
+2026-12-23T14:08:55.9474296Z tap open : already
+2026-12-23T14:08:55.9476233Z tap page:home ok
+2026-12-23T14:08:55.9477685Z tap page:weather ok
+2026-12-23T14:08:55.9479316Z tap page:pc ok
+2026-12-23T14:08:55.9480699Z tap page:game ok
+2026-12-23T14:08:55.9481811Z tap page:note ok
+2026-12-23T14:08:55.9484361Z tap #remind ok
+2026-12-23T14:08:55.9485980Z tap page:home ok
+2026-12-23T14:08:55.9488841Z tap page:ai ok
+2026-12-23T14:08:55.9494627Z tap page:home ok
+2026-12-23T14:08:55.9496702Z tap #ask ok
+2026-12-23T14:08:55.9500369Z tap ask-google ok
+2026-12-23T14:08:55.9501931Z tap open ok
+2026-12-23T14:08:55.9502943Z alive7=True
+2026-12-23T14:08:55.9504014Z time: screen 131 s
+2026-12-23T14:08:55.9504543Z tap open ok
+2026-12-23T14:08:55.9505731Z tap page:clip ok
+2026-12-23T14:08:55.9507129Z tap page:shelf ok
+2026-12-23T14:08:55.9508181Z tap shelf-paste ok
+2026-12-23T14:08:55.9509221Z tap shelf-copy:all ok
+2026-12-23T14:08:55.9511209Z clipboard files: C:\Users\runneradmin\AppData\Local\Temp\saar-src\photo.png | C:\Users\runneradmin\AppData\Local\Temp\saar-src\notes.txt
+2026-12-23T14:08:55.9512899Z tap shelf-reveal:1 ok
+2026-12-23T14:08:55.9514898Z explorer: file:///C:/Users/runneradmin/AppData/Local/Temp/saar-src
+2026-12-23T14:08:55.9517014Z saar pid: 2932
+2026-12-23T14:08:55.9517444Z tap page:shelf ok
+2026-12-23T14:08:55.9518613Z probe tile: Chrome_RenderWidgetHostHWND#1056[drop] ex=20 > Chrome_WidgetWin_1#1056[drop] ex=200000 > Chrome_WidgetWin_0#2932[drop] ex=0 > WRY_WEBVIEW#2932[drop] ex=0 > Tauri Window#2932[drop] ex=8040118 >  lbutton=1
+2026-12-23T14:08:55.9530714Z probe out-target: WindowsForms10.Window.8.app.0.68e198_r11_ad1#7472[drop] ex=10008 >  lbutton=8000
+2026-12-23T14:08:55.9534313Z tap collapse ok
+2026-12-23T14:08:55.9535802Z probe capsule: Chrome_RenderWidgetHostHWND#1056[drop] ex=20 > Chrome_WidgetWin_1#1056[drop] ex=200000 > Chrome_WidgetWin_0#2932[drop] ex=0 > WRY_WEBVIEW#2932[drop] ex=0 > Tauri Window#2932[drop] ex=8040118 >  lbutton=8001
+2026-12-23T14:08:55.9538468Z probe card: Chrome_RenderWidgetHostHWND#1056[drop] ex=20 > Chrome_WidgetWin_1#1056[drop] ex=200000 > Chrome_WidgetWin_0#2932[drop] ex=0 > WRY_WEBVIEW#2932[drop] ex=0 > Tauri Window#2932[drop] ex=8040118 >  lbutton=8000
+2026-12-23T14:08:55.9540162Z drop log: form ready / dropped: C:\Users\runneradmin\AppData\Local\Temp\saar-src\photo.png / source result: Copy
+2026-12-23T14:08:55.9541051Z tap open : already
+2026-12-23T14:08:55.9541488Z tap page:clip ok
+2026-12-23T14:08:55.9541906Z tap cimg-copy:7104299547210917941 ok
+2026-12-23T14:08:55.9542418Z clipboard has image after copy back: True
+2026-12-23T14:08:55.9542994Z tap cimg-save:7104299547210917941 ok
+2026-12-23T14:08:55.9543498Z tap cimg-shelf:7104299547210917941 ok
+2026-12-23T14:08:55.9544002Z tap page:shelf ok
+2026-12-23T14:08:55.9544449Z tap page:pc ok
+2026-12-23T14:08:55.9544852Z tap page:control ok
+2026-12-23T14:08:55.9545277Z tap page:note ok
+2026-12-23T14:08:55.9545715Z tap note-new:list ok
+2026-12-23T14:08:55.9546185Z tap todo-tick:tmy07izgd1qo ok
+2026-12-23T14:08:55.9546636Z tap page:pc ok
+2026-12-23T14:08:55.9550253Z tap clean:temp ok
+2026-12-23T14:08:55.9550941Z tap clean:temp ok
+2026-12-23T14:08:55.9551345Z alive10=True
+2026-12-23T14:08:55.9551703Z time: shelf 135 s
+2026-12-23T14:08:55.9552735Z presentmon: 980320 bytes sha256=B2A706BC6AD475749E3B7E3409263AA1E6906D45BDCF993F6DBC0F660188F1AF sig=Valid CN=Intel Corporation, O=Intel Corporation, S=California, C=US
+2026-12-23T14:08:55.9553843Z game d3d: d3d init hr=0x00000000 frames=601
+2026-12-23T14:08:55.9554432Z presentmon probe full: 
+2026-12-23T14:08:55.9557809Z presentmon probe lite: Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,TimeInMs,MsBetweenSimulationStart,MsBetweenPresents,MsInPresentAPI,MsRenderPresentLatency,CPUStartTimeInMs,MsBetweenAppStart,MsCPUBusy,MsCPUWait || powershell.exe,1648,0x193F5749390,DXGI,0,0,33.4002,NA,16.10560000000000,0.41220000000000,0.00000000000000,17.6873,16.1251,15.7129,0.4122 || powershell.exe,1648,0x193F5749390,DXGI,0,0,49.1107,NA,15.71050000000000,0.41010000000000,0.00000000000000,33.8124,15.7084,15.2983,0.4101
+2026-12-23T14:08:55.9563685Z presentmon probe lite-all: warning: a trace session named "SaarProbe" is already running and it will be stopped. ||          Use --session_name with a different name to start a new session. || Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,TimeInMs,MsBetweenSimulationStart,MsBetweenPresents,MsInPresentAPI,MsRenderPresentLatency,CPUStartTimeInMs,MsBetweenAppStart,MsCPUBusy,MsCPUWait
+2026-12-23T14:08:55.9567212Z perf grant direct: exit=0 member=True
+2026-12-23T14:08:55.9582310Z game bar: bar on=false side=right room=60x20 | perf access=ok tool=true | bar on=false side=right room=60x20 | perf access=ok tool=true | perf access=ok tool=true | bar on=false side=right room=60x20 | perf access=ok tool=true | bar on=false side=right room=60x20 | perf access=ok tool=true | --- game bar --- | fullscreen exe=powershell.exe game=true | bar keys on 4/4 | game monitor=[0, 0, 1024, 768] | ui: game=true exe=powershell.exe side=right mode=standard | bar on=true side=right room=60x20 | bar on=true side=right room=220x32 | fps start target=1648 lite=false | fps state=wait  | ping ms=Some(7) via=tcp | bar on=true side=right room=280x32 | ping ms=Some(8) via=tcp | fps lite target=1648: no frames with display tracking in 8 s | fps start target=1648 lite=true | ping ms=Some(6) via=tcp | fps header: Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,TimeInMs,MsBetweenSimulationStart,MsBetweenPresents,MsInPresentAPI,MsRenderPresentLatency,CPUStartTimeInMs,MsBetweenAppStart,MsCPUBusy,MsCPUWait | fps now fps=63 low=46 frame=15.8 latency=None kind= mode= total=61 | ui: fps shown 63 mode=standard | bar on=true side=right room=320x32 | fps now fps=64 low=33 frame=15.7 latency=None kind= mode= total=375 | ui: fps shown 64 mode=standard | bar key left | ui: bar side=center exe=powershell.exe now=center | bar on=true side=center room=320x32 | bar key left | ui: bar side=left exe=powershell.exe now=left | bar on=true side=left room=320x32 | fps now fps=65 low=32 frame=15.5 latency=None kind= mode= total=667 | ui: fps shown 65 mode=standard | bar key up | ui: bar mode=info | bar on=true side=left room=320x36 | bar on=true side=left room=300x55 | bar key down | ui: bar mode=standard | bar on=true side=left room=300x42 | bar on=true side=left room=320x32 | bar key down | ui: bar mode=modest | bar on=true side=left room=160x32 | fps now fps=62 low=32 frame=16.1 latency=None kind= mode= total=1026 | ui: fps shown 62 mode=modest | dozed game=true processes=7/7 | bar key right | ui: bar side=center exe=powershell.exe now=center | bar on=true side=center room=160x32 | bar key right | ui: bar side=right exe=powershell.exe now=right | bar on=true side=right room=160x32 | fps now fps=65 low=32 frame=15.5 latency=None kind= mode= total=1340 | ui: fps shown 65 mode=modest | bar key up | ui: bar mode=standard | bar on=true side=right room=320x32 | fps now fps=64 low=32 frame=15.7 latency=None kind= mode= total=1676 | ui: fps shown 64 mode=standard | bar on=false side=right room=320x32 | bar on=true side=right room=320x32 | fps now fps=64 low=33 frame=15.7 latency=None kind= mode= total=1933 | ui: fps shown 64 mode=standard | bar keys off 4/4 | ui: game=false | fps stop target=1648
+2026-12-23T14:08:55.9604472Z alive2=True
+2026-12-23T14:08:55.9605727Z time: game 60 s
+2026-12-23T14:08:56.0611498Z ##[group]Run actions/upload-artifact@v4
+2026-12-23T14:08:56.0612111Z with:
+2026-12-23T14:08:56.0612528Z   name: shots-windows-2022-screen+shelf+game
+2026-12-23T14:08:56.0613032Z   path: shots
+2026-12-23T14:08:56.0613388Z   retention-days: 14
+2026-12-23T14:08:56.0613787Z   if-no-files-found: warn
+2026-12-23T14:08:56.0614182Z   compression-level: 6
+2026-12-23T14:08:56.0614554Z   overwrite: false
+2026-12-23T14:08:56.0615007Z   include-hidden-files: false
+2026-12-23T14:08:56.0615420Z ##[endgroup]
+2026-12-23T14:08:56.2514811Z (node:3744) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-23T14:08:56.2515536Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-23T14:08:56.2666076Z With the provided path, there will be 32 files uploaded
+2026-12-23T14:08:56.2671848Z Artifact name is valid!
+2026-12-23T14:08:56.2672660Z Root directory input is valid!
+2026-12-23T14:08:56.5403503Z Beginning upload of artifact content to blob storage
+2026-12-23T14:08:56.6320373Z (node:3744) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-23T14:08:56.9031999Z Uploaded bytes 997505
+2026-12-23T14:08:56.9376280Z Finished uploading artifact content to blob storage!
+2026-12-23T14:08:56.9377337Z SHA256 digest of uploaded artifact zip is be539c207ad5a4476d14e428d5032319f3711209976e957bf8508ed97e70dac3
+2026-12-23T14:08:56.9379664Z Finalizing artifact upload
+2026-12-23T14:08:57.2714359Z Artifact shots-windows-2022-screen+shelf+game.zip successfully finalized. Artifact ID 17670463415
+2026-12-23T14:08:57.2716189Z Artifact shots-windows-2022-screen+shelf+game has been successfully uploaded! Final size is 997505 bytes. Artifact ID is 17670463415
+2026-12-23T14:08:57.2724291Z Artifact download URL: https://github.com/LGF5411/Saar/actions/runs/51349815287/artifacts/17670463415
+2026-12-23T14:08:57.3080453Z Post job cleanup.
+2026-12-23T14:08:57.4792121Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-23T14:08:57.5057704Z git version 2.56.1.windows.2
+2026-12-23T14:08:57.5119782Z Temporarily overriding HOME='D:\a\_temp\bb553e82-810b-48ed-bcfc-82a66c5ea12f' before making global git config changes
+2026-12-23T14:08:57.5120923Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-23T14:08:57.5129948Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\Saar\Saar
+2026-12-23T14:08:57.5436415Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T14:08:57.5804542Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-23T14:08:58.0530853Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T14:08:58.0818057Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-23T14:08:58.5677759Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T14:08:58.5959261Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-23T14:08:59.1110316Z Cleaning up orphan processes
+2026-12-23T14:08:59.1767095Z Terminate orphan process: pid (960) (notepad)
+2026-12-23T14:08:59.1965290Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/download-artifact@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

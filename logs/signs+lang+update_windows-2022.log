@@ -1,0 +1,264 @@
+﻿2026-12-23T14:02:56.9948141Z Current runner version: '2.338.2'
+2026-12-23T14:02:56.9974372Z ##[group]Runner Image Provisioner
+2026-12-23T14:02:56.9975151Z Hosted Compute Agent
+2026-12-23T14:02:56.9975647Z Version: 20261207.648
+2026-12-23T14:02:56.9976226Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-23T14:02:56.9976874Z Build Date: 2026-12-07T12:11:09Z
+2026-12-23T14:02:56.9977510Z Worker ID: {2eb81ced-e58f-48a2-83b2-c801b2e993cf}
+2026-12-23T14:02:56.9978137Z Region: westus3
+2026-12-23T14:02:56.9978599Z Cloud: Azure
+2026-12-23T14:02:56.9979075Z ##[endgroup]
+2026-12-23T14:02:56.9980346Z ##[group]Operating System
+2026-12-23T14:02:56.9980913Z Microsoft Windows Server 2022
+2026-12-23T14:02:56.9981450Z 10.0.20348
+2026-12-23T14:02:56.9981898Z Datacenter
+2026-12-23T14:02:56.9982356Z ##[endgroup]
+2026-12-23T14:02:56.9982815Z ##[group]Runner Image
+2026-12-23T14:02:56.9983338Z Image: windows-2022
+2026-12-23T14:02:56.9983835Z Version: 20261213.394.1
+2026-12-23T14:02:56.9985206Z Included Software: https://github.com/actions/runner-images/blob/win22/20261213.394/images/windows/Windows2022-Readme.md
+2026-12-23T14:02:56.9986617Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261213.394
+2026-12-23T14:02:56.9987457Z ##[endgroup]
+2026-12-23T14:02:56.9988538Z ##[group]GITHUB_TOKEN Permissions
+2026-12-23T14:02:56.9990457Z Actions: read
+2026-12-23T14:02:56.9990959Z Contents: read
+2026-12-23T14:02:56.9991436Z Metadata: read
+2026-12-23T14:02:56.9991912Z ##[endgroup]
+2026-12-23T14:02:56.9993888Z Secret source: Actions
+2026-12-23T14:02:56.9994697Z Cache mode: write
+2026-12-23T14:02:56.9995340Z Prepare workflow directory
+2026-12-23T14:02:57.0390416Z Prepare all required actions
+2026-12-23T14:02:57.0460411Z Getting action download info
+2026-12-23T14:02:57.5076799Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-23T14:02:57.6252772Z Download action repository 'actions/download-artifact@v4' (SHA:d3f86a106a0bac45b974a628896c90dbdf5c8093)
+2026-12-23T14:02:58.3060440Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-23T14:02:58.6216935Z Complete job name: signs+lang+update · windows-2022
+2026-12-23T14:02:58.8274041Z ##[group]Run actions/checkout@v4
+2026-12-23T14:02:58.8275595Z with:
+2026-12-23T14:02:58.8276296Z   persist-credentials: false
+2026-12-23T14:02:58.8277137Z   repository: LGF5411/Saar
+2026-12-23T14:02:58.8283514Z   token: ***
+2026-12-23T14:02:58.8284200Z   ssh-strict: true
+2026-12-23T14:02:58.8284898Z   ssh-user: git
+2026-12-23T14:02:58.8285591Z   clean: true
+2026-12-23T14:02:58.8286313Z   sparse-checkout-cone-mode: true
+2026-12-23T14:02:58.8287164Z   fetch-depth: 1
+2026-12-23T14:02:58.8287865Z   fetch-tags: false
+2026-12-23T14:02:58.8288574Z   show-progress: true
+2026-12-23T14:02:58.8289287Z   lfs: false
+2026-12-23T14:02:58.8289954Z   submodules: false
+2026-12-23T14:02:58.8290667Z   set-safe-directory: true
+2026-12-23T14:02:58.8291488Z   allow-unsafe-pr-checkout: false
+2026-12-23T14:02:58.8292663Z ##[endgroup]
+2026-12-23T14:02:58.9781855Z Syncing repository: LGF5411/Saar
+2026-12-23T14:02:58.9784362Z ##[group]Getting Git version info
+2026-12-23T14:02:58.9785411Z Working directory is 'D:\a\Saar\Saar'
+2026-12-23T14:02:59.0777363Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-23T14:02:59.4036011Z git version 2.56.1.windows.2
+2026-12-23T14:02:59.4081043Z ##[endgroup]
+2026-12-23T14:02:59.4100637Z Temporarily overriding HOME='D:\a\_temp\d90dae26-5e5d-466c-a21f-4c79c8ed2546' before making global git config changes
+2026-12-23T14:02:59.4102770Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-23T14:02:59.4111133Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\Saar\Saar
+2026-12-23T14:02:59.4810417Z Deleting the contents of 'D:\a\Saar\Saar'
+2026-12-23T14:02:59.4816242Z ##[group]Initializing the repository
+2026-12-23T14:02:59.4825424Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\Saar\Saar
+2026-12-23T14:02:59.5570206Z Initialized empty Git repository in D:/a/Saar/Saar/.git/
+2026-12-23T14:02:59.5609746Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/LGF5411/Saar
+2026-12-23T14:02:59.6306127Z ##[endgroup]
+2026-12-23T14:02:59.6308219Z ##[group]Disabling automatic garbage collection
+2026-12-23T14:02:59.6316806Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-23T14:02:59.6652386Z ##[endgroup]
+2026-12-23T14:02:59.6654443Z ##[group]Setting up auth
+2026-12-23T14:02:59.6666693Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T14:02:59.6969275Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-23T14:03:01.1445060Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T14:03:01.1741301Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-23T14:03:01.6976116Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T14:03:01.7277538Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-23T14:03:02.2148738Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-23T14:03:02.2455034Z ##[endgroup]
+2026-12-23T14:03:02.2455861Z ##[group]Fetching the repository
+2026-12-23T14:03:02.2468153Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +1873725a420ca55726abf926a7b94cdd81dc2e16:refs/remotes/origin/cs2
+2026-12-23T14:03:03.7025496Z From https://github.com/LGF5411/Saar
+2026-12-23T14:03:03.7029577Z  * [new ref]         1873725a420ca55726abf926a7b94cdd81dc2e16 -> origin/cs2
+2026-12-23T14:03:03.7063565Z ##[endgroup]
+2026-12-23T14:03:03.7064253Z ##[group]Determining the checkout info
+2026-12-23T14:03:03.7065020Z ##[endgroup]
+2026-12-23T14:03:03.7074876Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-23T14:03:03.7596429Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-23T14:03:03.7985113Z ##[group]Checking out the ref
+2026-12-23T14:03:03.7998551Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B cs2 refs/remotes/origin/cs2
+2026-12-23T14:03:03.9170516Z Switched to a new branch 'cs2'
+2026-12-23T14:03:03.9238466Z branch 'cs2' set up to track 'origin/cs2'.
+2026-12-23T14:03:03.9278314Z ##[endgroup]
+2026-12-23T14:03:03.9722502Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-23T14:03:04.0007447Z 1873725a420ca55726abf926a7b94cdd81dc2e16
+2026-12-23T14:03:04.0043838Z ##[group]Removing auth
+2026-12-23T14:03:04.0052431Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T14:03:04.0344378Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-23T14:03:04.5349419Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T14:03:04.5610021Z http.https://github.com/.extraheader
+2026-12-23T14:03:04.5648407Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-23T14:03:04.5949957Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-23T14:03:05.0975901Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T14:03:05.1283977Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-23T14:03:05.6156668Z ##[endgroup]
+2026-12-23T14:03:05.6551473Z ##[group]Run actions/download-artifact@v4
+2026-12-23T14:03:05.6551858Z with:
+2026-12-23T14:03:05.6552066Z   name: saar-44c1db8c83e25504
+2026-12-23T14:03:05.6552316Z   path: src-tauri/target/release
+2026-12-23T14:03:05.6552558Z   run-id: 51349815287
+2026-12-23T14:03:05.6554898Z   github-token: ***
+2026-12-23T14:03:05.6555138Z   merge-multiple: false
+2026-12-23T14:03:05.6555366Z   repository: LGF5411/Saar
+2026-12-23T14:03:05.6555609Z ##[endgroup]
+2026-12-23T14:03:05.8256119Z Downloading single artifact
+2026-12-23T14:03:05.8350098Z (node:3080) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-23T14:03:05.8350766Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-23T14:03:05.8748438Z (node:3080) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-23T14:03:06.2306888Z Preparing to download the following artifacts:
+2026-12-23T14:03:06.2307948Z - saar-44c1db8c83e25504 (ID: 17670182655, Size: 11541583, Expected Digest: sha256:bd89d14e6daea71b8270add210eace2e957527786221f71616d2490a86de7658)
+2026-12-23T14:03:06.2355888Z Downloading artifact '17670182655' from 'LGF5411/Saar'
+2026-12-23T14:03:06.5313600Z Redirecting to blob download url: https://productionresultssa2.blob.core.windows.net/actions-results/891f5d29-385c-4baa-b4b4-99c9a26f6e4d/workflow-job-run-651d9b15-626e-5949-9931-7ca26761bd5c/artifacts/a4c3f07e9787e358521899fe493b6b48b099f8015414c8c2fc2f5a1c2e40ca17.zip
+2026-12-23T14:03:06.5314855Z Starting download of artifact to: D:\a\Saar\Saar\src-tauri\target\release
+2026-12-23T14:03:06.8152906Z (node:3080) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2026-12-23T14:03:07.4272156Z SHA256 digest of downloaded artifact is bd89d14e6daea71b8270add210eace2e957527786221f71616d2490a86de7658
+2026-12-23T14:03:07.4272692Z Artifact download completed successfully.
+2026-12-23T14:03:07.4272979Z Total of 1 artifact(s) downloaded
+2026-12-23T14:03:07.4279587Z Download artifact has finished successfully
+2026-12-23T14:03:07.4595512Z ##[group]Run ./.github/smoke.ps1
+2026-12-23T14:03:07.4595963Z [36;1m./.github/smoke.ps1[0m
+2026-12-23T14:03:07.4706318Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-23T14:03:07.4706669Z env:
+2026-12-23T14:03:07.4706893Z   SAAR_SMOKE: signs+lang+update
+2026-12-23T14:03:07.4707116Z ##[endgroup]
+2026-12-23T14:03:29.3340905Z [31;1mGet-WinUserLanguageList: [0mD:\a\Saar\Saar\.github\smoke-signs.ps1:9[0m
+2026-12-23T14:03:29.3341929Z [31;1m[0m[36;1mLine |[0m
+2026-12-23T14:03:29.3342848Z [31;1m[0m[36;1m[36;1m   9 | [0m $langs = [36;1mGet-WinUserLanguageList[0m; $langs.Add("uk-UA"); Set-WinUserLan …[0m
+2026-12-23T14:03:29.3343587Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m          ~~~~~~~~~~~~~~~~~~~~~~~[0m
+2026-12-23T14:03:29.3344423Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mCannot marshal 'parameter #2': Invalid managed/unmanaged type combination.[0m
+2026-12-23T14:03:29.3422399Z [31;1mInvalidOperation: [0mD:\a\Saar\Saar\.github\smoke-signs.ps1:9[0m
+2026-12-23T14:03:29.3423355Z [31;1m[0m[36;1mLine |[0m
+2026-12-23T14:03:29.3424570Z [31;1m[0m[36;1m[36;1m   9 | [0m $langs = Get-WinUserLanguageList; [36;1m$langs.Add("uk-UA")[0m; Set-WinUserLan …[0m
+2026-12-23T14:03:29.3425324Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m                                   ~~~~~~~~~~~~~~~~~~~[0m
+2026-12-23T14:03:29.3426073Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mYou cannot call a method on a null-valued expression.[0m
+2026-12-23T14:03:29.3494900Z [31;1mSet-WinUserLanguageList: [0mD:\a\Saar\Saar\.github\smoke-signs.ps1:9[0m
+2026-12-23T14:03:29.3496445Z [31;1m[0m[36;1mLine |[0m
+2026-12-23T14:03:29.3497380Z [31;1m[0m[36;1m[36;1m   9 | [0m … guageList; $langs.Add("uk-UA"); Set-WinUserLanguageList [36;1m$langs[0m -Force[0m
+2026-12-23T14:03:29.3498224Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m                                                           ~~~~~~[0m
+2026-12-23T14:03:29.3499001Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mCannot bind argument to parameter 'LanguageList' because it is null.[0m
+2026-12-23T14:03:29.3520449Z [31;1mGet-WinUserLanguageList: [0mD:\a\Saar\Saar\.github\smoke-signs.ps1:10[0m
+2026-12-23T14:03:29.3521210Z [31;1m[0m[36;1mLine |[0m
+2026-12-23T14:03:29.3522008Z [31;1m[0m[36;1m[36;1m  10 | [0m "languages: $(([36;1mGet-WinUserLanguageList[0m | ForEach-Object { $_.Language …[0m
+2026-12-23T14:03:29.3523508Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m                ~~~~~~~~~~~~~~~~~~~~~~~[0m
+2026-12-23T14:03:29.3524690Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mCannot marshal 'parameter #2': Invalid managed/unmanaged type combination.[0m
+2026-12-23T14:09:42.4653895Z screen 1024x768
+2026-12-23T14:09:42.4656565Z warm: ready=True in 10 s
+2026-12-23T14:09:42.4657316Z os: Microsoft Windows Server 2022 Datacenter 10.0.20348.0
+2026-12-23T14:09:42.4659535Z languages: 
+2026-12-23T14:09:42.4668171Z consent HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener : Value=Allow sub=[]
+2026-12-23T14:09:42.4672548Z consent HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener : Value=Deny sub=[]
+2026-12-23T14:09:42.4674203Z consent HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener\NonPackaged : none sub=[]
+2026-12-23T14:09:42.4675642Z consent HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy : none sub=[]
+2026-12-23T14:09:42.4677655Z consent HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications : DatabaseMigrationCompleted=1 sub=[Applications,Backup,wpnidm]
+2026-12-23T14:09:42.4678735Z tap open ok
+2026-12-23T14:09:42.4679097Z tap dismiss:n1798034613048 ok
+2026-12-23T14:09:42.4684560Z language to Ukrainian: asked=True seen=True
+2026-12-23T14:09:42.4685258Z language back to English: keys=True seen=True
+2026-12-23T14:09:42.4686775Z downloads dir: C:\Users\runneradmin\Downloads
+2026-12-23T14:09:42.4687539Z tap open ok
+2026-12-23T14:09:42.4704419Z tap collapse ok
+2026-12-23T14:09:42.4705889Z tap open ok
+2026-12-23T14:09:42.4706860Z tap dl-shelf:n1798034649508 ok
+2026-12-23T14:09:42.4708175Z toast sent: Saar test; in history: 1
+2026-12-23T14:09:42.4710268Z tap open ok
+2026-12-23T14:09:42.4710957Z tap msg-read:n1798034675325 ok
+2026-12-23T14:09:42.4712422Z tap open ok
+2026-12-23T14:09:42.4713913Z tap page:pc ok
+2026-12-23T14:09:42.4714359Z tap page:control ok
+2026-12-23T14:09:42.4721730Z tap page:settings ok
+2026-12-23T14:09:42.4722169Z tap collapse ok
+2026-12-23T14:09:42.4723550Z tap open ok
+2026-12-23T14:09:42.4724580Z tap rest-go:n1798034791305 ok
+2026-12-23T14:09:42.4735660Z indicators: dl dir=C:\Users\runneradmin\Downloads | dl watch=true | kbd lang=0409 ENG caps=false show= | toasts access=denied | toasts watch=true | probe screens=[] | dl dir=C:\Users\runneradmin\Downloads | dl watch=true | toasts access=allowed | toasts watch=true | kbd lang=0409 ENG caps=false show= | probe screens=[] | toasts first count=1 | kbd lang=0409 ENG caps=true show=caps | kbd lang=0409 ENG caps=false show=caps | kbd lang=0422 UKR caps=false show=lang | kbd lang=0409 ENG caps=false show=lang | dl start name=saar-test.zip size=524288 | dl going name=saar-test.zip size=1572864 speed=1048001 | ui: dl shown saar-test.zip | dl going name=saar-test.zip size=2621440 speed=1047764 | dl going name=saar-test.zip size=3670016 speed=1047842 | dl going name=saar-test.zip size=3670016 speed=628705 | dl going name=saar-test.zip size=3670016 speed=377223 | dl going name=saar-test.zip size=3670016 speed=226334 | dl going name=saar-test.zip size=3670016 speed=135800 | dl going name=saar-test.zip size=4194304 speed=290913 | dl going name=saar-test.zip size=4718592 speed=384114 | dl going name=saar-test.zip size=5767168 speed=649613 | dl going name=saar-test.zip size=6815744 speed=808830 | dl going name=saar-test.zip size=7864320 speed=904449 | dl going name=saar-test.zip size=8912896 speed=961672 | dl done name=saar-test.zip size=9437184 secs=14.0 | ui: dl done ui name=saar-test.zip | ui: shelf add 1/1 from=download | dl start name=Unconfirmed 523792 size=1725403 | dl done name=Saar-main.zip size=1725403 secs=1.0 | ui: dl done ui name=Saar-main.zip | toast new app=Windows PowerShell title="Saar test" body_len=27 logo=false | ui: msg shown app=Windows PowerShell count=1 | screens [] | ui: quick vol 30 | ui: rest shown streak=171 every=150
+2026-12-23T14:09:42.4753140Z alive18=True
+2026-12-23T14:09:42.4753746Z time: signs 191 s
+2026-12-23T14:09:42.4754271Z lang: first run: windows=en-US lang=en marker=True autostart=True alive=True
+2026-12-23T14:09:42.4754910Z lang: again: opened=True english=True
+2026-12-23T14:09:42.4755712Z tap intro-step:1 ok
+2026-12-23T14:09:42.4756278Z tap intro-mode:work ok
+2026-12-23T14:09:42.4756700Z tap intro-step:2 ok
+2026-12-23T14:09:42.4757085Z tap collapse ok
+2026-12-23T14:09:42.4757466Z tap open ok
+2026-12-23T14:09:42.4757846Z tap collapse ok
+2026-12-23T14:09:42.4758299Z lang: moves: open=True hidden=True back=True line=True
+2026-12-23T14:09:42.4758852Z tap intro-step:3 ok
+2026-12-23T14:09:42.4759245Z tap intro-done ok
+2026-12-23T14:09:42.4759631Z tap page:weather ok
+2026-12-23T14:09:42.4760046Z tap page:pc ok
+2026-12-23T14:09:42.4760421Z tap page:game ok
+2026-12-23T14:09:42.4760794Z tap page:settings ok
+2026-12-23T14:09:42.4761180Z tap collapse ok
+2026-12-23T14:09:42.4761859Z lang: spanish to english: shown=True -> The new season brings three maps and a free weapon for all players.
+2026-12-23T14:09:42.4762571Z tap open ok
+2026-12-23T14:09:42.4762905Z tap page:settings ok
+2026-12-23T14:09:42.4763701Z tap lang:ru ok
+2026-12-23T14:09:42.4764447Z lang: switch to ru: said=True opened=True in 3 s, new process=True copies=1 page=True
+2026-12-23T14:09:42.4766308Z tap collapse ok
+2026-12-23T14:09:42.4766919Z tap open ok
+2026-12-23T14:09:42.4767407Z tap page:settings ok
+2026-12-23T14:09:42.4767903Z tap lang:en ok
+2026-12-23T14:09:42.4768556Z lang: switch to en: said=True opened=True in 3 s, new process=True copies=1 page=True
+2026-12-23T14:09:42.4769264Z tap collapse ok
+2026-12-23T14:09:42.4769790Z lang: hotkeys taken after restart: 0
+2026-12-23T14:09:42.4770330Z lang: alive=True
+2026-12-23T14:09:42.4770774Z time: lang 127 s
+2026-12-23T14:09:42.4771311Z update: clean before = True
+2026-12-23T14:09:42.4771879Z tap open ok
+2026-12-23T14:09:42.4772330Z tap page:settings ok
+2026-12-23T14:09:42.4772817Z tap update-install ok
+2026-12-23T14:09:42.4773333Z update: old process exited = True
+2026-12-23T14:09:42.4774186Z update: installed after = True; relaunched = True C:\Users\runneradmin\AppData\Local\Saar\saar.exe
+2026-12-23T14:09:42.4775031Z update: installed version = 0.45.0
+2026-12-23T14:09:42.4775641Z update: temp file Saar_0.45.0_x64-setup.exe 5178772 bytes
+2026-12-23T14:09:42.4776439Z update: new over old: done=True version=0.46.0 want=0.46.0 alive=True
+2026-12-23T14:09:42.4778883Z time: update 55 s
+2026-12-23T14:09:42.5696351Z ##[group]Run actions/upload-artifact@v4
+2026-12-23T14:09:42.5697009Z with:
+2026-12-23T14:09:42.5697447Z   name: shots-windows-2022-signs+lang+update
+2026-12-23T14:09:42.5698000Z   path: shots
+2026-12-23T14:09:42.5698420Z   retention-days: 14
+2026-12-23T14:09:42.5698846Z   if-no-files-found: warn
+2026-12-23T14:09:42.5699278Z   compression-level: 6
+2026-12-23T14:09:42.5699673Z   overwrite: false
+2026-12-23T14:09:42.5700043Z   include-hidden-files: false
+2026-12-23T14:09:42.5700453Z ##[endgroup]
+2026-12-23T14:09:42.7763400Z (node:3328) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-23T14:09:42.7764635Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-23T14:09:42.7954693Z With the provided path, there will be 46 files uploaded
+2026-12-23T14:09:42.7960853Z Artifact name is valid!
+2026-12-23T14:09:42.7962852Z Root directory input is valid!
+2026-12-23T14:09:43.1365277Z Beginning upload of artifact content to blob storage
+2026-12-23T14:09:43.2400227Z (node:3328) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-23T14:09:43.8752091Z Uploaded bytes 1099786
+2026-12-23T14:09:43.9386412Z Finished uploading artifact content to blob storage!
+2026-12-23T14:09:43.9387498Z SHA256 digest of uploaded artifact zip is ca33d07a3053067741e50423f3087fa12f9966993c196cebb2f1edc893999545
+2026-12-23T14:09:43.9389585Z Finalizing artifact upload
+2026-12-23T14:09:44.2934297Z Artifact shots-windows-2022-signs+lang+update.zip successfully finalized. Artifact ID 17669823054
+2026-12-23T14:09:44.2935685Z Artifact shots-windows-2022-signs+lang+update has been successfully uploaded! Final size is 1099786 bytes. Artifact ID is 17669823054
+2026-12-23T14:09:44.2945848Z Artifact download URL: https://github.com/LGF5411/Saar/actions/runs/51349815287/artifacts/17669823054
+2026-12-23T14:09:44.3383873Z Post job cleanup.
+2026-12-23T14:09:44.5119824Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-23T14:09:44.5387736Z git version 2.56.1.windows.2
+2026-12-23T14:09:44.5457967Z Temporarily overriding HOME='D:\a\_temp\02a9fd92-0570-4ff3-9378-e94e77eae715' before making global git config changes
+2026-12-23T14:09:44.5459494Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-23T14:09:44.5470853Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\Saar\Saar
+2026-12-23T14:09:44.5847220Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T14:09:44.6159025Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-23T14:09:45.1236599Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T14:09:45.1535490Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-23T14:09:45.6551075Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T14:09:45.6846787Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-23T14:09:46.1969054Z Cleaning up orphan processes
+2026-12-23T14:09:46.2197828Z Terminate orphan process: pid (1172) (notepad)
+2026-12-23T14:09:46.2403033Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/download-artifact@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -1,0 +1,257 @@
+﻿2026-12-23T14:02:56.3704903Z Current runner version: '2.338.2'
+2026-12-23T14:02:56.3726023Z ##[group]Runner Image Provisioner
+2026-12-23T14:02:56.3726582Z Hosted Compute Agent
+2026-12-23T14:02:56.3727619Z Version: 20261207.648
+2026-12-23T14:02:56.3727981Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-23T14:02:56.3728383Z Build Date: 2026-12-07T12:11:09Z
+2026-12-23T14:02:56.3728790Z Worker ID: {cd94d625-234c-4998-b4f3-8c9c582bee04}
+2026-12-23T14:02:56.3729190Z Region: southcentralus
+2026-12-23T14:02:56.3729508Z Cloud: Azure
+2026-12-23T14:02:56.3729821Z ##[endgroup]
+2026-12-23T14:02:56.3730785Z ##[group]Operating System
+2026-12-23T14:02:56.3731187Z Microsoft Windows Server 2025
+2026-12-23T14:02:56.3731540Z 10.0.26100
+2026-12-23T14:02:56.3731848Z Datacenter
+2026-12-23T14:02:56.3732160Z ##[endgroup]
+2026-12-23T14:02:56.3732513Z ##[group]Runner Image
+2026-12-23T14:02:56.3732865Z Image: windows-2025-vs2026
+2026-12-23T14:02:56.3733214Z Version: 20261213.340.1
+2026-12-23T14:02:56.3734197Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+2026-12-23T14:02:56.3735168Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+2026-12-23T14:02:56.3735725Z ##[endgroup]
+2026-12-23T14:02:56.3736426Z ##[group]GITHUB_TOKEN Permissions
+2026-12-23T14:02:56.3737681Z Actions: read
+2026-12-23T14:02:56.3738019Z Contents: read
+2026-12-23T14:02:56.3738367Z Metadata: read
+2026-12-23T14:02:56.3738705Z ##[endgroup]
+2026-12-23T14:02:56.3740178Z Secret source: Actions
+2026-12-23T14:02:56.3740692Z Cache mode: write
+2026-12-23T14:02:56.3741144Z Prepare workflow directory
+2026-12-23T14:02:56.4025442Z Prepare all required actions
+2026-12-23T14:02:56.4075058Z Getting action download info
+2026-12-23T14:02:56.7376970Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-23T14:02:56.8185789Z Download action repository 'actions/download-artifact@v4' (SHA:d3f86a106a0bac45b974a628896c90dbdf5c8093)
+2026-12-23T14:02:57.2826460Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-23T14:02:57.5150961Z Complete job name: talk · windows-latest
+2026-12-23T14:02:57.6215484Z ##[group]Run actions/checkout@v4
+2026-12-23T14:02:57.6216319Z with:
+2026-12-23T14:02:57.6216563Z   persist-credentials: false
+2026-12-23T14:02:57.6216833Z   repository: LGF5411/Saar
+2026-12-23T14:02:57.6219001Z   token: ***
+2026-12-23T14:02:57.6219222Z   ssh-strict: true
+2026-12-23T14:02:57.6219451Z   ssh-user: git
+2026-12-23T14:02:57.6219664Z   clean: true
+2026-12-23T14:02:57.6219897Z   sparse-checkout-cone-mode: true
+2026-12-23T14:02:57.6220173Z   fetch-depth: 1
+2026-12-23T14:02:57.6220395Z   fetch-tags: false
+2026-12-23T14:02:57.6220631Z   show-progress: true
+2026-12-23T14:02:57.6220863Z   lfs: false
+2026-12-23T14:02:57.6221083Z   submodules: false
+2026-12-23T14:02:57.6221318Z   set-safe-directory: true
+2026-12-23T14:02:57.6221616Z   allow-unsafe-pr-checkout: false
+2026-12-23T14:02:57.6221993Z ##[endgroup]
+2026-12-23T14:02:57.7493764Z Syncing repository: LGF5411/Saar
+2026-12-23T14:02:57.7495437Z ##[group]Getting Git version info
+2026-12-23T14:02:57.7495991Z Working directory is 'D:\a\Saar\Saar'
+2026-12-23T14:02:57.8045686Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-23T14:02:58.1302172Z git version 2.56.1.windows.2
+2026-12-23T14:02:58.1343453Z ##[endgroup]
+2026-12-23T14:02:58.1358392Z Temporarily overriding HOME='D:\a\_temp\d1b7ea28-2e43-4f98-b950-4e65ed36b7aa' before making global git config changes
+2026-12-23T14:02:58.1359188Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-23T14:02:58.1366007Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\Saar\Saar
+2026-12-23T14:02:58.1964894Z Deleting the contents of 'D:\a\Saar\Saar'
+2026-12-23T14:02:58.1969846Z ##[group]Initializing the repository
+2026-12-23T14:02:58.1976759Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\Saar\Saar
+2026-12-23T14:02:58.2653861Z Initialized empty Git repository in D:/a/Saar/Saar/.git/
+2026-12-23T14:02:58.2695550Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/LGF5411/Saar
+2026-12-23T14:02:58.3341783Z ##[endgroup]
+2026-12-23T14:02:58.3343033Z ##[group]Disabling automatic garbage collection
+2026-12-23T14:02:58.3349018Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-23T14:02:58.3632479Z ##[endgroup]
+2026-12-23T14:02:58.3633559Z ##[group]Setting up auth
+2026-12-23T14:02:58.3642411Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T14:02:58.3932075Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-23T14:02:59.7578073Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T14:02:59.7862039Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-23T14:03:00.2024578Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T14:03:00.2309167Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-23T14:03:00.6934193Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-23T14:03:00.7269124Z ##[endgroup]
+2026-12-23T14:03:00.7269594Z ##[group]Fetching the repository
+2026-12-23T14:03:00.7279093Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +1873725a420ca55726abf926a7b94cdd81dc2e16:refs/remotes/origin/cs2
+2026-12-23T14:03:01.9755585Z From https://github.com/LGF5411/Saar
+2026-12-23T14:03:01.9758291Z  * [new ref]         1873725a420ca55726abf926a7b94cdd81dc2e16 -> origin/cs2
+2026-12-23T14:03:01.9792146Z ##[endgroup]
+2026-12-23T14:03:01.9792590Z ##[group]Determining the checkout info
+2026-12-23T14:03:01.9793990Z ##[endgroup]
+2026-12-23T14:03:01.9800951Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-23T14:03:02.0224403Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-23T14:03:02.0490851Z ##[group]Checking out the ref
+2026-12-23T14:03:02.0497418Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B cs2 refs/remotes/origin/cs2
+2026-12-23T14:03:02.1429076Z Switched to a new branch 'cs2'
+2026-12-23T14:03:02.1481168Z branch 'cs2' set up to track 'origin/cs2'.
+2026-12-23T14:03:02.1522133Z ##[endgroup]
+2026-12-23T14:03:02.1889946Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-23T14:03:02.2124874Z 1873725a420ca55726abf926a7b94cdd81dc2e16
+2026-12-23T14:03:02.2160336Z ##[group]Removing auth
+2026-12-23T14:03:02.2166918Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T14:03:02.2427765Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-23T14:03:02.7666309Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T14:03:02.7898121Z http.https://github.com/.extraheader
+2026-12-23T14:03:02.7935536Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-23T14:03:02.8210326Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-23T14:03:03.2536350Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T14:03:03.2833600Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-23T14:03:03.6978295Z ##[endgroup]
+2026-12-23T14:03:03.7343353Z ##[group]Run actions/download-artifact@v4
+2026-12-23T14:03:03.7343586Z with:
+2026-12-23T14:03:03.7343712Z   name: saar-44c1db8c83e25504
+2026-12-23T14:03:03.7343875Z   path: src-tauri/target/release
+2026-12-23T14:03:03.7344019Z   run-id: 51349815287
+2026-12-23T14:03:03.7345505Z   github-token: ***
+2026-12-23T14:03:03.7345623Z   merge-multiple: false
+2026-12-23T14:03:03.7345761Z   repository: LGF5411/Saar
+2026-12-23T14:03:03.7345883Z ##[endgroup]
+2026-12-23T14:03:03.8541827Z Downloading single artifact
+2026-12-23T14:03:03.8600181Z (node:6568) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-23T14:03:03.8600619Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-23T14:03:03.8966254Z (node:6568) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-23T14:03:04.1986547Z Preparing to download the following artifacts:
+2026-12-23T14:03:04.1987190Z - saar-44c1db8c83e25504 (ID: 17670182655, Size: 11541583, Expected Digest: sha256:bd89d14e6daea71b8270add210eace2e957527786221f71616d2490a86de7658)
+2026-12-23T14:03:04.2014647Z Downloading artifact '17670182655' from 'LGF5411/Saar'
+2026-12-23T14:03:04.5435296Z Redirecting to blob download url: https://productionresultssa2.blob.core.windows.net/actions-results/891f5d29-385c-4baa-b4b4-99c9a26f6e4d/workflow-job-run-651d9b15-626e-5949-9931-7ca26761bd5c/artifacts/a4c3f07e9787e358521899fe493b6b48b099f8015414c8c2fc2f5a1c2e40ca17.zip
+2026-12-23T14:03:04.5436099Z Starting download of artifact to: D:\a\Saar\Saar\src-tauri\target\release
+2026-12-23T14:03:04.7708469Z (node:6568) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2026-12-23T14:03:05.2048370Z SHA256 digest of downloaded artifact is bd89d14e6daea71b8270add210eace2e957527786221f71616d2490a86de7658
+2026-12-23T14:03:05.2048803Z Artifact download completed successfully.
+2026-12-23T14:03:05.2048968Z Total of 1 artifact(s) downloaded
+2026-12-23T14:03:05.2056250Z Download artifact has finished successfully
+2026-12-23T14:03:05.2355558Z ##[group]Run New-Item -ItemType Directory -Force shots | Out-Null
+2026-12-23T14:03:05.2355952Z [36;1mNew-Item -ItemType Directory -Force shots | Out-Null[0m
+2026-12-23T14:03:05.2356196Z [36;1m& .github\sound-card.ps1 *>&1 | Tee-Object shots\card.txt[0m
+2026-12-23T14:03:05.2849037Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-23T14:03:05.2849272Z ##[endgroup]
+2026-12-23T14:03:06.4383846Z VB-CABLE Pack43 1139147 байт sha256:66fd0a4d9f4896ff41632b7e3d53892c085c4561f53e8ae8d0f0bc10eedd1cdd
+2026-12-23T14:03:06.8818942Z подпись установщика: Valid CN=Vincent Burel, OU=Individual Developer, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:06.9129245Z vbaudio_cable_2003.cat: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:06.9407118Z vbaudio_cable_2003.sys: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:06.9626109Z vbaudio_cable_vista.cat: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:06.9892668Z vbaudio_cable_vista.sys: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:07.0058853Z vbaudio_cable_win7.cat: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:07.0317426Z vbaudio_cable_win7.sys: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:07.0522724Z vbaudio_cable_xp.cat: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:07.0847937Z vbaudio_cable_xp.sys: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:07.1063556Z vbaudio_cable64_2003.cat: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:07.1280041Z vbaudio_cable64_2003.sys: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:07.1432783Z vbaudio_cable64_vista.cat: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:07.1691579Z vbaudio_cable64_vista.sys: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:07.1848336Z vbaudio_cable64_win7.cat: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:07.2058839Z vbaudio_cable64_win7.sys: Valid CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+2026-12-23T14:03:08.9847034Z установщик: 0
+2026-12-23T14:03:13.6120272Z AudioEndpointBuilder Running
+2026-12-23T14:03:13.6131891Z audiosrv Running
+2026-12-23T14:03:13.8866988Z AudioEndpoint OK Speakers (VB-Audio Virtual Cable)
+2026-12-23T14:03:13.8869127Z AudioEndpoint OK CABLE Output (VB-Audio Virtual Cable)
+2026-12-23T14:03:13.8873475Z MEDIA OK VB-Audio Virtual Cable
+2026-12-23T14:03:13.9697532Z ##[group]Run ./.github/smoke.ps1
+2026-12-23T14:03:13.9697780Z [36;1m./.github/smoke.ps1[0m
+2026-12-23T14:03:13.9748580Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-23T14:03:13.9748783Z env:
+2026-12-23T14:03:13.9748900Z   SAAR_SMOKE: talk
+2026-12-23T14:03:13.9749014Z ##[endgroup]
+2026-12-23T14:09:26.5589194Z screen 1024x768
+2026-12-23T14:09:26.5618725Z warm: ready=True in 10 s
+2026-12-23T14:09:26.5626768Z talk: микрофон для программ: open=80070005 HKLM=Allow HKCU=Deny HKCU=Allow policy=
+2026-12-23T14:09:26.5649813Z tap open ok
+2026-12-23T14:09:26.5650043Z tap dismiss:n1798034620860 ok
+2026-12-23T14:09:26.5650288Z tap open ok
+2026-12-23T14:09:26.5650511Z tap page:note ok
+2026-12-23T14:09:26.5650728Z tap page:talk ok
+2026-12-23T14:09:26.5650943Z tap talk-get ok
+2026-12-23T14:09:26.5667718Z tap talk-hold ok
+2026-12-23T14:09:26.5669651Z talk: paused: ears get загрузка остановлена part=220 MB
+2026-12-23T14:09:26.5669965Z tap talk-get ok
+2026-12-23T14:09:26.5670647Z talk: download: ears get ready in 8 s, files: parakeet-ultra-Q4_K_M.gguf=486280096 saar-voice.exe=4664832
+2026-12-23T14:09:26.5676856Z tap collapse ok
+2026-12-23T14:09:26.5677303Z talk: закрыт: open=80070005 HKLM=Allow HKCU=Deny HKCU=Allow policy=
+2026-12-23T14:09:26.5677756Z talk: открыть: Audiosrv
+2026-12-23T14:09:26.5678568Z talk: открыт: open=00000000 HKLM=Allow HKCU=Deny HKCU=Allow policy=1
+2026-12-23T14:09:26.5697611Z talk: ru-1 right=100% talk done secs=9.7 took=226 put=typed | Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+2026-12-23T14:09:26.5698242Z talk: ears ready ms=273 memory=380 MB working=846 MB
+2026-12-23T14:09:26.5699197Z talk: соскользнул: talk done secs=16.1 took=771 put=typed right=100% | Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля. Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+2026-12-23T14:09:26.5700131Z talk: подряд: talk done secs=8.8 took=864 put=typed
+2026-12-23T14:09:26.5700529Z talk: подряд: talk done secs=6.9 took=977 put=typed
+2026-12-23T14:09:26.5701350Z talk: подряд: right=100% | В различных местах Рима были установлены большие телевизионные экраны, с помощью которых люди могли наблюдать за церемонией. Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+2026-12-23T14:09:26.5702060Z talk: тишина: talk off silence secs=2.2 
+2026-12-23T14:09:26.5702440Z talk: шум: talk off silence secs=4.1 
+2026-12-23T14:09:26.5702960Z talk: без рук, первая фраза до конца диктовки:  Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+2026-12-23T14:09:26.5703952Z talk: без рук: talk off said secs=21.9  right=96% | Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг. В частности, утверждается, что можно определить лжот ли человек при помощи правильной интерпретации его микровыражений.
+2026-12-23T14:09:26.5705158Z talk: замолчал: закончил сам через 13 с, по-английски right=94% | In some areas, boiling water for a minute is enough and others several minutes are needed.
+2026-12-23T14:09:26.5706075Z talk: из строки: talk off said secs=11.9  right=100% | Переносчиками являются свиньи, от которых через комаров болезнь затем передается человеку.
+2026-12-23T14:09:26.5706523Z tap open ok
+2026-12-23T14:09:26.5706720Z tap mode:work ok
+2026-12-23T14:09:26.5706955Z tap talk-go ok
+2026-12-23T14:09:26.5707386Z talk: с плитки: right=100% | Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+2026-12-23T14:09:26.5708179Z talk: ru-4 right=91% talk done secs=9.0 took=195 put=typed | Переносчиками являются свиньи, от которых через комуров болезнь затем передается человеку.
+2026-12-23T14:09:26.5709402Z talk: сайт: Saar talk page words=11 end=дается человеку. - Profile 1 - Microsoft​ Edge
+2026-12-23T14:09:26.5710656Z talk: рабочий стол: talk done secs=7.0 took=992 put=desktop text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+2026-12-23T14:09:26.5731725Z tap drop:note ok
+2026-12-23T14:09:26.5733304Z talk: вопрос с кнопками: окно=True talk done secs=6.7 took=0 put=button text=In some areas, boiling water for a minute is enough and others several minutes are needed.
+2026-12-23T14:09:26.5733912Z tap drop:fix ok
+2026-12-23T14:09:26.5734128Z tap open ok
+2026-12-23T14:09:26.5734340Z tap page:note ok
+2026-12-23T14:09:26.5734564Z tap page:talk ok
+2026-12-23T14:09:26.5734777Z tap talk-page ok
+2026-12-23T14:09:26.5734986Z tap talk-page ok
+2026-12-23T14:09:26.5735495Z talk: ru-1 right=100% talk done secs=12.0 took=0 put=page | Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.
+2026-12-23T14:09:26.5735981Z tap talk-key:f8 ok
+2026-12-23T14:09:26.5736207Z tap collapse ok
+2026-12-23T14:09:26.5736458Z talk: F8: talk done secs=7.0 took=1058 put=typed
+2026-12-23T14:09:26.5737069Z talk: в игре: talk done secs=7.8 took=159 put=game text=Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.
+2026-12-23T14:09:26.5737592Z tap open ok
+2026-12-23T14:09:26.5737831Z tap page:note ok
+2026-12-23T14:09:26.5738117Z tap page:talk ok
+2026-12-23T14:09:26.5738341Z tap talk-remove ok
+2026-12-23T14:09:26.5738562Z tap talk-remove ok
+2026-12-23T14:09:26.5738872Z tap collapse ok
+2026-12-23T14:09:26.5739096Z talk: alive=True
+2026-12-23T14:09:26.5739503Z time: C:\Users\runneradmin\AppData\Local\ee.lgf.saar\voice\parakeet-ultra-Q4_K_M.gguf.part 351 s
+2026-12-23T14:09:26.6296146Z ##[group]Run actions/upload-artifact@v4
+2026-12-23T14:09:26.6296417Z with:
+2026-12-23T14:09:26.6296615Z   name: shots-windows-latest-talk
+2026-12-23T14:09:26.6296810Z   path: shots
+2026-12-23T14:09:26.6296967Z   retention-days: 14
+2026-12-23T14:09:26.6297137Z   if-no-files-found: warn
+2026-12-23T14:09:26.6297310Z   compression-level: 6
+2026-12-23T14:09:26.6297485Z   overwrite: false
+2026-12-23T14:09:26.6297666Z   include-hidden-files: false
+2026-12-23T14:09:26.6297848Z ##[endgroup]
+2026-12-23T14:09:26.7663849Z (node:5996) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-23T14:09:26.7664347Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-23T14:09:26.7735595Z With the provided path, there will be 24 files uploaded
+2026-12-23T14:09:26.7739249Z Artifact name is valid!
+2026-12-23T14:09:26.7740088Z Root directory input is valid!
+2026-12-23T14:09:27.0905228Z Beginning upload of artifact content to blob storage
+2026-12-23T14:09:27.1582528Z (node:5996) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-23T14:09:27.5693813Z Uploaded bytes 1320763
+2026-12-23T14:09:27.6200324Z Finished uploading artifact content to blob storage!
+2026-12-23T14:09:27.6200973Z SHA256 digest of uploaded artifact zip is b2dc1e2c5064d5b53586e57a5e913ee4d3ce1dd7e2e8c6abbb15670adba41ac3
+2026-12-23T14:09:27.6202700Z Finalizing artifact upload
+2026-12-23T14:09:27.9641348Z Artifact shots-windows-latest-talk.zip successfully finalized. Artifact ID 17671640905
+2026-12-23T14:09:27.9642081Z Artifact shots-windows-latest-talk has been successfully uploaded! Final size is 1320763 bytes. Artifact ID is 17671640905
+2026-12-23T14:09:27.9651359Z Artifact download URL: https://github.com/LGF5411/Saar/actions/runs/51349815287/artifacts/17671640905
+2026-12-23T14:09:27.9953811Z Post job cleanup.
+2026-12-23T14:09:28.1021292Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-23T14:09:28.1270536Z git version 2.56.1.windows.2
+2026-12-23T14:09:28.1323319Z Temporarily overriding HOME='D:\a\_temp\f1804123-046d-40bb-87a4-4838124fd308' before making global git config changes
+2026-12-23T14:09:28.1323946Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-23T14:09:28.1330636Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\Saar\Saar
+2026-12-23T14:09:28.1610580Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T14:09:28.1873758Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-23T14:09:28.6087010Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T14:09:28.6367601Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-23T14:09:29.0610406Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T14:09:29.0873560Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-23T14:09:29.5497273Z Cleaning up orphan processes
+2026-12-23T14:09:29.5643699Z Terminate orphan process: pid (9200) (notepad)
+2026-12-23T14:09:29.6202705Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/download-artifact@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
