@@ -121,6 +121,10 @@ Say "сайт: $t"; Must 'на сайте весь текст' ($text.Length -gt
 [M]::SetCursorPos(500, 330) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1; Set-Clipboard 'old'
 $line = Hold 'ru-3'; Start-Sleep -Milliseconds 700; Shot "350b-talk-nofield"; Say "мимо поля: $line | $(& $title)"
 Must 'мимо поля не печатает' ($line -match 'put=field' -and (& $title) -eq $t); Must 'мимо поля: слова в буфере' ((Get-Clipboard -Raw) -eq (LogText $line))
+# То же на весь экран, как кино: «Слушаю» видно поверх него, а договорили — островок прячется снова.
+LogMark; Keys '{F11}' 1; Must 'страница на весь экран' (WaitLog '^ui: unseen=true' 8)
+$line = Hold 'en-5' $ctrlAltD '350d-talk-film'; Must 'поверх фильма' (WaitLog '^peek on=true' 1 200); Start-Sleep -Milliseconds 700; Shot "350e-talk-film-said"; Say "поверх фильма: $line"
+Must 'и прячется снова' (WaitLog '^peek on=false' 14)
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 $list = "$env:TEMP\saar-list"; New-Item -ItemType Directory -Force $list | Out-Null; 'a', 'b' | ForEach-Object { Set-Content "$list\$_.txt" $_ }; explorer.exe $list
 $files = { (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like '*saar-list*' } | Select-Object -First 1 }

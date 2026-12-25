@@ -87,7 +87,7 @@ module.exports = ({ open, check }) => ({
         (function f() { const r = el.getBoundingClientRect(); out.push([Math.round(performance.now() - t0), Math.round(r.width), +r.height.toFixed(1)]); if (performance.now() - t0 < 900) requestAnimationFrame(f); else done(out); })(); }, 1100);
     }), [from, to]);
     let s = await sample('open', 'compact'); let low = Math.min(...s.map((x) => x[2]));
-    check('свернулась — не тоньше 31 px', low >= 31, low); check('и встала на 36', s[s.length - 1][2] === 36, s[s.length - 1]);
+    check('свернулась — не тоньше 31 px', low >= 31, low); let end = await p.calm(); check('и встала на 36', end[1] === 36, end);
     // Занятая машина пропускает кадры, поэтому плавность видна не по ним, а по самому движению, остановленному на полпути.
     const midway = await p.w(() => new Promise((done) => {
       setMode('hidden');
@@ -96,9 +96,9 @@ module.exports = ({ open, check }) => ({
         const h = el.getBoundingClientRect().height; run.forEach((a) => a.play()); done([run.length, +h.toFixed(1)]); }, 1100);
     }));
     check('из полоски вырастает плавно', midway[0] === 1 && midway[1] > 8 && midway[1] < 30, midway);
-    await p.waitForTimeout(1000); check('встала на 36', (await p.w(() => document.querySelector('#island').getBoundingClientRect().height)) === 36);
-    s = await sample('open', 'hidden'); check('из карточки в полоску', s[s.length - 1][2] === 6, s[s.length - 1]);
-    s = await sample('compact', 'open'); check('раскрылась', s[s.length - 1][2] > 200);
+    await p.waitForTimeout(400); end = await p.calm(); check('встала на 36', end[1] === 36, end);
+    s = await sample('open', 'hidden'); end = await p.calm(); check('из карточки в полоску', end[1] === 6, end);
+    await sample('compact', 'open'); end = await p.calm(); check('раскрылась', end[1] > 200, end);
   },
   async fresh() {
     // Карточка «только что скопировал»: кнопки в один ряд, подписи в одну строку, всё внутри карточки.

@@ -143,6 +143,14 @@ module.exports = ({ open, check }) => {
       check('подсказка — только пока не скачано', (await q.w(() => HINTS.find((h) => h.id === 'talk').when())) === true && (await p.w(() => HINTS.find((h) => h.id === 'talk').when())) === false);
       await p.show('settings'); check('строка в «Настройках»', /Диктовка: говоришь, а текст появляется там, где курсор/.test(await card(p)));
     },
+    async film() {
+      const p = await world(); await p.w(() => W.emit('unseen', true)); await wait(p, 200); await start(p); const peeks = async () => JSON.stringify(await calls(p, 'peek'));
+      check('фильм на весь экран — «Слушаю» видно поверх него', (await peeks()) === '[{"on":true}]' && /Слушаю/.test(await cap(p)), await peeks());
+      await p.w(() => W.emit('unseen', false)); await end(p, 'done', { text: 'Да', why: 'field' }); await wait(p, 1500);
+      check('пока не прочли, что делать, — не уходит', (await peeks()) === '[{"on":true}]' && /Курсор не в поле/.test(await cap(p)), await cap(p));
+      await p.w(() => { S.drop.until = S.toast.until = Date.now() - 1; }); await wait(p, 1500);
+      check('и прячется снова', (await peeks()) === '[{"on":true},{"on":false}]', await peeks());
+    },
     async life() {
       const p = await world(); await p.w(() => setMode('hidden')); await start(p); check('спрятанный островок показывается, пока слушает', (await p.w(() => S.mode)) === 'compact' && /Слушаю/.test(await cap(p)));
       await end(p, 'done', { text: 'Да', why: '' }); await wait(p, 2600); check('и прячется снова', (await p.w(() => S.mode)) === 'hidden', await p.w(() => S.mode));

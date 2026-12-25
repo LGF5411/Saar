@@ -81,7 +81,7 @@ module.exports = ({ open, check }) => {
     },
     async keys() {
       const p = await world(); await p.w(() => setMode('hidden')); await wait(p, 400); n++; await say(p, 'on', { free: false, page: false }); await wait(p, 500); check('с клавиатуры — из спрятанного', (await p.w(() => S.mode)) === 'compact' && /спрошу Claude/.test(await cap(p)), await cap(p));
-      const mid = await p.w(() => { const a = $('#buddy').getBoundingClientRect(), b = $('#island').getBoundingClientRect(); return (a.left + b.right) / 2; }); check('по центру', Math.abs(mid - 380) < 1.5, mid);
+      await p.calm(); await p.calm('#buddy'); const mid = await p.w(() => { const a = $('#buddy').getBoundingClientRect(), b = $('#island').getBoundingClientRect(); return (a.left + b.right) / 2; }); check('по центру', Math.abs(mid - 380) < 1.5, mid);
       await say(p, 'off', { why: 'error', error: 'программа закрылась' }); await wait(p, 400); check('не вышло — почему', /Распознавание не ответило: программа закрылась/.test(await cap(p)), await cap(p));
       const g = await world({}, { gameOn: true }); await g.w(() => { S.game = { exe: 'cs2.exe' }; talkEvent({ id: 900, state: 'on', ask: true }); talkEvent({ id: 900, state: 'done', text: 'Какой смок на B', why: 'claude', ask: true }); }); await wait(g, 300); check('в игре — тоже к Claude', !!(await last(g, 'mini_open')), await g.w(() => W.calls));
       const s = await world(); await s.show('settings'); check('в «Настройках» сказано', /держи и говори, и вопрос сам встанет в чат/.test(await card(s)), await card(s));

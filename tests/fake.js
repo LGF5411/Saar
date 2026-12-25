@@ -99,6 +99,12 @@ async function start(chromium, options) {
     if (!bare) await page.addInitScript(pretend, [{ pc: JSON.parse(JSON.stringify(PC)), ...world }, saved, base]);      // bare — у страницы своя «Windows»
     await page.goto(base + file); await page.waitForTimeout(700);
     page.w = (fn, arg) => page.evaluate(fn, arg);
+    // Дождаться, пока движение кончится: занятая машина начинает его позже, и замер через «столько-то мс» попадает на полпути.
+    page.calm = (sel = '#island') => page.w(async (s) => {
+      const moving = () => document.querySelector(s).getAnimations().filter((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity);
+      for (let i = 0; i < 5 && moving().length; i++) await Promise.all(moving().map((a) => a.finished.catch(() => {})));
+      const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.width), +r.height.toFixed(1)];
+    }, sel);
     page.text = (sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, sel);
     page.show = async (name) => { await page.w((n) => { go(n); setMode('open'); }, name); await page.waitForTimeout(800); };
     page.drag = async (x, y, w, h) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + w / 2, y + h / 2); await page.mouse.move(x + w, y + h); await page.mouse.up(); await page.waitForTimeout(250); };

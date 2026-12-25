@@ -58,10 +58,12 @@ function talkEvent(p) {
   render();
   if (p.state === 'text' && S.mode === 'open') layout();      // текст на странице растёт
 }
-// Спрятанный островок показывается, пока слушает, и прячется снова.
+// Спрятанный островок показывается, пока слушает, и прячется снова; поверх фильма на весь экран — тоже (peek в lib.rs).
 function talkUp(page) {
   dropOff(); S.toast = null;
-  if (S.mode === 'hidden' && !S.game && !page) { S.talkHid = true; setMode('compact'); }
+  if (S.game || page) return;
+  if (S.unseen) { S.talkPeek = true; invoke('peek', { on: true }); }
+  if (S.mode === 'hidden') { S.talkHid = true; setMode('compact'); }
 }
 function talkEnd(p, t) {
   const typed = p.state === 'done' ? !p.why : p.why === 'said';
@@ -122,10 +124,13 @@ function talkLevel(v) {
 function talkTick() {
   if (S.talkBar && Date.now() > S.talkBar.until) S.talkBar = null;
   if (S.talkBad && S.page !== 'talk' && Date.now() > S.talkBad.until) S.talkBad = null;
-  if (!S.talkHid || S.talk) return;
-  // Раскрыл островок сам — значит, прятать уже не нужно.
+  if (!(S.talkHid || S.talkPeek) || S.talk) return;
+  // Раскрыли островок руками — значит, прятать уже не нужно; поверх фильма он всё равно только на время.
   if (S.mode !== 'compact') S.talkHid = false;
-  else if (!S.toast && !S.drop) { S.talkHid = false; setMode('hidden'); }
+  if (S.mode === 'open' || S.toast || S.drop) return;
+  if (S.talkPeek) invoke('peek', { on: false });
+  if (S.talkHid) setMode('hidden');
+  S.talkPeek = S.talkHid = false;
 }
 
 /* ---------- спросить Claude голосом (0.47) ---------- */
