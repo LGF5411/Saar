@@ -26,7 +26,7 @@ const WORDS: &str = r#"(() => {
 static TURN: AtomicU64 = AtomicU64::new(0);
 
 /// Спросить страницу и дождаться ответа (JSON). None — страница занята или окна уже нет.
-fn ask(app: &AppHandle, script: &str) -> Option<String> {
+pub fn ask(app: &AppHandle, script: &str) -> Option<String> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.get_webview_window(WINDOW)?.eval_with_callback(script, move |answer| drop(tx.send(answer))).ok()?;
     rx.recv_timeout(Duration::from_secs(5)).ok()

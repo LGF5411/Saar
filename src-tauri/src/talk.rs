@@ -1,6 +1,7 @@
 //! Диктовка (0.44): держишь клавишу, говоришь — и текст печатается там, где курсор. Нажал коротко — слушает без рук, пока не
 //! нажмёшь ещё раз или не замолчишь. Всё на самом ПК: микрофон открыт, только пока слушают, звук и слова живут в памяти и никуда
 //! не уходят. Слух — отдельная программа (sys/src/voice.rs): запускается вместе с диктовкой, закрывается через полминуты после неё.
+//! Держат жучка или Ctrl+Alt+Пробел (0.47) — то же самое, но сказанное становится вопросом в чате Claude; отправляет его человек.
 use super::*;
 use saar_sys::voice::{able, joined, level, Ears, Heard, Phrases, Switch, Voice, EARS, RATE};
 use std::collections::VecDeque;
@@ -10,6 +11,8 @@ use std::sync::Condvar;
 
 /// Отпустили раньше — слушать без рук, позже — клавишу держали, пока говорили.
 const TAP: Duration = Duration::from_millis(350);
+/// Ctrl+Alt+Пробел держат дольше — это уже вопрос голосом, а не «открыть Claude».
+const ASK_HOLD: Duration = Duration::from_millis(300);
 /// Последний слог договаривают, уже отпуская клавишу.
 const TAIL: Duration = Duration::from_millis(200);
 /// Без рук: столько молчат — закончить самому.
@@ -126,14 +129,24 @@ fn wait(answer: &Receiver<Answer>) -> Answer {
 
 /* ---------- одна диктовка ---------- */
 
+/// Куда идёт сказанное.
+#[derive(Clone, Copy, PartialEq)]
+enum Goal {
+    /// Туда, где курсор.
+    Cursor,
+    /// Остаётся на странице «Диктовка».
+    Page,
+    /// Вопрос для Claude: держат жучка мышью (true) или клавиши.
+    Claude { mouse: bool },
+}
+
 struct Talk {
     id: u64,
     since: Instant,
     /// Без рук: клавишу отпустили сразу или начали кнопкой.
     free: AtomicBool,
     stop: AtomicBool,
-    /// Начата на странице «Диктовка»: текст остаётся там.
-    page: bool,
+    goal: Goal,
 }
 
 /// Кого слушают прямо сейчас.
@@ -148,13 +161,13 @@ static LAST: Mutex<Vec<(isize, Instant)>> = Mutex::new(Vec::new());
 pub fn key(app: &AppHandle, down: bool) {
     let mut now = NOW.lock().unwrap();
     match now.as_ref() {
-        None if down => begin(app, &mut now, false, false),
+        None if down => begin(app, &mut now, false, Goal::Cursor),
         // Без рук второе нажатие — конец. А держали клавишу — палец соскользнул и вернулся: слушаем ту же фразу дальше.
         Some(talk) if down => talk.stop.store(talk.free.load(Ordering::Relaxed), Ordering::Relaxed),
-        Some(talk) if !talk.free.load(Ordering::Relaxed) => {
+        Some(talk) if talk.goal == Goal::Cursor && !talk.free.load(Ordering::Relaxed) => {
             if talk.since.elapsed() < TAP {
                 talk.free.store(true, Ordering::Relaxed);
-                tell(app, talk.id, "free", serde_json::json!({}));
+                tell(app, talk, "free", serde_json::json!({}));
             } else {
                 talk.stop.store(true, Ordering::Relaxed);
             }
@@ -163,13 +176,106 @@ pub fn key(app: &AppHandle, down: bool) {
     }
 }
 
+/// Спросить Claude голосом: держат жучка или Ctrl+Alt+Пробел — слушать, отпустили — закончить. Соскользнули и вернулись — тот же вопрос.
+pub fn ask(app: &AppHandle, down: bool, mouse: bool) {
+    let mut now = NOW.lock().unwrap();
+    match now.as_ref() {
+        None if down => begin(app, &mut now, false, Goal::Claude { mouse }),
+        Some(talk) if matches!(talk.goal, Goal::Claude { .. }) => talk.stop.store(!down, Ordering::Relaxed),
+        _ => {}
+    }
+}
+
+/// Ctrl+Alt+Пробел нажат или отпущен. Короткое нажатие открывает и закрывает Claude; пока слушать нечем — сразу, как и раньше,
+/// а с распознаванием речи — когда отпустят: сначала надо понять, не держат ли клавиши.
+pub fn claude_key(app: &AppHandle, down: bool) {
+    static HELD: AtomicBool = AtomicBool::new(false);
+    HELD.store(down, Ordering::Relaxed);
+    if !down {
+        return ask(app, false, false);
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let since = Instant::now();
+        while ready(&app) && HELD.load(Ordering::Relaxed) {
+            if since.elapsed() >= ASK_HOLD {
+                ask(&app, true, false);
+                // Отпустили в этот самый миг: никто другой уже не остановит.
+                if !HELD.load(Ordering::Relaxed) {
+                    ask(&app, false, false);
+                }
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        claude_toggle_now(&app);
+    });
+}
+
+/// Есть ли на странице Claude куда печатать: «field» — курсор в пустом поле, «more» — в поле уже что-то написано, «new» — разговора
+/// ещё нет, «chat» — курсора в поле нет. Сам текст страницу не покидает.
+const CURSOR: &str = r#"(() => {
+  const text = (e) => (e.value ?? e.innerText ?? '').trim(), at = document.activeElement;
+  if (at && (at.isContentEditable || at.tagName === 'TEXTAREA')) return text(at) ? 'more' : 'field';
+  const draft = [...document.querySelectorAll('textarea, [contenteditable=""], [contenteditable=true]')].some((e) => e.offsetParent && text(e));
+  return /^\/(new)?$/.test(location.pathname) && !draft ? 'new' : 'chat';
+})()"#;
+
+/// Вопрос голосом, когда чат с Claude уже открыт: он ложится в поле, где стоит курсор, — печатается, как любая диктовка, и Enter
+/// не нажимается. Ответ: «typed» — в поле, «new» — разговора там нет, лучше открыть новый чат с готовым вопросом, «clip» — курсора
+/// в поле нет, вопрос ждёт в буфере обмена.
+#[tauri::command(async)]
+pub fn ask_put(app: AppHandle, text: String) -> &'static str {
+    let place = calls::ask(&app, CURSOR).map_or(String::new(), |answer| answer.trim_matches('"').to_string());
+    let how = match place.as_str() {
+        "field" | "more" => {
+            if type_there(&app, &format!("{}{text}", if place == "more" { " " } else { "" })) { "typed" } else { "clip" }
+        }
+        "new" => "new",
+        _ => "clip",
+    };
+    if how == "clip" {
+        own_clip(|| saar_sys::set_clipboard_text(&text));
+    }
+    selftest(format!("ask put={how} place={place} len={}", text.chars().count()));
+    how
+}
+
+/// Напечатать в окно Claude: поставить его вперёд и дождаться, пока отпустят Ctrl и Alt.
+fn type_there(app: &AppHandle, text: &str) -> bool {
+    let Some(site) = app.get_webview_window(calls::WINDOW) else { return false };
+    let Ok(window) = site.hwnd().map(|hwnd| hwnd.0 as isize) else { return false };
+    let _ = site.set_focus();
+    let since = Instant::now();
+    while saar_sys::foreground_window() != window || !saar_sys::keys_free() {
+        if since.elapsed() > Duration::from_secs(3) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    // Окно уже впереди, а само поле получает фокус чуть позже.
+    std::thread::sleep(Duration::from_millis(120));
+    saar_sys::type_text(window, text)
+}
+
+/// Жучка зажали (down) или отпустили. Мышь Saar проверяет сам: палец мог уехать с островка, и страница об этом не узнает.
+#[tauri::command]
+pub fn talk_ask(app: AppHandle, down: bool, mouse: bool) {
+    if down && !ready(&app) {
+        // Слушать ещё нечем: островок покажет, что скачать.
+        let _ = app.emit_to("main", "talk", serde_json::json!({ "state": "first" }));
+        return;
+    }
+    ask(&app, down, mouse);
+}
+
 /// Начать без рук: плитка «Диктовка» на «Главной» или большая кнопка на странице. Уже слушают — закончить.
 #[tauri::command]
 pub fn talk_start(app: AppHandle, page: bool) {
     let mut now = NOW.lock().unwrap();
     match now.as_ref() {
         Some(talk) => talk.stop.store(true, Ordering::Relaxed),
-        None => begin(&app, &mut now, true, page),
+        None => begin(&app, &mut now, true, if page { Goal::Page } else { Goal::Cursor }),
     }
 }
 
@@ -181,13 +287,13 @@ pub fn talk_stop() {
     }
 }
 
-fn begin(app: &AppHandle, now: &mut Option<Arc<Talk>>, free: bool, page: bool) {
+fn begin(app: &AppHandle, now: &mut Option<Arc<Talk>>, free: bool, goal: Goal) {
     let talk = Arc::new(Talk {
         id: COUNT.fetch_add(1, Ordering::Relaxed) + 1,
         since: Instant::now(),
         free: AtomicBool::new(free),
         stop: AtomicBool::new(false),
-        page,
+        goal,
     });
     *now = Some(talk.clone());
     let app = app.clone();
@@ -215,9 +321,10 @@ fn my_turn(id: u64) -> std::sync::MutexGuard<'static, u64> {
 }
 
 /// Событие «talk» для островка: state — on · free · text · write · done · off.
-fn tell(app: &AppHandle, id: u64, state: &str, mut more: serde_json::Value) {
-    more["id"] = id.into();
+fn tell(app: &AppHandle, talk: &Talk, state: &str, mut more: serde_json::Value) {
+    more["id"] = talk.id.into();
     more["state"] = state.into();
+    more["ask"] = matches!(talk.goal, Goal::Claude { .. }).into();
     let _ = app.emit_to("main", "talk", more);
 }
 
@@ -240,10 +347,10 @@ fn run(app: &AppHandle, talk: &Talk) {
         Ok(heads) => heads,
         Err(why) => {
             selftest(format!("talk off {why}"));
-            return tell(app, talk.id, "off", serde_json::json!({ "why": why }));
+            return tell(app, talk, "off", serde_json::json!({ "why": why }));
         }
     };
-    tell(app, talk.id, "write", serde_json::json!({}));
+    tell(app, talk, "write", serde_json::json!({}));
     let since = Instant::now();
     for (answer, level) in &waiting {
         match wait(answer) {
@@ -257,11 +364,15 @@ fn run(app: &AppHandle, talk: &Talk) {
         // Без рук всё уже напечатано по ходу; иначе — не расслышал.
         let why = if typed > 0 { "said" } else if error.is_empty() { "silence" } else { "error" };
         selftest(format!("talk off {why} secs={secs:.1} {error}"));
-        return tell(app, talk.id, "off", serde_json::json!({ "why": why, "error": error, "text": joined(&said) }));
+        return tell(app, talk, "off", serde_json::json!({ "why": why, "error": error, "text": joined(&said) }));
     }
-    let why = if talk.page { "page" } else { put(app, talk.id, window, &text) };
+    let why = match talk.goal {
+        Goal::Cursor => put(app, talk.id, window, &text),
+        Goal::Page => "page",
+        Goal::Claude { .. } => "claude",
+    };
     selftest(format!("talk done secs={secs:.1} took={took} put={} text={text}", if why.is_empty() { "typed" } else { why }));
-    tell(app, talk.id, "done", serde_json::json!({ "text": if typed > 0 { joined(&said) } else { text }, "why": why }));
+    tell(app, talk, "done", serde_json::json!({ "text": if typed > 0 { joined(&said) } else { text }, "why": why }));
 }
 
 /// Что осталось после того, как перестали слушать.
@@ -290,7 +401,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
     }
     wake(app, false);
     let mic = saar_sys::Mic::open().map_err(|deaf| deaf.name())?;
-    tell(app, talk.id, "on", serde_json::json!({ "free": talk.free.load(Ordering::Relaxed), "page": talk.page }));
+    tell(app, talk, "on", serde_json::json!({ "free": talk.free.load(Ordering::Relaxed), "page": talk.goal == Goal::Page }));
     let in_game = app.state::<Shared>().game.lock().unwrap().is_some();
     let mut phrases = Phrases::new(0.7, 20.0);
     let mut heads = Heads { said: Vec::new(), waiting: VecDeque::new(), voice: Voice::new(saar_sys::lang::english()), typed: 0, window: 0, secs: 0.0, error: String::new() };
@@ -355,7 +466,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
         }
         let text = joined_long(&[joined_long(&heads.said), guess.clone()]);
         if text != shown {
-            tell(app, talk.id, "text", serde_json::json!({ "text": text }));
+            tell(app, talk, "text", serde_json::json!({ "text": text }));
             shown = text;
         }
         if ended || !heads.error.is_empty() {
@@ -364,7 +475,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
 
         // Без рук фразы ложатся сразу, как договорены.
         let free = talk.free.load(Ordering::Relaxed);
-        if free && !talk.page && heads.said.len() > heads.typed && *TURN.0.lock().unwrap() >= talk.id && saar_sys::keys_free() {
+        if free && talk.goal == Goal::Cursor && heads.said.len() > heads.typed && *TURN.0.lock().unwrap() >= talk.id && saar_sys::keys_free() {
             let text = joined_long(&heads.said[heads.typed..]);
             if text.is_empty() || put(app, talk.id, saar_sys::foreground_window(), &text).is_empty() {
                 heads.typed = heads.said.len();
@@ -374,7 +485,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
                 talk.stop.store(true, Ordering::Relaxed);
             }
         }
-        if talk.since.elapsed() > LONGEST || free && voice_at.elapsed() > HUSH {
+        if talk.since.elapsed() > LONGEST || free && voice_at.elapsed() > HUSH || talk.goal == (Goal::Claude { mouse: true }) && !saar_sys::mouse_held() {
             talk.stop.store(true, Ordering::Relaxed);
         }
         if !talk.stop.load(Ordering::Relaxed) {

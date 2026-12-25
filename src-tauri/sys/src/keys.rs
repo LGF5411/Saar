@@ -7,9 +7,9 @@ use windows::Win32::Security::TOKEN_QUERY;
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
-    VK_CONTROL, VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT,
+    VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON, VK_RETURN, VK_RWIN, VK_SHIFT,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO};
+use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowThreadProcessId, GUITHREADINFO, SM_SWAPBUTTON};
 
 /// Можно ли печатать в окно, которое сейчас впереди: "" — можно, "desktop" — впереди рабочий стол или панель задач,
 /// "button" — выделена кнопка, "admin" — программа запущена от администратора, и Windows не пускает к ней чужие нажатия.
@@ -65,6 +65,14 @@ unsafe fn is_elevated(process: HANDLE) -> Option<bool> {
 /// Отпущены ли Ctrl, Alt, Shift и Win: с ними буквы стали бы командами программы.
 pub fn keys_free() -> bool {
     [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].iter().all(|key| unsafe { GetAsyncKeyState(key.0 as i32) } >= 0)
+}
+
+/// Держат ли главную кнопку мыши (у левшей это правая).
+pub fn mouse_held() -> bool {
+    unsafe {
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(button.0 as i32) < 0
+    }
 }
 
 /// Нажимали ли Enter с прошлого вопроса: сообщение ушло, и новое начинается без пробела.

@@ -1,7 +1,8 @@
 <!doctype html>
-<!-- Окно Claude для проверки (smoke-calls.ps1): та же разметка ответа, что у claude.ai, а пишет страница сама.
+<!-- Окно Claude для проверки (smoke-calls.ps1 и smoke-ask.ps1): та же разметка ответа, что у claude.ai, а пишет страница сама.
      Слова появляются по кадрам (requestAnimationFrame), как у настоящих чатов: странице, которую не видно, кадров не дают,
-     и если Saar спрячет её раньше времени, ответ никогда не допишется. -->
+     и если Saar спрячет её раньше времени, ответ никогда не допишется. Что напечатано в поле и нажали ли Enter, страница
+     рассказывает серверу: это видно в его журнале (/said/… и /sent). -->
 <html lang="en">
 <meta charset="utf-8">
 <title>Cherry pie - Claude</title>
@@ -10,6 +11,7 @@
   .ask { margin: 0 0 18px 60px; padding: 10px 14px; border-radius: 14px; background: #1a1a18; }
   h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   button { margin-top: 20px; }
+  #field { position: fixed; left: 16px; right: 16px; bottom: 16px; min-height: 48px; padding: 12px 14px; border-radius: 16px; background: #30302e; outline: 0; }
 </style>
 <div class="ask">How do I bake a cherry pie?</div>
 <div data-testid="assistant-message">
@@ -20,6 +22,7 @@
   <div><h2 class="sr-only">Claude responded:</h2><div class="progressive-markdown"><p></p></div></div>
 </div>
 <button hidden>Allow once</button>
+<div id="field" contenteditable="true" role="textbox"></div>
 <script>
   // Через столько секунд после открытия начинает писать и столько пишет.
   const start = 5, write = 24;
@@ -35,5 +38,10 @@
       box.dataset.isStreaming = 'false'; reply.querySelector('.progressive-markdown').className = 'standard-markdown';
     })(began);
   }, start * 1000);
+  const field = document.querySelector('#field');
+  let timer = 0;
+  field.focus();
+  field.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => fetch('/said/' + encodeURIComponent(field.innerText)), 300); });
+  field.addEventListener('keydown', (e) => { if (e.key === 'Enter') fetch('/sent'); });
 </script>
 </html>

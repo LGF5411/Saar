@@ -42,21 +42,6 @@ function Checked($what, $line, $typed) {
   if ($null -ne $typed) { Must "$what напечатано слово в слово" ($typed.Trim() -eq $text) }
 }
 Must 'микрофон есть' (-not [Snd]::Muted())
-# Микрофон для программ — «Параметры → Конфиденциальность → Микрофон». На сборочной Windows он закрыт, и записи в реестре пользователя
-# не помогают: открывает только правило для всего ПК (так же делают проверки cubeb в Firefox).
-$consent = 'SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
-$rules = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'
-function MicState { "open=$([Snd]::Open()) $(("HKLM:\$consent", "HKCU:\$consent", "HKCU:\$consent\NonPackaged" | ForEach-Object { "$($_.Substring(0, 4))=$((Get-ItemProperty $_ -ErrorAction SilentlyContinue).Value)" }) -join ' ') policy=$((Get-ItemProperty $rules -ErrorAction SilentlyContinue).LetAppsAccessMicrophone)" }
-# 1 — открыть, 2 — закрыть. Ответ — что понадобилось, чтобы Windows заметила правило.
-function MicRule($value) {
-  if (-not (Test-Path $rules)) { New-Item $rules -Force | Out-Null }
-  Set-ItemProperty $rules -Name LetAppsAccessMicrophone -Type DWord -Value $value
-  foreach ($how in 'сразу', 'camsvc', 'Audiosrv') {
-    if ($how -ne 'сразу') { Restart-Service $how -Force -ErrorAction SilentlyContinue }
-    for ($i = 0; $i -lt 10; $i++) { if (([Snd]::Open() -eq '00000000') -eq ($value -eq 1)) { return $how }; Start-Sleep -Milliseconds 500 }
-  }
-  return 'не вышло'
-}
 Say "микрофон для программ: $(MicState)"
 
 StartSaar

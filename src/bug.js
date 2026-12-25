@@ -29,6 +29,12 @@ const BUG_MOODS = {
   proud: { e: { d: [[2, 5], [3, 4], [4, 5], [6, 5], [7, 4], [8, 5]] }, d: [[5, 6]], p: [[1, 6], [9, 6]], g: [[0, 1], [10, 1], [5, 0]] },
   // Перерыв: потягивается — обе лапки вверх (два кадра), глаза зажмурены от удовольствия.
   stretch: { e: { d: [[2, 5], [3, 4], [4, 5], [6, 5], [7, 4], [8, 5]] }, d: [[5, 6]], p: [[2, 6], [8, 6]], wave: [[[0, 3], [0, 4], [10, 3], [10, 4]], [[0, 1], [0, 2], [10, 1], [10, 2]]] },
+  // Слушает вопрос: усики поднимаются вместе с голосом, по бокам — золотые точки звука. Три позы: тихо, говорят, громко.
+  listen: {
+    e: { d: [[3, 4], [3, 5], [7, 4], [7, 5]] }, d: [[5, 6]], blink: 1,
+    ears: [[[1, 1], [2, 1], [8, 1], [9, 1]], [[2, 0], [3, 1], [7, 1], [8, 0]], [[3, 0], [3, 1], [7, 0], [7, 1]]],
+    sound: [[], [[0, 3], [10, 3]], [[0, 2], [0, 4], [10, 2], [10, 4]]],
+  },
   // После часа ночи: глаза закрыты, рот открыт.
   yawn: { e: { d: [[2, 5], [3, 5], [7, 5], [8, 5]] }, d: [[4, 6], [5, 6], [6, 6], [4, 7], [6, 7]], p: [[5, 7]] },
 };
@@ -46,16 +52,18 @@ const BUG_HAT = [
 const HAT_INK = { r: '#e5383b', s: '#b3202a', f: '#fff', h: '#cfdaf0' };
 
 // look — куда смотрят зрачки у «любопытного»: [0|1, 0|1] (лево/право, верх/низ);
-// eyes — сдвиг глаз у спокойного, весёлого и задумчивого: −1 влево, 1 вправо (жучок следит за курсором).
+// eyes — сдвиг глаз у спокойного, весёлого и задумчивого: −1 влево, 1 вправо (жучок следит за курсором);
+// up — поза усиков у слушающего: 0 тихо, 1 говорят, 2 громко.
 const BUG_LOOKS = ['calm', 'happy', 'think', 'hello'];
-function bugIcon(size = 22, mood = 'calm', look = [1, 0], eyes = 0) {
+function bugIcon(size = 22, mood = 'calm', look = [1, 0], eyes = 0, up = 1) {
   const m = BUG_MOODS[mood] || BUG_MOODS.calm;
   const dx = BUG_LOOKS.includes(mood) ? Math.max(-1, Math.min(1, eyes | 0)) : 0;
   const px = (x, y, fill, extra = '') => `<rect x="${x}" y="${y}" width="1.03" height="1.03" fill="${fill}"${extra}/>`;
   const group = (set, shift = 0) => Object.keys(set || {}).filter((k) => BUG_INK[k]).map((k) => set[k].map(([x, y]) => px(x + shift, y, BUG_INK[k])).join('')).join('');
   const hat = typeof NY !== 'undefined' && NY.on();
   let body = '';
-  BUG_BODY.forEach((row, y) => [...row].forEach((c, x) => { if (c === 'X' && !(hat && y < 2)) body += px(x, y, 'currentColor', y < 2 || y === 8 ? ' opacity=".72"' : ''); }));
+  BUG_BODY.forEach((row, y) => [...row].forEach((c, x) => { if (c === 'X' && !((hat || m.ears) && y < 2)) body += px(x, y, 'currentColor', y < 2 || y === 8 ? ' opacity=".72"' : ''); }));
+  if (m.ears) body += (hat ? '' : m.ears[up].map(([x, y]) => px(x, y, 'currentColor', ' opacity=".72"')).join('')) + m.sound[up].map(([x, y]) => px(x, y, BUG_INK.g)).join('');
   let open = group(m.e, dx);
   if (m.look) open += `<g class="pupils">${px(2 + look[0], 4 + look[1], '#2a1408')}${px(7 + look[0], 4 + look[1], '#2a1408')}</g>`;
   // Моргание: глаза закрашиваются цветом тела, остаётся тёмная чёрточка.

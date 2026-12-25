@@ -4201,7 +4201,7 @@ pub fn run() {
             places::places_look,
             places::places_go, places::places_back,
             seek::files_find, seek::files_close,
-            talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop,
+            talk::talk_state, talk::talk_get, talk::talk_hold, talk::talk_remove, talk::talk_key, talk::talk_start, talk::talk_stop, talk::talk_ask, talk::ask_put,
             hear::hear_set, hear::hear_start,
             cs::cs_state, cs::cs_connect, cs::cs_off, cs::cs_open, cs::cs_forget, peek
         ])
@@ -4250,13 +4250,14 @@ pub fn run() {
                     if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyD) || shortcut.matches(Modifiers::empty(), Code::F8) {
                         return talk::key(app, down);
                     }
+                    // Claude: нажали — открыть или закрыть, держат — спросить голосом.
+                    if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {
+                        return talk::claude_key(app, down);
+                    }
                     if !down {
                         return;
                     }
-                    if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {
-                        let app = app.clone();
-                        std::thread::spawn(move || claude_toggle_now(&app));
-                    } else if shortcut.matches(Modifiers::ALT, Code::Space) {
+                    if shortcut.matches(Modifiers::ALT, Code::Space) {
                         quick_open(app);
                     } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyT) {
                         snip_start(app.clone(), "tr".into());

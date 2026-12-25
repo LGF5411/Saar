@@ -2332,6 +2332,7 @@ const HINTS = [
   { id: 'quick', used: 'quick', ic: 'search', title: 'Alt + Space — the quick bar', text: 'Timers, math, translation, apps and “claude …” right from the keyboard. Type “?” to see everything it can do', try: 'Open the bar', run: () => quickFill('?') },
   { id: 'files', used: 'files', md: 'work', ic: 'folder', title: 'Any file in a couple of letters', text: 'Alt+Space and part of the name: arrow down and Enter open it, or drag the file with the mouse right into a chat' },
   { id: 'talk', used: 'talk', md: 'work', when: () => !talkReady() && !!S.ears && S.ears.able !== false, ic: 'mic', title: 'You talk, I\'ll type', text: 'Hold a key and talk: the text appears where your cursor is. Only this PC listens, no internet', try: 'Take a look', run: () => { go('talk'); setMode('open'); } },
+  { id: 'ask', used: 'ask', when: () => talkReady(), ic: 'mic', title: 'Ask me out loud', text: 'Press and hold me and talk. Let go, and your question is in the chat, ready to send. From the keyboard: hold Ctrl+Alt+Space' },
   { id: 'places', used: 'places', md: 'work', ic: 'windows', title: 'Windows go to their places by themselves', text: 'Arrange them once and name the place: “study”, “work”, “game”. After that one word in the bar is enough', try: 'Try it', run: () => { go('places'); setMode('open'); } },
   { id: 'cs', used: 'cs', md: 'game', when: () => S.cs.found && !S.cs.on && S.plays.some((p) => /^cs2\.exe$/i.test(p.exe)), ic: 'target', title: 'I can call you back for the next CS2 round', text: 'Alt-Tab out, and I\'ll say when the next buy time starts and remember the score. It\'s Valve\'s own way, I don\'t touch the game', try: 'Take a look', run: () => { go('cs'); setMode('open'); } },
   { id: 'scenes', used: 'scenes', ic: 'wand', title: 'Scenes: Saar adapts by itself', text: 'Game, evening, focus and call — what Saar does without you. See them and turn them off in System', try: 'Take a look', run: () => { go('scenes'); setMode('open'); } },
@@ -2517,9 +2518,10 @@ listen('kbd', (e) => {
 
 /* ---------- настроение жучка ---------- */
 // Жучок не меняет лицо случайно: настроение — это то, что сейчас происходит.
-let lastMood = '', lastLook = 0, petUntil = 0, petMood = 'love', lastTouch = Date.now(), lookX = 0, lookAt = 0;
+let lastMood = '', lastLook = 0, lastUp = 0, petUntil = 0, petMood = 'love', lastTouch = Date.now(), lookX = 0, lookAt = 0, earsUp = 0;
 function bugMood() {
   const now = Date.now();
+  if (S.talk && S.talk.ask) return S.talk.state === 'write' ? 'think' : 'listen';      // его держат и спрашивают
   if (now < petUntil) return petMood;                                                  // нажали, погладили, сделал дело, утро
   if (S.timers.some((t) => t.done) || (S.drop && S.drop.key === 'cs') || S.notices.some((n) => now - (n.at || 0) < 9000 && n.key !== 'hello' && n.key !== 'day')) return 'surprised';
   if (S.media && S.media.playing) return 'happy';                                      // играет музыка
@@ -2533,14 +2535,20 @@ function bugMood() {
 function showMood() {
   const mood = bugMood();
   if (lookX && Date.now() - lookAt > 3000) lookX = 0;                                  // курсор ушёл — снова смотрит прямо
-  if (mood === lastMood && lookX === lastLook) return;
+  if (mood === lastMood && lookX === lastLook && (earsUp === lastUp || mood !== 'listen')) return;
   const changed = mood !== lastMood, sleepy = (m) => m === 'yawn' || m === 'sleepy';
   const quiet = sleepy(mood) && sleepy(lastMood);
-  lastMood = mood; lastLook = lookX;
-  buddy.innerHTML = bugIcon(22, mood, [1, 0], lookX);
+  lastMood = mood; lastLook = lookX; lastUp = earsUp;
+  buddy.innerHTML = bugIcon(22, mood, [1, 0], lookX, earsUp);
+  if (!changed && mood !== 'listen') return;
+  try { if (T && T.event.emit) T.event.emit('mood', mood === 'listen' ? mood + earsUp : mood); } catch {}
   if (!changed) return;
-  try { if (T && T.event.emit) T.event.emit('mood', mood); } catch {}
   if (!quiet) invoke('note', { text: 'mood=' + mood });
+}
+// Усики слушающего жучка: три позы, а между ними не рисуется ничего.
+function bugEars(level) {
+  const up = level > 0.55 ? 2 : level > 0.15 ? 1 : 0;
+  if (up !== earsUp) { earsUp = up; showMood(); }
 }
 ['click', 'wheel', 'mousemove'].forEach((ev) => document.addEventListener(ev, () => {
   // Вернулся после перерыва — жучок машет: рад видеть.
@@ -2682,7 +2690,7 @@ const msgLogo = (m) => (m && m.logo ? `<img class="c-art" src="${m.logo}" alt=""
 const iconOf = (a, size) => (a.kind === 'talk' ? icon('mic', size) : a.kind === 'cs' ? icon('target', size) : a.kind === 'rec' ? icon('rec', size) : a.kind === 'call' ? icon(S.mic.muted ? 'micoff' : 'mic', size) : a.kind === 'media' ? (S.art ? `<img src="${S.art}" alt="">` : icon('note', size))
   : a.kind === 'live' ? icon(liveIcon(), size) : a.kind === 'dl' ? icon('download', size) : a.kind === 'tel' ? icon('phone', size) : a.kind === 'notice' && a.n.key === 'msg' && S.msgs[0] && S.msgs[0].logo ? `<img src="${S.msgs[0].logo}" alt="">`
   : icon(a.kind === 'alarm' ? 'bell' : a.kind === 'notice' ? a.n.ic : a.t.focus ? 'focus' : 'timer', size));
-const nameOf = (a) => (a.kind === 'talk' ? 'Dictation' : a.kind === 'cs' ? 'CS2 match' : a.kind === 'rec' ? 'Screen recording' : a.kind === 'call' ? 'Call' : a.kind === 'live' ? (S.live.ear ? 'Captions by ear' : 'Live translation') : a.kind === 'media' ? 'Music' : a.kind === 'dl' ? a.d.name || 'Download' : a.kind === 'tel' ? telFrom() : a.kind === 'notice' ? a.n.title : a.t.name);
+const nameOf = (a) => (a.kind === 'talk' ? (S.talk.ask ? 'Question for Claude' : 'Dictation') : a.kind === 'cs' ? 'CS2 match' : a.kind === 'rec' ? 'Screen recording' : a.kind === 'call' ? 'Call' : a.kind === 'live' ? (S.live.ear ? 'Captions by ear' : 'Live translation') : a.kind === 'media' ? 'Music' : a.kind === 'dl' ? a.d.name || 'Download' : a.kind === 'tel' ? telFrom() : a.kind === 'notice' ? a.n.title : a.t.name);
 
 /* ---------- таймеры ---------- */
 function addTimer(min, name) {
@@ -3609,7 +3617,7 @@ function pageSettings() {
     <div class="set">${icon('power', 18)}<span class="grow">Start with Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Start with Windows"><i></i></button></div>
     ${introSets()}
     <div class="set">${icon('keyboard', 18)}<span class="grow">Hide or show the island<small>or with the mouse wheel over the island: up to hide, down to expand</small></span>${key('Ctrl')}${key('Shift')}${key('Space')}</div>
-    <div class="set">${bugIcon(20)}<span class="grow">Open or close Claude</span>${key('Ctrl')}${key('Alt')}${key('Space')}</div>
+    <div class="set">${bugIcon(20)}<span class="grow">Open or close Claude<small>${talkReady() ? 'hold and talk, and your question lands in the chat · holding your buddy works too' : 'with dictation it works by voice too: hold the keys or your buddy and talk'}</small></span>${key('Ctrl')}${key('Alt')}${key('Space')}</div>
     ${callsSet()}
     <div class="set">${icon('search', 18)}<span class="grow">Quick bar: search, math, timer, translation, apps, “claude …”<small>${S.quickHot === false ? 'Alt + Space is taken by another app (for example, PowerToys Run)' : 'opens Home with the cursor in the bar · Esc to close'}</small></span>${key('Alt')}${key('Space')}</div>
     <div class="set">${icon('translate', 18)}<span class="grow">Screen translation: select text and the translation appears next to it<small>${!S.trKey ? 'the shortcut is off · translate from Screen or with the word “translate” in the bar' : S.trHot === false ? 'Ctrl + Alt + T is taken by another app · translate from Screen or with the word “translate” in the bar' : 'works in borderless games too · Enter to copy, Esc to close'}</small></span>${key('Ctrl')}${key('Alt')}${key('T')}<button class="switch ${S.trKey ? 'on' : ''}" data-a="tr-key" role="switch" aria-checked="${S.trKey}" aria-label="Screen translation shortcut"><i></i></button></div>
@@ -3852,7 +3860,8 @@ function layout(list = stack()) {
     // Слева — значок Claude, справа — кружок задачи или капля с действиями; вся группа остаётся по центру.
     // Зазор 11 px: при меньшем «жидкий» фильтр склеивает соседей и в покое.
     const dw = droplet.offsetWidth, right = hasDrop ? 11 + dw : hasBubble ? 47 : 0;
-    const shift = (47 - right) / 2;
+    // Жучка держат — он остаётся под пальцем, а капсула растёт от него вправо.
+    const shift = Number.isFinite(askAt) ? Math.min(askAt + 47 + w / 2, WIN_W / 2 - w / 2 - right - 11) : (47 - right) / 2;
     island.style.marginLeft = shift + 'px';
     // Кружки и капля «вытекают» из краёв капсулы: скрытые сидят внутри её края, видимые — рядом.
     bubble.style.transform = `translateX(${hasBubble ? w / 2 + 11 + shift : w / 2 - 34 + shift}px)`;

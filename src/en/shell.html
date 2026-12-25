@@ -21,7 +21,7 @@ svg { display: block; }
 
 /* Жучок Claude сидит на верхней кромке окна и наблюдает */
 #bug { position: absolute; top: 3px; left: 40px; width: 33px; height: 27px; color: #f0a07c; opacity: 0; transition: opacity 0.2s ease; }
-#bug.on { opacity: 1; animation: climb 0.7s cubic-bezier(0.2, 1.4, 0.3, 1) both 0.25s; }
+#bug.on { opacity: 1; cursor: pointer; animation: climb 0.7s cubic-bezier(0.2, 1.4, 0.3, 1) both 0.25s; }
 @keyframes climb { from { transform: translateY(26px); } to { transform: none; } }
 /* Моргание, прыжки под музыку и лапку ведёт Beat (motion.js). */
 .bug .bc { opacity: 0; }
@@ -49,7 +49,7 @@ html.reduce-motion #frame, html.reduce-motion #bug.on { animation: none; } html.
 <script src="../season.js"></script>
 </head>
 <body>
-<div id="bug" aria-hidden="true"></div>
+<div id="bug" aria-hidden="true" title="Hold me and talk: your question lands in the chat"></div>
 <div id="hint" role="status" title="Click to hide"></div>
 <div id="frame">
   <div id="head">
@@ -87,15 +87,30 @@ document.addEventListener('click', (e) => {
   else invoke('mini_nav', { action: a });
 });
 // Жучок на кромке окна: обычно наблюдает за курсором, а под музыку или при важном событии меняет настроение.
-let mood = 'curious', look = [1, 1], hintTimer = 0;
-function drawBug() { bug.innerHTML = bugIcon(33, hintTimer ? 'hello' : mood, look); }
+let mood = 'curious', look = [1, 1], hintTimer = 0, ears = 0;
+function drawBug() { bug.innerHTML = bugIcon(33, hintTimer && mood !== 'listen' ? 'hello' : mood, look, 0, ears); }
 NY.onChange(drawBug);
 document.addEventListener('mousemove', (e) => {
   const next = [e.clientX > 56 ? 1 : 0, e.clientY > 22 ? 1 : 0];
   if (next[0] === look[0] && next[1] === look[1]) return;
   look = next; if (mood === 'curious' || hintTimer) drawBug();
 });
-if (T) T.event.listen('mood', (e) => { const m = e.payload; mood = ['happy', 'surprised', 'love', 'wink', 'sleepy', 'hello', 'proud', 'yawn'].includes(m) ? m : 'curious'; drawBug(); });
+if (T) T.event.listen('mood', (e) => {
+  const m = String(e.payload), hears = /^listen(\d)/.exec(m);      // слушает вопрос: усики — вместе с голосом
+  if (hears) ears = +hears[1];
+  mood = hears ? 'listen' : ['happy', 'surprised', 'love', 'wink', 'sleepy', 'hello', 'proud', 'yawn', 'think'].includes(m) ? m : 'curious'; drawBug();
+});
+// Зажали жучка на окне — тоже вопрос голосом, как у островка (talk.js): слушает talk.rs, отпустят — ляжет в поле чата.
+let askTimer = 0, asking = false;
+bug.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  clearTimeout(askTimer);
+  askTimer = setTimeout(() => { asking = true; invoke('talk_ask', { down: true, mouse: e.pointerType === 'mouse' }); }, 300);
+});
+['pointerup', 'pointercancel'].forEach((type) => document.addEventListener(type, () => {
+  clearTimeout(askTimer);
+  if (asking) { asking = false; invoke('talk_ask', { down: false, mouse: false }); }
+}));
 // Снимок (или длинный текст) для Claude лежит в буфере: жучок машет и подсказывает Ctrl+V. Вставляет и отправляет он сам — Saar в сайт ничего не вводит.
 function hint(kind) {
   hintEl.innerHTML = `<kbd>Ctrl+V</kbd>${kind === 'paste-text' ? 'paste text' : 'paste the picture'} <span>· and ask</span>`;

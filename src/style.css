@@ -1299,6 +1299,7 @@ html.reduce-motion .in-scene *::before { animation: none; }
 .tk-row .tab:hover { color: var(--text); }
 .tk-fact { justify-content: flex-start; min-height: 112px; gap: 6px; }
 .tk-fact svg { color: var(--timer); }
+.tk-fact .bug, .tk-bug .bug { color: var(--claude); }
 .tk-fact b { font-weight: 600; font-size: 14px; }
 .tk-fact small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .tk-get { display: flex; flex-direction: column; gap: 9px; margin: 14px 4px 2px; color: var(--muted); }
