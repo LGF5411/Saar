@@ -31,7 +31,8 @@ pub type Answer = Result<Heard, String>;
 enum Job {
     /// Просто проснуться: клавишу нажали, а говорить только начинают.
     Wake,
-    Hear(Vec<f32>, Sender<Answer>),
+    /// Услышать; `true` — всё до слова, даже если придётся послушать ещё раз.
+    Hear(Vec<f32>, bool, Sender<Answer>),
 }
 
 struct Engine {
@@ -100,8 +101,8 @@ fn engine(dir: &std::path::Path, jobs: &Receiver<Job>, off: &Mutex<Option<Switch
                 }
             }
         };
-        if let Job::Hear(sound, back) = job {
-            let said = ears.as_mut().map_err(|e| e.clone()).and_then(|ears| ears.hear(&sound));
+        if let Job::Hear(sound, all, back) = job {
+            let said = ears.as_mut().map_err(|e| e.clone()).and_then(|ears| if all { ears.hear_all(&sound) } else { ears.hear(&sound) });
             let broken = said.is_err();
             let _ = back.send(said);
             if broken {
@@ -114,7 +115,14 @@ fn engine(dir: &std::path::Path, jobs: &Receiver<Job>, off: &Mutex<Option<Switch
 
 pub fn hear(app: &AppHandle, sound: Vec<f32>, gently: bool) -> Receiver<Answer> {
     let (back, answer) = channel();
-    give(app, Job::Hear(sound, back), gently);
+    give(app, Job::Hear(sound, false, back), gently);
+    answer
+}
+
+/// Договорённая фраза диктовки: в ней не должно пропасть ни слова.
+fn hear_all(app: &AppHandle, sound: Vec<f32>) -> Receiver<Answer> {
+    let (back, answer) = channel();
+    give(app, Job::Hear(sound, true, back), false);
     answer
 }
 
@@ -496,7 +504,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
                 heads.said.push(std::mem::take(&mut guess));
             } else {
                 let level = level(&phrase);
-                heads.waiting.push_back((hear(app, phrase, false), level));
+                heads.waiting.push_back((hear_all(app, phrase), level));
             }
             (asked, guessed) = (None, 0);
             guess.clear();
@@ -515,7 +523,7 @@ fn listen(app: &AppHandle, talk: &Talk) -> Result<Heads, String> {
         if let Some((answer, len, level, at)) = &asked {
             match answer.try_recv() {
                 Ok(Ok(heard)) => {
-                    (full, guess, guessed) = (heard.full(*len), heads.voice.sift(*level, heard.text), *len);
+                    (full, guess, guessed) = (heard.full(*len) && !heard.missed(), heads.voice.sift(*level, heard.text), *len);
                     guessing = at.elapsed() < Duration::from_millis(1200) || heads.said.is_empty();
                     asked = None;
                 }

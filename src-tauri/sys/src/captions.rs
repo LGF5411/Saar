@@ -262,7 +262,7 @@ mod tests {
     use super::*;
 
     fn heard(words: &[(i64, i64, &str)]) -> Heard {
-        Heard { text: String::new(), words: words.iter().map(|w| (w.0, w.1, w.2.to_string())).collect(), ms: 0 }
+        Heard { text: String::new(), words: words.iter().map(|w| (w.0, w.1, w.2.to_string())).collect(), ..Default::default() }
     }
 
     /// Когда начали говорить последнее договорённое.
