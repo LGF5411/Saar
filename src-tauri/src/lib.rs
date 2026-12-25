@@ -3091,6 +3091,26 @@ fn quick_open(app: &AppHandle) {
     let _ = app.emit("quick", ());
 }
 
+/// Взять свои клавиши: спрятать островок, Claude, строка. Ответ — все ли взяты: клавишу держит другая программа или прежний
+/// Saar, который ещё закрывается после смены языка, — тогда она вот-вот освободится, и стоит попробовать ещё раз.
+fn own_keys(app: &AppHandle) -> bool {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let keys = app.global_shortcut();
+    let mut all = true;
+    for (key, name) in [(HOTKEY, "hide"), (HOTKEY_CLAUDE, "claude"), (HOTKEY_QUICK, "quick")] {
+        if keys.is_registered(key) {
+            continue;
+        }
+        let ok = keys.register(key);
+        if key == HOTKEY_QUICK {
+            QUICK_HOTKEY.store(ok.is_ok(), Ordering::Relaxed);
+        }
+        selftest(format!("hotkey {name} {}", if ok.is_ok() { "ok".to_string() } else { format!("busy {:?}", ok.as_ref().err()) }));
+        all &= ok.is_ok();
+    }
+    all
+}
+
 /// Занята ли клавиша быстрой строки другой программой (для «Настроек»).
 #[tauri::command]
 fn quick_hotkey() -> bool {
@@ -4295,15 +4315,16 @@ pub fn run() {
                     }
                 })
                 .build();
-            if app.handle().plugin(plugin).is_ok() {
-                use tauri_plugin_global_shortcut::GlobalShortcutExt;
-                for (key, name) in [(HOTKEY, "hide"), (HOTKEY_CLAUDE, "claude"), (HOTKEY_QUICK, "quick")] {
-                    let ok = app.global_shortcut().register(key);
-                    if key == HOTKEY_QUICK {
-                        QUICK_HOTKEY.store(ok.is_ok(), Ordering::Relaxed);
+            if app.handle().plugin(plugin).is_ok() && !own_keys(app.handle()) {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    for secs in [1, 2, 4, 8] {
+                        std::thread::sleep(Duration::from_secs(secs));
+                        if own_keys(&handle) {
+                            return;
+                        }
                     }
-                    selftest(format!("hotkey {name} {}", if ok.is_ok() { "ok".to_string() } else { format!("busy {:?}", ok.err()) }));
-                }
+                });
             }
 
             let _ = tray(app);

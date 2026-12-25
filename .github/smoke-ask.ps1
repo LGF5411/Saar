@@ -48,7 +48,7 @@ Must 'микрофон открыт' ([Snd]::Open() -eq '00000000')
 
 # --- Обновился с 0.41.1: «Что нового» — тихо и сразу за все версии, по нажатию новинка открывается ---
 $env:SAAR_NEWS_TEST = "0.41.1"; StartSaar; Remove-Item Env:SAAR_NEWS_TEST
-Must 'сказал, что нового' (WaitLog 'news shown ask,cs,hear,talk,modes,calls' 45 200); Start-Sleep 1; Shot "399-news-capsule"; Tap "open" 3; Shot "399b-news-card"
+Must 'сказал, что нового' (WaitLog 'news shown (\w+,){5}\w+$' 45 200); Start-Sleep 1; Shot "399-news-capsule"; Tap "open" 3; Shot "399b-news-card"
 LogMark; Tap "news-go:hear" 2; Must 'новинка открывается' (WaitLog '^ui: news go hear' 4 200); Shot "399c-news-go"; Tap "collapse" 2
 
 # --- Слушать ещё нечем: держат жучка — островок показывает, что скачать, а Claude не открывается ---

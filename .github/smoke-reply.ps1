@@ -38,12 +38,13 @@ function Hold($what, $keys = $replyKeys, $shot = '') {
   } else { [Snd]::Play("$speech\$what.wav") | Out-Null }
   Start-Sleep -Milliseconds 150; Release $keys; Ended
 }
-# Перевод верный: сказанное расслышано, по-английски нет русских букв, а нужные слова есть.
-$need = @{ 'ru-1' = 'psychology', 'Aristotle'; 'ru-3' = 'graffiti', 'place'; 'ru-4' = 'pigs', 'mosquito', 'disease'; 'ru-5' = 'person', 'lying|lies', 'expression' }
+# Перевод верный: по-английски нет русских букв, а у каждого расслышанного слова из этих есть его английское. Распознавание порой ослышится
+# («комуров», «лжет для человека») — спрашивать за это с переводчика нечестно, поэтому смотрим на то, что он получил.
+$need = @{ 'психологи' = 'psycholog'; 'Аристотел' = 'Aristotle'; 'граффити' = 'graffiti'; 'это место' = 'this place'; 'свинь' = 'pig'; 'комар' = 'mosquito'; 'болезнь' = 'disease'; 'лж[её]т ли' = 'lying|lies'; 'микровыражени' = 'expression' }
 function Checked($what, $line, $typed = $null) {
-  $en = English $line; $right = Right $said[$what] (Spoken $line)
+  $en = English $line; $ru = Spoken $line; $right = Right $said[$what] $ru; $words = @($need.Keys | Where-Object { $ru -match $_ })
   Say "$what right=$right% $($line -replace ' text=.*', '') | $en"
-  Must "$what слышит" ($right -ge 80); Must "$what по-английски" ($en -and $en -notmatch '[а-яё]' -and -not ($need[$what] | Where-Object { $en -notmatch $_ }))
+  Must "$what слышит" ($right -ge 80); Must "$what по-английски" ($en -and $en -notmatch '[а-яё]' -and $words.Count -and -not ($words | Where-Object { $en -notmatch $need[$_] }))
   if ($null -ne $typed) { Must "$what напечатано слово в слово" ($typed.Trim() -ceq $en) }
 }
 if ([Snd]::Open() -ne '00000000') { Say "микрофон: $(MicRule 1) $(MicState)" }
