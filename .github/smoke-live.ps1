@@ -26,6 +26,7 @@ function Load($secs) {
 
 [M]::SetCursorPos(200, 700) | Out-Null
 if (-not (Test-Path shots\selftest.log)) { New-Item shots\selftest.log -ItemType File | Out-Null }
+$had = [bool](LastLog 'words get ready')      # переводчик уже скачала другая часть на этой машине: ждать нечего
 LogMark; $mkLive = $script:mark
 $p = Start-Process "src-tauri\target\release\saar.exe" -PassThru
 WaitLog 'ui: map' 40 | Out-Null; Start-Sleep 6
@@ -36,7 +37,7 @@ Film 'subs'
 AltSpace; Start-Sleep 3; Keys "live" 1; Shot "220-live-quick"; Keys "{ENTER}" 3; Full "221-live-choose"
 LogMark; Pull 20 440 980 590; Start-Sleep 2; Full "222-live-offer"
 Keys "{ENTER}" 1; Full "223-live-getting"
-Say "translator: $(WaitLog 'words get ready' 120) $(LastLog 'words get')"
+Say "translator: $(if ($had) { 'уже был' } else { WaitLog 'words get ready' 120 }) $(LastLog 'words get')"
 Say "on: $(WaitLog 'live on ' 10) $(LastLog 'live on ')"
 WaitLog 'ui: live shown' 40 | Out-Null; [M]::SetCursorPos(60, 700) | Out-Null; Start-Sleep 1
 foreach ($i in 1..4) { Full "224-live-subs-$i"; Start-Sleep -Milliseconds 1700 }
