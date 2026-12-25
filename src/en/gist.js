@@ -20,7 +20,8 @@ const gistFits = (m) => !!m && (GIST_SITES.test(m.app || '') ? !m.duration_ms ||
 
 /* ---------- начать и закончить ---------- */
 function gistGo() {
-  if (S.gist || !talkReady()) { S.gistView = null; go('gist'); setMode('open'); return; }
+  S.gistView = null;
+  if (S.gist || !talkReady()) { go('gist'); setMode('open'); return; }
   S.gistBad = S.gistThen = ''; S.gistTold = 0;
   used('gist');
   S.gist = { state: 'on', card: { id: 0, title: '', who: '', secs: 0, words: 0 }, tail: [] };
@@ -140,8 +141,8 @@ function gistText(paras, seek) {
 const gistParas = (text) => text.split('\n\n').map((p) => { const m = p.match(/^\[([\d:]+)\] ([\s\S]*)$/); return m ? [m[1], m[2]] : ['', p]; });
 function pageGist() {
   if (!talkReady()) return gistFirst();
+  if (S.gistView) return gistShow(S.gistView);      // открыли готовый текст — он, даже если пишется уже следующее видео
   if (S.gist) return gistNow();
-  if (S.gistView) return gistShow(S.gistView);
   if (!S.gists) { S.gists = []; gistsLoad(); }
   const m = S.media, video = gistFits(m);
   return `
@@ -177,7 +178,7 @@ const gistButtons = (id) => `<button class="cap claude grow" data-a="gist-ask" d
 function gistShow({ card, text }) {
   const b = (a, ic, label) => `<button class="tab" data-a="${a}" aria-label="${label}" title="${label}">${icon(ic, 17)}</button>`;
   return `
-    <div class="row gs-head">${b('gist-back', 'back', 'All notes')}<div class="grow"><div class="title">${esc(gistName(card))}</div><div class="sub">${esc([card.who, gistAgo(card.id), gistTime(card.secs), gistWords(card.words)].filter(Boolean).join(' · '))}</div></div>
+    <div class="row gs-head">${b('gist-back', 'back', S.gist ? 'Back' : 'All notes')}<div class="grow"><div class="title">${esc(gistName(card))}</div><div class="sub">${esc([card.who, gistAgo(card.id), gistTime(card.secs), gistWords(card.words)].filter(Boolean).join(' · '))}</div></div>
       ${b('gist-copy', S.gistDone === 'copy' ? 'check' : 'copy', 'Copy all the text')}${b('gist-file', 'file', 'Save as a file in Documents')}</div>
     <div class="scroll gs-text">${gistText(gistParas(text), card.title && S.media && S.media.title === card.title)}</div>
     <div class="buttons">${gistButtons(card.id)}${GIST_ASKS.slice(1).map(([kind, name]) => `<button class="cap" data-a="gist-ask" data-v="${kind}:${card.id}">${name}</button>`).join('')}</div>`;
