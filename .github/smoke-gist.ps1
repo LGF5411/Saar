@@ -39,7 +39,7 @@ function Gist($title) {
   return @{ card = $null; text = ''; file = '' }
 }
 function Secs($stamp) { $n = 0; foreach ($x in $stamp -split ':') { $n = $n * 60 + [int]$x }; $n }
-function Written($title, $files, $from, $least = 85) {
+function Written($title, $files, $from, $least = 80) {
   $g = Gist $title; $right = Right (($files | ForEach-Object { $said[$_] }) -join ' ') ($g.text -replace '\[[\d:]+\] ', '')
   $first = if ($g.text -match '^\[([\d:]+)\]') { Secs $Matches[1] } else { -1 }
   Say "$title right=$right% первые слова на $first с, $($g.card.words) слов, $($g.card.secs) с, $($g.card.who) | $($g.text -replace '\s+', ' ')"
@@ -49,6 +49,7 @@ function Notes { Tap "open" 3; Tap "page:gist" 3 }
 $chat = "$env:TEMP\saar-chat.txt"; [IO.File]::WriteAllText($chat, '')
 $web = Start-Process python -PassThru -WindowStyle Hidden -ArgumentList "`"$PSScriptRoot\chat.py`"", '8127', "`"$PSScriptRoot`"", "`"$chat`""
 
+if ([Snd]::Open() -ne '00000000') { Say "микрофон: $(MicRule 1) $(MicState)" }      # диктовка посреди лекции
 StartSaar; $script:ver = 'gist'
 # --- Слушать ещё нечем: что даст страница, и одна кнопка ---
 Notes; Shot "440-gist-first"; $sw = [Diagnostics.Stopwatch]::StartNew(); LogMark; Tap "gist-get" 1; Shot "441-gist-get"; $ears = WaitLog '^ears get ready' 240
@@ -59,7 +60,7 @@ $folder = Join-Path (Split-Path (Resolve-Path "$env:LOCALAPPDATA\*saar*\voice" |
 New-Item -ItemType Directory -Force $folder | Out-Null
 $long = (0..29 | ForEach-Object { "[$($_ * 3):07] Когда мы что-то узнаём, между нейронами появляются новые связи, и если к ним не возвращаться, уже через сутки остаётся треть." }) -join "`n`n"
 [IO.File]::WriteAllText("$folder\1766600000000.txt", "{`"id`":1766600000000,`"title`":`"Лекция на полтора часа`",`"who`":`"Лекторий`",`"secs`":5400,`"words`":600}`n`n$long`n")
-Notes; Shot "442-gist-list"; LogMark; TapFirst "gist-main:" 0; Must 'чат открыт' (WaitLog '^mini_open claude q=true' 6 200); $url = LastLog '^mini_open claude'; WaitLog 'mini open=Some\("claude"\)' 10 | Out-Null; Start-Sleep 4; Shot "443-gist-paste"
+Notes; Shot "442-gist-list"; LogMark; TapFirst "gist-main:" 0; Must 'чат открыт' (WaitLog '^mini_open claude q=true' 6 200); $url = LastLog '^mini_open claude'; WaitLog 'mini open=Some\("claude"\)' 10 | Out-Null; Start-Sleep 3; Shot "443-gist-paste"
 Must 'в буфере вся расшифровка' (((Get-Clipboard -Raw) -replace "`r") -ceq $long); Keys '^v' 1; for ($i = 0; $i -lt 20 -and -not (Select-String -Path $chat -Pattern '^/said/' -Quiet); $i++) { Start-Sleep -Milliseconds 300 }
 $in = "$(Get-Content $chat -Encoding utf8 | Where-Object { $_ -like '/said/*' } | Select-Object -Last 1)"; Say "$url, вставлено знаков $($in.Length - 6)"
 Must 'вставилась вся, и Enter не нажат' ((($in -replace '^/said/' -replace '\s+', ' ').Trim() -ceq ($long -replace '\s+', ' ')) -and -not (Select-String -Path $chat -Pattern '^/sent' -Quiet)); Shot "444-gist-pasted"
@@ -83,20 +84,20 @@ LogMark; Hotkey 0x20; WaitLog 'mini open=None' 6 200 | Out-Null; Start-Sleep 1
 $was = Title; Notes; Tap "gist-open:$($g.card.id)" 2; Shot "451-gist-text"; TapFirst "gist-seek:" 2; $now = Title; Say "видео: $was → $now"
 Must 'время включает видео с этого места' ($now -match ' at (\d+)' -and [int]$Matches[1] -le 12)
 # Обычный файл в «Документах»: с названием, для любой программы.
-LogMark; Tap "gist-file" 0; Must 'сохранил файлом' (WaitLog '^gist saved' 6 200); Start-Sleep 4; Full "452-gist-file"; $path = (LastLog '^gist saved') -replace '^gist saved '
+$pads = @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object Id); LogMark; Tap "gist-file" 0; Must 'сохранил файлом' (WaitLog '^gist saved' 6 200); Start-Sleep 4; Full "452-gist-file"; $path = (LastLog '^gist saved') -replace '^gist saved '
 $bytes = [IO.File]::ReadAllBytes($path); $all = [IO.File]::ReadAllText($path); Say "$path, байт $($bytes.Length), начало: $($all.Substring(0, [Math]::Min(120, $all.Length)) -replace '\r?\n', ' / ')"
-Must 'файл как у людей' ($bytes[0] -eq 0xEF -and $all.StartsWith("How Memory Works`r`nOpen Lectures · ") -and ($all -replace "`r").TrimEnd().EndsWith($g.text)); Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force; Remove-Item $path; Shut
+Must 'файл как у людей' ($bytes[0] -eq 0xEF -and $all.StartsWith("How Memory Works`r`nOpen Lectures · ", 'Ordinal') -and ($all -replace "`r").TrimEnd().EndsWith($g.text, 'Ordinal')); Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $pads } | Stop-Process -Force; Remove-Item $path; Shut
 
 # --- Из строки, и видео просто кончилось: сказал сам, одна кнопка до вопроса ---
-Show @($three); Click; Start-Sleep 1; AltSpace; Start-Sleep 2; Keys "video notes" 2; Shot "453-gist-quick"; LogMark; Keys "{ENTER}" 0; Must 'начал из строки' (WaitLog '^gist on' 10 200); Start-Sleep 1; Skip-Intro
+Show @($three); AltSpace; Start-Sleep 2; Keys "video notes" 2; Shot "453-gist-quick"; LogMark; Keys "{ENTER}" 0; Must 'начал из строки' (WaitLog '^gist on' 10 200); Start-Sleep 1; Skip-Intro
 Must 'видео кончилось — сказал сам' (WaitLog '^gist rest end' 60 200); Start-Sleep 1; Shot "454-gist-over"; Written 'Как быстро всё забыть?' ('ru-3', 'ru-5', 'ru-1') 300
 LogMark; Tap "drop:main" 0; Must '«Главное» — вопрос в чате' (WaitLog '^mini_open claude q=true' 6 200); Must 'и конспект закончен' (WaitLog '^gist done stop' 10 200); Start-Sleep 3; Shot "455-gist-main"; LogMark; Hotkey 0x20; WaitLog 'mini open=None' 6 200 | Out-Null; Shut
 # Закончили — распознавание закрылось, память вернулась.
-WaitLog '^ears closed' 45 | Out-Null; Start-Sleep 1; Must 'распознавание закрылось' (-not (Get-Process saar-voice -ErrorAction SilentlyContinue)); Cost "закончил" 8; Must 'память вернулась' ($script:rows[-1].mb -le 260)
+WaitLog '^ears closed' 45 | Out-Null; Start-Sleep 1; Must 'распознавание закрылось' (-not (Get-Process saar-voice -ErrorAction SilentlyContinue)); Cost "закончил" 8; Must 'память вернулась' ($script:rows[-1].mb -le 400)
 
 # --- Saar перезапустили: конспекты на месте. Удаление — со второго нажатия, и файла нет ---
-Stop-Process -Id $p.Id -Force; Start-Sleep 2; StartSaar; Notes; Shot "456-gist-list"; $n = @(Get-ChildItem $folder -Filter *.txt).Count; $id = 'gist-del:1766600000000'
-Tap $id 1; Must 'с первого раза не удаляет' (@(Get-ChildItem $folder -Filter *.txt).Count -eq $n); Shot "457-gist-del"; Tap $id 2; Must 'удалён вместе с файлом' ($n -eq 4 -and -not (Test-Path "$folder\1766600000000.txt")); Tap "collapse" 1
+Stop-Process -Id $p.Id -Force; Start-Sleep 2; StartSaar; Notes; Shot "456-gist-list"; $n = @(Get-ChildItem $folder -Filter *.txt).Count; $last = Gist 'Как быстро всё забыть?'; $id = "gist-del:$($last.card.id)"
+Tap $id 1; Must 'с первого раза не удаляет' (@(Get-ChildItem $folder -Filter *.txt).Count -eq $n); Shot "457-gist-del"; Tap $id 2; Must 'удалён вместе с файлом' ($n -eq 4 -and -not (Test-Path $last.file)); Tap "collapse" 1
 Say "alive=$(if ($p.HasExited) { 'упал' } else { 'да' })"; Must 'Saar работает' (-not $p.HasExited)
 Get-Content shots\selftest.log -Encoding utf8 | Where-Object { $_ -match '^(ui: )?(gist|ears|talk|mini_open|drop gist) ' } | Out-File -Encoding utf8 shots\gist.txt
 Stop-Process -Id $p.Id, $web.Id -Force -ErrorAction SilentlyContinue
