@@ -42,6 +42,8 @@ module.exports = ({ open, check }) => {
       await video(p, { title: 'Midnight City', artist: 'M83', duration_ms: 243000 }); await wait(p, 200); check('у песни в браузере — нет', !(await button()), await button());
       await video(p, { app: 'Spotify.exe', duration_ms: 420000 }); await wait(p, 200); check('у песни в плеере — нет', !(await button()));
       await video(p, { app: 'Spotify.exe', duration_ms: 3000000 }); await wait(p, 200); check('у подкаста — есть', (await button()) === 'Конспект');
+      await video(p, { app: '', duration_ms: 243000 }); await wait(p, 200); check('песня без имени плеера — нет', !(await button()));
+      await video(p, { app: '', duration_ms: 420000 }); await wait(p, 200); check('Windows 10 не сказала, чей плеер, — как в браузере', (await button()) === 'Конспект');
       await video(p, { app: '308046B0AF4A39CB', duration_ms: 0 }); await wait(p, 200); check('прямой эфир в Firefox — есть', (await button()) === 'Конспект');
       await p.click('[data-a="gist-go"]'); await wait(p, 400); await say(p, 'on', '', 88); await media(); await wait(p, 500); check('пишется — слова и дорога к странице', /88 слов/.test(await p.text('[data-a="page"][data-v="gist"].on')), await card(p));
       const n = await world({ ears: { ready: false } }); await video(n); await n.w(() => { S.current = 'media'; go('act'); setMode('open'); }); await wait(n, 500); await n.click('[data-a="gist-go"]'); await wait(n, 400); check('слушать нечем — рассказ, что скачать', /конспект напишу я/.test(await card(n)) && !(await calls(n, 'gist_start')).length);

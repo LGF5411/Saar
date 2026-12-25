@@ -16,7 +16,8 @@ const gistName = (c) => c.title || `Notes, ${clock(new Date(c.id))}`;
 // Видео кончилось, и об этом уже сказано: второй кружок с тем же самым ни к чему.
 const gistSeen = () => !!S.gist && !(S.gist.state === 'rest' && S.notices.some((n) => n.key === 'gist'));
 // Похоже на лекцию, подкаст или фильм, а не на песню: в браузере — от пяти минут или прямой эфир, в плеере — от двадцати.
-const gistFits = (m) => !!m && (GIST_SITES.test(m.app || '') ? !m.duration_ms || m.duration_ms >= GIST_LONG : m.duration_ms >= 4 * GIST_LONG);
+// Windows 10 не всегда говорит, чей это плеер (Edge там без имени), — тогда считаем его браузером.
+const gistFits = (m) => !!m && (!m.app || GIST_SITES.test(m.app) ? !m.duration_ms || m.duration_ms >= GIST_LONG : m.duration_ms >= 4 * GIST_LONG);
 
 /* ---------- начать и закончить ---------- */
 function gistGo() {

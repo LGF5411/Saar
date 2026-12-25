@@ -3981,6 +3981,7 @@ function go(page, keep) {
   if (page === 'free') { used('free'); if (T && Date.now() - Math.max(S.free.at, freeAskAt) > 20 * 60e3) loadFree('page'); }
   if (page === 'phone') telEnter();
   if (page === 'cs') { S.csErr = ''; csLoad(); }
+  if (page === 'gist' && S.gists) gistsLoad();      // конспекты — обычные файлы: их могли удалить или вернуть и без Saar
   if (page === 'places') { S.pl.msg = S.pl.fresh = null; setTimeout(plLook, 0); } else plClose();
   if (page === 'weather' && !(S.weather && Date.now() - S.weather.stamp < 20 * 60e3)) loadWeather();
   if (page === 'day') { loadDays(); if (S.day) store.set('dayOpen', S.day.date); }

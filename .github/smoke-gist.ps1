@@ -17,16 +17,19 @@ function Lecture($name, $before, $files, $after) {
   foreach ($f in $files) { $b = [IO.File]::ReadAllBytes("$speech\$f.wav"); $all.Write($b, 44, $b.Length - 44) }
   $all.SetLength($all.Length + 32000 * $after); Write-Wav $name $all.ToArray()
 }
-Lecture 'lecture-1' 300 $ru 0; Lecture 'lecture-2' 0 ($en + $en) 250; Lecture 'lecture-3' 300 ('ru-3', 'ru-5', 'ru-1') 0
-$one = @{ file = 'lecture-1'; title = 'Как устроена память'; who = 'Лекторий'; from = 300 }; $two = @{ file = 'lecture-2'; title = 'How Memory Works'; who = 'Open Lectures'; from = 0 }
-$three = @{ file = 'lecture-3'; title = 'Как быстро всё забыть?'; who = 'Лекторий'; from = 300 }
+Lecture 'lecture-1' 300 $ru 0; $two = $en + $en + $en[0..2]; Lecture 'lecture-2' 0 $two 235; Lecture 'lecture-3' 300 ('ru-3', 'ru-5', 'ru-1') 0
+$first = @{ file = 'lecture-1'; title = 'Как устроена память'; who = 'Лекторий'; from = 300 }; $second = @{ file = 'lecture-2'; title = 'How Memory Works'; who = 'Open Lectures'; from = 0 }
+$third = @{ file = 'lecture-3'; title = 'Как быстро всё забыть?'; who = 'Лекторий'; from = 300 }
 function Show($list, $more = '') {
   $url = "file:///" + ("$PSScriptRoot\lecture.html" -replace '\\', '/') + "?dir=file:///$($speech -replace '\\', '/')&list=$([Uri]::EscapeDataString((ConvertTo-Json @($list) -Compress)))$more"
   Start-Process $edge -ArgumentList '--no-first-run', '--no-default-browser-check', "--user-data-dir=$env:TEMP\saar-edge-gist", '--autoplay-policy=no-user-gesture-required', '--window-position=0,0', '--window-size=1000,740', "`"$url`""
   for ($i = 0; $i -lt 60 -and (Title) -notmatch ' at \d'; $i++) { Start-Sleep -Milliseconds 500 }
   Must 'страница с лекцией' ((Title) -match ' at \d'); Start-Sleep 2
 }
-function Title { Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Saar lecture*' } | Select-Object -First 1 -ExpandProperty MainWindowTitle }
+# Окна ещё нет — пустая строка, а не «ничего»: «ничего» -notmatch отвечает не «да», а пустотой, и ожидание кончалось сразу.
+function Title { "$(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Saar lecture*' } | Select-Object -First 1 -ExpandProperty MainWindowTitle)" }
+# То же сочетание клавиш чат и открывает, поэтому нажимать его, только когда он открыт.
+function Chat-Off { if ((LastLog '^mini open=') -like 'mini open=Some*') { LogMark; Hotkey 0x20; WaitLog 'mini open=None' 6 200 | Out-Null }; Start-Sleep 1 }
 function Shut { Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
 function Off-Side { [M]::SetCursorPos(60, 600) | Out-Null }
 function Skip-Intro { [M]::SetCursorPos(500, 560) | Out-Null; Start-Sleep -Milliseconds 300; Click; Off-Side }
@@ -64,21 +67,23 @@ Notes; Shot "442-gist-list"; LogMark; TapFirst "gist-main:" 0; Must 'чат от
 Must 'в буфере вся расшифровка' (((Get-Clipboard -Raw) -replace "`r") -ceq $long); Keys '^v' 1; for ($i = 0; $i -lt 20 -and -not (Select-String -Path $chat -Pattern '^/said/' -Quiet); $i++) { Start-Sleep -Milliseconds 300 }
 $in = "$(Get-Content $chat -Encoding utf8 | Where-Object { $_ -like '/said/*' } | Select-Object -Last 1)"; Say "$url, вставлено знаков $($in.Length - 6)"
 Must 'вставилась вся, и Enter не нажат' ((($in -replace '^/said/' -replace '\s+', ' ').Trim() -ceq ($long -replace '\s+', ' ')) -and -not (Select-String -Path $chat -Pattern '^/sent' -Quiet)); Shot "444-gist-pasted"
-LogMark; Hotkey 0x20; WaitLog 'mini open=None' 6 200 | Out-Null; Start-Sleep 1
+Chat-Off
 
 # --- Лекция в браузере: кнопка в плеере, перемотали вступление, смотрят на весь экран ---
-Show @($one, $two) '&full=1'; Tap "open" 3; Tap "tab:media" 2; Shot "445-gist-player"; LogMark; Tap "gist-go" 1; Must 'слушает' (WaitLog '^gist on' 15 200); Shot "446-gist-on"
+Show @($first, $second) '&full=1'; Tap "open" 3; Tap "tab:media" 2; Shot "445-gist-player"; LogMark; Tap "gist-go" 1; Must 'слушает' (WaitLog '^gist on' 15 200); Shot "446-gist-on"
 Skip-Intro; Must 'видео на весь экран' (WaitLog '^fullscreen exe=msedge' 10 200); Start-Sleep 14; Cost "пишет, видео на весь экран" 12; Full "447-gist-film"; Must 'память' ($script:rows[-1].mb -le 700)
 Must 'слова идут' (LastLog "^gist on  words=[1-9]"); Must 'название видео' ((LastLog '^gist on') -like '*title=Как устроена память*')
 # Началось следующее видео — через сорок пять секунд ясно, что это не реклама: прежний конспект готов, пишется новый.
 Must 'следующее видео — новый конспект' (WaitLog '^gist done next' 110); Written 'Как устроена память' $ru 300; Must 'пишется новый' (WaitLog '^gist on .*title=How Memory Works' 5 200)
 LogMark; Keys '{ESC}' 0; Must 'свернули видео — кнопки' (WaitLog '^ui: drop gist acts=main,open' 8 200); Start-Sleep 1; Shot "448-gist-offer"
+# «Открыть текст» — прежнего видео, хотя пишется уже новое; назад — к новому.
+Tap "drop:open" 2; Shot "458-gist-first-text"; Tap "gist-back" 1; Shot "459-gist-second"; Tap "collapse" 1
 # Диктуют посреди лекции: слух сейчас нужнее им, а конспект потом догонит.
 $ctrlAltD = 0x11, 0x12, 0x44; LogMark; foreach ($k in $ctrlAltD) { [M]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; Start-Sleep 5; foreach ($k in 0x44, 0x12, 0x11) { [M]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
 WaitLog '^talk (done|off)' 30 200 | Out-Null; Say "диктовка посреди лекции: $(LastLog '^talk (done|off)')"; Must 'диктовка работает и посреди лекции' ((LastLog '^talk (done|off)') -match '^talk done'); Start-Sleep 5
 Notes; Shot "449-gist-now"; LogMark; Tap "gist-end" 0; Must 'дописал последние слова' (WaitLog '^gist done stop' 25 200); Must 'вопрос в чате' (WaitLog '^mini_open claude q=true' 6 200); $url = LastLog '^mini_open claude'; Start-Sleep 4; Shot "450-gist-asked"
-$g = Gist 'How Memory Works'; Written 'How Memory Works' ($en + $en) 0 70; Say "$url"; Must 'короткий текст — прямо в вопросе' ($url -match 'len=(\d+)' -and [int]$Matches[1] -gt $g.text.Length)
-LogMark; Hotkey 0x20; WaitLog 'mini open=None' 6 200 | Out-Null; Start-Sleep 1
+$g = Gist 'How Memory Works'; Written 'How Memory Works' $two 0 70; Say "$url"; Must 'короткий текст — прямо в вопросе' ($url -match 'len=(\d+)' -and [int]$Matches[1] -gt $g.text.Length)
+Chat-Off
 
 # --- Время в тексте: то же видео ещё открыто — нажал, и оно встало на это место ---
 $was = Title; Notes; Tap "gist-open:$($g.card.id)" 2; Shot "451-gist-text"; TapFirst "gist-seek:" 2; $now = Title; Say "видео: $was → $now"
@@ -89,9 +94,9 @@ $bytes = [IO.File]::ReadAllBytes($path); $all = [IO.File]::ReadAllText($path); S
 Must 'файл как у людей' ($bytes[0] -eq 0xEF -and $all.StartsWith("How Memory Works`r`nOpen Lectures · ", 'Ordinal') -and ($all -replace "`r").TrimEnd().EndsWith($g.text, 'Ordinal')); Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $pads } | Stop-Process -Force; Remove-Item $path; Shut
 
 # --- Из строки, и видео просто кончилось: сказал сам, одна кнопка до вопроса ---
-Show @($three); AltSpace; Start-Sleep 2; Keys "video notes" 2; Shot "453-gist-quick"; LogMark; Keys "{ENTER}" 0; Must 'начал из строки' (WaitLog '^gist on' 10 200); Start-Sleep 1; Skip-Intro
+Show @($third); AltSpace; Start-Sleep 2; Keys "video notes" 2; Shot "453-gist-quick"; LogMark; Keys "{ENTER}" 0; Must 'начал из строки' (WaitLog '^gist on' 10 200); Start-Sleep 1; Skip-Intro
 Must 'видео кончилось — сказал сам' (WaitLog '^gist rest end' 60 200); Start-Sleep 1; Shot "454-gist-over"; Written 'Как быстро всё забыть?' ('ru-3', 'ru-5', 'ru-1') 300
-LogMark; Tap "drop:main" 0; Must '«Главное» — вопрос в чате' (WaitLog '^mini_open claude q=true' 6 200); Must 'и конспект закончен' (WaitLog '^gist done stop' 10 200); Start-Sleep 3; Shot "455-gist-main"; LogMark; Hotkey 0x20; WaitLog 'mini open=None' 6 200 | Out-Null; Shut
+LogMark; Tap "drop:main" 0; Must '«Главное» — вопрос в чате' (WaitLog '^mini_open claude q=true' 6 200); Must 'и конспект закончен' (WaitLog '^gist done stop' 10 200); Start-Sleep 3; Shot "455-gist-main"; Chat-Off; Shut
 # Закончили — распознавание закрылось, память вернулась.
 WaitLog '^ears closed' 45 | Out-Null; Start-Sleep 1; Must 'распознавание закрылось' (-not (Get-Process saar-voice -ErrorAction SilentlyContinue)); Cost "закончил" 8; Must 'память вернулась' ($script:rows[-1].mb -le 400)
 
