@@ -1316,6 +1316,15 @@ html.reduce-motion .in-scene *::before { animation: none; }
 .sb-no { margin-top: auto; padding: 12px 0; color: var(--alarm); font-size: 12.5px; }
 .tiles:has(.sb-way) + .set, .tiles:has(.sb-way) ~ .tk-get + .set { margin-top: 10px; }
 
+/* ---------- «Что нового» (0.47) ---------- */
+.nws { margin-top: 14px; }
+.nw { flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; min-height: 92px; padding: 14px 16px; }
+.nw i { flex: none; width: 48px; height: 48px; border-radius: 17px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); }
+.nw span { min-width: 0; }
+.nw b { display: block; font: 600 14.5px/1.25 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+.nw small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.4; text-wrap: pretty; }
+.nws:has(.nw:last-child:nth-child(odd)) .nw:first-child { grid-column: span 2; }      /* нечётное число — самая новая во всю ширину */
+
 /* ---------- матчи CS2 (0.46) ---------- */
 .cs-big { flex: none; font: 600 34px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .cs-facts { margin: 10px 0 4px; }

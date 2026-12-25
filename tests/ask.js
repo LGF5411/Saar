@@ -25,6 +25,8 @@ module.exports = ({ open, check }) => {
       check('держит — Saar слушает', JSON.stringify(await calls(p, 'talk_ask')) === '[{"down":true,"mouse":true}]' && (await mood(p)) === 'listen', [await calls(p, 'talk_ask'), await mood(p)]);
       await say(p, 'on', { free: false, page: false }); await wait(p, 900);
       check('видно, что будет', /Слушаю · отпусти, и спрошу Claude/.test(await cap(p)), await cap(p));
+      // Капсула ещё тянется под слова: мерить, когда ширина перестала меняться.
+      await p.w(async () => { for (let last = -1, n = 0; n < 40; n++) { const now = $('#island').getBoundingClientRect().width; if (now === last) return; last = now; await new Promise((r) => setTimeout(r, 120)); } });
       const fits = await p.w(() => { const t = $('#compact .c-label'); return [t.scrollWidth, t.clientWidth]; }); check('слова помещаются', fits[0] <= fits[1] + 1, fits);
       let now = await at(p, '#buddy'); check('жучок остался под пальцем', Math.abs(now[0] - was[0]) < 1 && Math.abs(now[1] - was[1]) < 1, [was, now]);
       await p.shot('ask-listen', [130, 0, 560, 70]);

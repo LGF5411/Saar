@@ -1,5 +1,5 @@
 /* Матчи CS2 (0.46): игра сама рассказывает Saar счёт и начало раундов — это её собственный способ (Game State Integration), в неё
-   ничего не внедряется. Приём и подсчёт — src-tauri/src/cs.rs. Здесь — островок: свернул игру — в капсуле счёт, начинается раунд —
+   ничего не внедряется. Приём и подсчёт — src-tauri/src/cs.rs. Здесь — островок: игра свёрнута — в капсуле счёт, начинается раунд —
    зову, и страница «Матчи CS2». Матчи лежат только на этом ПК. */
 const CS_LAST = 20;              // по стольким матчам сводка
 const CS_NONE = { found: false, on: false, restart: false, play: { on: false }, matches: [] };
@@ -33,7 +33,7 @@ function csEvent(p) {
   S.cs = { ...S.cs, on: true, restart: false, play: now };
   if (now.step === 'freeze' && was.step !== 'freeze') S.csFroze = Date.now();
   if (now.front || (was.on && !now.on)) csHush();      // вернулся в игру или матч кончился — прежний зов ни к чему
-  else if (now.on && (was.front || !was.on)) { if (S.mode !== 'open') S.current = 'cs'; flow(1200); }      // свернул игру — счёт впереди
+  else if (now.on && (was.front || !was.on)) { if (S.mode !== 'open') S.current = 'cs'; flow(1200); }      // игру свернули — счёт впереди
   if (events.includes('done')) csLoad();      // матч уже в истории
   const what = ['done', 'round', 'map'].find((e) => events.includes(e));
   if (what) csCall(what); else if (events.includes('go')) csGo();
@@ -106,7 +106,7 @@ function csJoin() {
   const c = S.cs, bad = { game: 'Папку игры не нашёл: она стоит в Steam на этом ПК?', port: 'Адреса на этом ПК заняты другими программами. Перезагрузи ПК и попробуй ещё раз' }[S.csErr] || S.csErr;
   const fact = (ic, name, text) => `<div class="set">${icon(ic, 18)}<span class="grow">${name}<small>${text}</small></span></div>`;
   return `<div class="row"><div class="art">${icon('target', 26)}</div><div class="grow"><div class="title">Матчи CS2</div><div class="sub wrap">${c.found ? 'Игра сама умеет рассказывать счёт и начало раундов, нужно только разрешить' : 'CS2 на этом ПК не нашёл. Поставишь её в Steam — здесь появится кнопка «Подключить»'}</div></div></div>
-    <div class="cs-facts">${fact('bell', 'Зову к началу раунда', 'свернул игру — скажу, когда все снова закупаются, рядом кнопка «Открыть»')}
+    <div class="cs-facts">${fact('bell', 'Зову к началу раунда', 'свернёшь игру — скажу, когда все снова закупаются, рядом кнопка «Открыть»')}
     ${fact('trophy', 'Помню матчи', 'счёт, раунды, убийства и смерти, лучшая карта; лежат только на этом ПК')}
     ${fact('lock', 'В игру не лезу', 'это способ самой Valve: в папке настроек CS2 появится один текстовый файл')}</div>
     ${bad ? `<div class="hint pad bad">${icon('info', 13)}${esc(bad)}</div>` : ''}

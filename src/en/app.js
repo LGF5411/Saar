@@ -31,9 +31,9 @@ const GROUPS = [
   ['sys', 'cpu', 'System', [['pc', 'cpu', 'PC'], ['control', 'sliders', 'Controls'], ['game', 'gamepad', 'Game'], ['scenes', 'wand', 'Scenes']]],
 ];
 // Страницы без своей подвкладки подсвечивают ту, из которой в них попадают.
-const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home', checkup: 'game', play: 'game', cs: 'game', report: 'settings' };
+const PAGE_AS = { city: 'weather', add: 'home', qr: 'clip', fresh: 'clip', free: 'game', ny: 'home', checkup: 'game', play: 'game', cs: 'game', report: 'settings', news: 'settings' };
 const groupOf = (page) => GROUPS.find((g) => g[3].some((x) => x[0] === (PAGE_AS[page] || page))) || null;
-const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, tel: 316, call: 132, live: 236, claude: 416, talk: 320, talking: 416, cs: 316 };
+const WIDTH = { idle: 178, idleWeather: 226, idleNy: 276, timer: 272, alarm: 304, media: 316, system: 292, mini: 262, notice: 316, rec: 252, dl: 316, tel: 316, call: 132, live: 236, claude: 416, talk: 320, talking: 416, asking: 344, cs: 316 };
 const PRESETS = [5, 10, 15, 25, 45, 60];
 const CLAUDE = { id: 'claude', url: 'https://claude.ai/new', name: 'Claude' };
 // Сервисы, которые удобно держать в мини-окне (предлагаются при добавлении в док).
@@ -739,7 +739,7 @@ function quickTry(raw, again) {
     const v = Math.min(100, Number(m[1]));
     return { kind: 'vol', ic: 'volume', text: `Volume: ${v}%`, hint: 'Enter — set', v };
   }
-  const mix = mixQuick(t) || hearQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t) || introQuick(t) || modeQuick(t) || talkQuick(t) || csQuick(t);
+  const mix = mixQuick(t) || hearQuick(t) || liveQuick(t) || coachQuick(t) || placesQuick(t) || introQuick(t) || modeQuick(t) || talkQuick(t) || csQuick(t) || newsQuick(t);
   if (mix) return mix;
   if ((m = t.match(/^(?:перерыв|перерва|break)(?:\s+(?:for\s+)?(\d{1,2})\s*(?:мин\S*|хв\S*|m|min\S*)?)?$/i))) {
     const min = Math.max(1, Math.min(60, Number(m[1] || 5)));
@@ -838,6 +838,7 @@ function quickRun() {
   // Открыла страницу — она остаётся, пока он не нажмёт Esc или другое окно (как сама строка).
   if (q.kind === 'intro') { if (el) el.value = ''; S.quick = null; quickSession = false; typing(false); actions['intro-start'](); return true; }
   if (q.kind === 'lang') { if (el) el.value = ''; S.quick = null; go('settings', true); return true; }
+  if (q.kind === 'news') { if (el) el.value = ''; S.quick = null; go('news'); return true; }
   if (['free', 'ny', 'phone', 'checkup', 'play', 'report', 'talk', 'cs'].includes(q.kind)) { if (el) el.value = ''; S.quick = null; go(q.kind, true); return true; }
   if (q.kind === 'app') { launchStart(q.app); return true; }
   return false;
@@ -3072,7 +3073,7 @@ function gooMode(mode) {
 }
 
 /* ---------- отрисовка ---------- */
-let lastSig = '', lastFace = '', lastPageKey = '';
+let lastSig = '', lastFace = '', lastPageKey = '', compactShown = '', bubbleShown = '';
 const glows = {};       // где стояла подсветка вкладок в прошлый раз: ряд сверху и подвкладки каждого дела
 function pageOf(cur) {
   // Какая страница карточки показана: выбранная, иначе текущая задача, иначе «дом».
@@ -3157,7 +3158,9 @@ function render() {
     // Поле, в котором сейчас печатают, переживает пересборку: текст, курсор и фокус возвращаются.
     const field = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) ? document.activeElement : null;
     const typed = field && { id: field.id, value: field.value, at: field.selectionStart };
-    compact.innerHTML = compactHTML(cur);
+    // Слова в капсуле те же — разметка остаётся: пересобранные всплывали бы заново при любой перемене, хоть раз в минуту.
+    const face = compactHTML(cur), side = bubbleHTML(S.side);
+    if (face !== compactShown) { compact.innerHTML = face; compactShown = face; }
     // Свёрнутой карточки не видно: не собираем её заново при каждой перемене (cardRest опустошит её, когда погаснет).
     if (S.mode === 'open') card.innerHTML = cardHTML(list, cur, page);
     Beat.wake();
@@ -3166,7 +3169,7 @@ function render() {
     const again = typed && typed.id && document.getElementById(typed.id);
     if (again) { again.value = typed.value; again.focus(); try { again.setSelectionRange(typed.at, typed.at); } catch {} }
     if (again && typed.id === 'ask') { askShow(); card.querySelector('.calc').classList.add('still'); card.querySelector('.qfiles').classList.remove('fresh'); }      // и плашка под строкой — на месте, без нового появления
-    bubble.innerHTML = bubbleHTML(S.side);
+    if (side !== bubbleShown) { bubble.innerHTML = side; bubbleShown = side; }
     bubble.dataset.a = S.kind === 'mini' ? 'open' : 'next';
     // Кнопки капли пересобираются, только когда меняются сами (иначе они каждый раз заново «выпадали» бы).
     // Ушедшая капля держит прежние кнопки, пока втягивается обратно.
@@ -3264,6 +3267,8 @@ function compactHTML(cur) {
     ic = icon(S.mic.muted ? 'micoff' : 'mic'); label = ''; val = '<span data-b="callt"></span>';
   } else if (cur.kind === 'notice' && cur.n.key === 'intro') {
     ic = bugIcon(18, 'hello'); label = esc(cur.n.title); val = icon('chev', 16);
+  } else if (cur.kind === 'notice' && cur.n.key === 'news') {
+    [ic, label, val] = newsCapsule(cur.n);
   } else if (cur.kind === 'notice' && cur.n.key === 'hint') {
     ic = bugIcon(18, 'curious'); label = esc(cur.n.title); val = icon('info', 16);
   } else if (cur.kind === 'notice' && cur.n.key === 'claude') {
@@ -3360,6 +3365,7 @@ function pageAct(cur) {
   if (cur.kind === 'notice' && cur.n.key === 'claude') return pageCalls();
   if (cur.kind === 'notice' && cur.n.key === 'game-over') return pageGameOver(cur);
   if (cur.kind === 'notice' && cur.n.key === 'hint') return pageHint(cur);
+  if (cur.kind === 'notice' && cur.n.key === 'news') return pageNews(cur);
   if (cur.kind === 'notice' && cur.n.key === 'free') return pageFree();
   if (cur.kind === 'notice' && cur.n.key === 'checkup') return pageCheckup();
   if (cur.kind === 'notice' && cur.n.key === 'play') return pagePlay();
@@ -3613,7 +3619,7 @@ function trKeys() {
 function pageSettings() {
   const key = (k) => `<kbd>${k}</kbd>`;
   return `
-    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}${S.ownMb ? ` · uses ${S.ownMb} MB of memory${S.mini.id ? ' including the site window' : ''}${S.idle.calm ? `, ${S.idle.calm[0]} when idle` : ''}` : ''}</small></span>${updButton(false)}${updBar()}</div>
+    <div class="set upd">${icon('download', 18)}<span class="grow">Saar ${esc(S.version)}<small>${esc(updStatus())}${S.ownMb ? ` · uses ${S.ownMb} MB of memory${S.mini.id ? ' including the site window' : ''}${S.idle.calm ? `, ${S.idle.calm[0]} when idle` : ''}` : ''}</small></span><button class="cap small" data-a="page" data-v="news">${icon('spark', 14)}What's new</button>${updButton(false)}${updBar()}</div>
     <div class="set">${icon('power', 18)}<span class="grow">Start with Windows</span><button class="switch ${S.auto ? 'on' : ''}" data-a="auto" role="switch" aria-checked="${!!S.auto}" aria-label="Start with Windows"><i></i></button></div>
     ${introSets()}
     <div class="set">${icon('keyboard', 18)}<span class="grow">Hide or show the island<small>or with the mouse wheel over the island: up to hide, down to expand</small></span>${key('Ctrl')}${key('Shift')}${key('Space')}</div>
@@ -3741,7 +3747,7 @@ function cardHTML(list, cur, page) {
     : page === 'clip' ? pageClip() : page === 'shelf' ? pageShelf() : page === 'note' ? pageNote() : page === 'settings' ? pageSettings()
     : page === 'ai' ? pageAi() : page === 'screen' ? pageScreen() : page === 'game' ? pageGame() : page === 'text' ? pageText() : page === 'control' ? pageControl()
     : page === 'day' ? pageDay(false) + dayFoot() : page === 'qr' ? pageQr() : page === 'scenes' ? pageScenes() : page === 'fresh' ? pageFresh() : page === 'free' ? pageFree() : page === 'ny' ? pageNy() : page === 'phone' ? pagePhone()
-    : page === 'places' ? pagePlaces() : page === 'checkup' ? pageCheckup() : page === 'play' ? pagePlay() : page === 'report' ? pageReport() : page === 'talk' ? pageTalk() : page === 'subs' ? pageSubs() : page === 'cs' ? pageCs() : pageHome();
+    : page === 'places' ? pagePlaces() : page === 'checkup' ? pageCheckup() : page === 'play' ? pagePlay() : page === 'report' ? pageReport() : page === 'talk' ? pageTalk() : page === 'subs' ? pageSubs() : page === 'cs' ? pageCs() : page === 'news' ? pageNews() : pageHome();
   // Вкладки сверху: пять дел с подписями и шестерёнка «Настроек»; под ними — подвкладки этого дела.
   const as = page === 'ny' ? page : PAGE_AS[page] || page, grp = groupOf(page);      // у «Нового года» горит своя кнопка справа
   const updDot = S.upd.target && S.upd.state !== 'latest';   // новая версия ждёт в «Настройках»
@@ -3855,13 +3861,15 @@ function layout(list = stack()) {
     island.style.width = ''; island.style.height = '';
     rect = S.game ? [0, 0, 0, 0] : [(WIN_W - 120) / 2, 0, 120, 16];      // в игре клики проходят насквозь
   } else {
-    w = S.kind === 'idle' && nyEve() ? WIDTH.idleNy : S.kind === 'idle' && S.weather ? WIDTH.idleWeather : S.kind === 'notice' && callFresh() ? WIDTH.claude : S.toast && S.toast.w ? S.toast.w : S.kind === 'talk' && S.talk.text ? WIDTH.talking : WIDTH[S.kind] || WIDTH.idle;
-    island.style.width = w + 'px'; island.style.height = ''; island.style.setProperty('--w', w);
+    w = S.kind === 'idle' && nyEve() ? WIDTH.idleNy : S.kind === 'idle' && S.weather ? WIDTH.idleWeather : S.kind === 'notice' && callFresh() ? WIDTH.claude : S.toast && S.toast.w ? S.toast.w : S.kind === 'talk' && S.talk.text ? WIDTH.talking : S.kind === 'talk' && S.talk.ask ? WIDTH.asking : WIDTH[S.kind] || WIDTH.idle;
     // Слева — значок Claude, справа — кружок задачи или капля с действиями; вся группа остаётся по центру.
     // Зазор 11 px: при меньшем «жидкий» фильтр склеивает соседей и в покое.
     const dw = droplet.offsetWidth, right = hasDrop ? 11 + dw : hasBubble ? 47 : 0;
-    // Жучка держат — он остаётся под пальцем, а капсула растёт от него вправо.
-    const shift = Number.isFinite(askAt) ? Math.min(askAt + 47 + w / 2, WIN_W / 2 - w / 2 - right - 11) : (47 - right) / 2;
+    // Жучка держат — он остаётся под пальцем, а капсула растёт от него вправо, до края окна.
+    const held = Number.isFinite(askAt);
+    if (held) w = Math.min(w, WIN_W / 2 - right - 58 - askAt);
+    island.style.width = w + 'px'; island.style.height = ''; island.style.setProperty('--w', w);
+    const shift = held ? askAt + 47 + w / 2 : (47 - right) / 2;
     island.style.marginLeft = shift + 'px';
     // Кружки и капля «вытекают» из краёв капсулы: скрытые сидят внутри её края, видимые — рядом.
     bubble.style.transform = `translateX(${hasBubble ? w / 2 + 11 + shift : w / 2 - 34 + shift}px)`;
@@ -4031,6 +4039,7 @@ const actions = {
   ...COACH_ACTS,
   ...PLACE_ACTS,
   ...INTRO_ACTS,
+  ...NEWS_ACTS,
   ...MODE_ACTS,
   ...TALK_ACTS,
   'rec-start': () => {
@@ -4767,6 +4776,7 @@ setInterval(loadWeather, 15 * 60e3);
   if (!T) telDemoStart();
   if ((S.msgOn || S.callsOn) && T) toastsEnable();
   introStart(!!(boot && boot.firstRun) || (!T && qs.has('intro')));
+  newsStart(!!(boot && boot.firstRun), boot && boot.newsTest);
   langBack();
   // Первое включение за день: Saar запустился вместе с Windows — поздороваться (если сегодня ещё не здоровался).
   if (T || qs.has('hello')) setTimeout(() => helloCheck('start'), T ? 2500 : 300);

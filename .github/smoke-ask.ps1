@@ -29,7 +29,11 @@ function Ended { WaitLog '^talk (done|off)' 45 200 | Out-Null; Start-Sleep -Mill
 # Зажать, сказать, отпустить; ответ — что вышло по журналу Saar.
 function AskBug($what, $at, $shot = '') {
   Grab $at; Start-Sleep -Milliseconds 1200
-  if ($shot) { $secs = ((Get-Item "$speech\$what.wav").Length - 44) / 32000; [Snd]::Start("$speech\$what.wav") | Out-Null; Start-Sleep -Milliseconds ([int]($secs * 700)); Shot $shot; Start-Sleep -Milliseconds ([int]($secs * 300)) } else { [Snd]::Play("$speech\$what.wav") | Out-Null }
+  if ($shot) {
+    # Занятая машина начинает играть с задержкой: отпустить жучка точно после конца записи.
+    $secs = ((Get-Item "$speech\$what.wav").Length - 44) / 32000; $clock = [Diagnostics.Stopwatch]::StartNew(); [Snd]::Start("$speech\$what.wav") | Out-Null
+    Start-Sleep -Milliseconds ([int]($secs * 700)); Shot $shot; while ($clock.Elapsed.TotalSeconds -lt $secs + 0.8) { Start-Sleep -Milliseconds 50 }
+  } else { [Snd]::Play("$speech\$what.wav") | Out-Null }
   Start-Sleep -Milliseconds 200; LetGo; Ended
 }
 function Heard($what, $line) {
@@ -42,7 +46,11 @@ function Release($keys) { $k = @($keys); for ($i = $k.Count - 1; $i -ge 0; $i--)
 if ([Snd]::Open() -ne '00000000') { Say "микрофон: $(MicRule 1) $(MicState)" }
 Must 'микрофон открыт' ([Snd]::Open() -eq '00000000')
 
-StartSaar
+# --- Обновился с 0.41.1: «Что нового» — тихо и сразу за все версии, по нажатию новинка открывается ---
+$env:SAAR_NEWS_TEST = "0.41.1"; StartSaar; Remove-Item Env:SAAR_NEWS_TEST
+Must 'сказал, что нового' (WaitLog 'news shown ask,cs,hear,talk,modes,calls' 45 200); Start-Sleep 1; Shot "399-news-capsule"; Tap "open" 3; Shot "399b-news-card"
+LogMark; Tap "news-go:hear" 2; Must 'новинка открывается' (WaitLog '^ui: news go hear' 4 200); Shot "399c-news-go"; Tap "collapse" 2
+
 # --- Слушать ещё нечем: держат жучка — островок показывает, что скачать, а Claude не открывается ---
 Grab (Pos 'claude'); Start-Sleep -Milliseconds 1500; LetGo; $page = WaitLog '^ui: map .*"talk-get"' 6 200; Start-Sleep 1; Shot "400-ask-first"
 Must 'показал, что скачать' $page; Must 'Claude не открылся' (-not (WaitLog 'mini open=Some' 1 200 -quiet))
@@ -70,7 +78,8 @@ $now = InChat; Say "отпустили мимо: через $([int]$sw.Elapsed.T
 Must 'Enter не нажат' (-not (Select-String -Path $chat -Pattern '^/sent' -Quiet))
 
 # --- Курсора в поле нет: вопрос в буфере, а жучок на окне подсказывает Ctrl+V ---
-[M]::SetCursorPos($cx, 260) | Out-Null; Start-Sleep -Milliseconds 400; Click; Start-Sleep 1; Set-Clipboard 'old'
+# Новый текст в буфере — рядом с капсулой кнопки, и жучок подвинулся: взять его там, где он теперь.
+[M]::SetCursorPos($cx, 260) | Out-Null; Start-Sleep -Milliseconds 400; Click; Start-Sleep 1; LogMark; Set-Clipboard 'old'; WaitLog '^ui: map .*"drop:claude"' 6 200 | Out-Null; Start-Sleep 1
 $line = AskBug 'ru-3' (Pos 'claude'); Heard 'ru-3' $line; WaitLog '^ask put' 5 200 | Out-Null; Start-Sleep 1; Shot "408-ask-clip"
 Say "$(LastLog '^ask put')"; Must 'курсора нет — в буфер' ((LastLog '^ask put') -match 'put=clip place=chat' -and (Get-Clipboard -Raw) -eq (LogText $line)); Must 'поле не тронуто' ((InChat) -eq $now)
 

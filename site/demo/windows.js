@@ -43,7 +43,7 @@ const Windows = (() => {
   const at = (x, y, w, h) => ({ screen: 'one', work: { w: 1920, h: 1040 }, at: { x, y, w, h }, max: false, min: false, full: false });
   const screens = [{ name: 'one', main: true, work: { x: 0, y: 0, w: 1920, h: 1040 } }];
   const saved = {
-    intro: { done: true }, helloOn: false, eveOn: false, hintsOn: false, breakOn: false, freeOn: false, ny: false, scenes: { evening: false }, updSeen: '0.40.0',
+    intro: { done: true }, helloOn: false, eveOn: false, hintsOn: false, breakOn: false, freeOn: false, ny: false, scenes: { evening: false }, updSeen: '0.40.0', ver: '99.0.0',
     city: { name: say('Рига', 'Riga'), lat: 56.95, lon: 24.1 },
     clips: [], ai: 'claude',
     notes: [{ id: 'n1', kind: 'list', title: say('Сегодня', 'Today'), items: [

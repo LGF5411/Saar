@@ -7,7 +7,7 @@ const TALK_KEYS = [['ctrl+alt+d', 'Ctrl + Alt + D'], ['f8', 'F8'], ['', 'No key'
 const TALK_KEEP = 20;            // столько фраз помнит страница: только в памяти
 const TALK_SIZE = 490944928;     // сколько занимает распознавание, пока talk.rs не ответил сам
 // Почему напечатать не вышло: текст тогда ждёт в буфере обмена.
-const TALK_WHY = { game: 'I don\'t type in games', desktop: 'Nowhere to type', button: 'Nowhere to type', admin: 'Can\'t type here', moved: 'Window changed', keys: 'Keys still held' };
+const TALK_WHY = { game: 'I don\'t type in games', desktop: 'Nowhere to type', button: 'Nowhere to type', field: 'The cursor isn\'t in a field', admin: 'Can\'t type here', moved: 'Window changed', keys: 'Keys still held' };
 const TALK_OFF = { none: 'No microphone found', busy: 'Another app is using the microphone', lost: 'The microphone disconnected', silence: 'Didn\'t catch that' };
 
 const ASK_HOLD = 300;            // жучка держат дольше — это уже вопрос, а не нажатие

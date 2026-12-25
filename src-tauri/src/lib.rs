@@ -206,6 +206,8 @@ fn boot() -> serde_json::Value {
         "version": env!("CARGO_PKG_VERSION"),
         "region": saar_sys::region(),
         "firstRun": FIRST_RUN.load(Ordering::Relaxed) || std::env::var("SAAR_INTRO_TEST").is_ok(),
+        // Проверка «Что нового» на GitHub: сделать вид, что обновились с этой версии (0.41.1).
+        "newsTest": std::env::var("SAAR_NEWS_TEST").unwrap_or_default(),
         // Проверка утра и вечера на GitHub: поздороваться сразу и показать итоги через полминуты.
         "dayTest": std::env::var("SAAR_DAY_TEST").is_ok(),
         // Проверка перерывов на GitHub: позвать размяться уже через 2,5 минуты за компьютером.

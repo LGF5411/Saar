@@ -64,7 +64,7 @@ module.exports = ({ open, check }) => {
     },
     async why() {
       const p = await world(), at = async (why) => { await start(p); await end(p, 'done', { text: 'Перезапусти сервер', why }); return [await cap(p), await drop(p)]; };
-      for (const [why, text] of [['moved', 'Окно сменилось'], ['admin', 'Сюда печатать нельзя'], ['desktop', 'Некуда печатать'], ['button', 'Некуда печатать'], ['keys', 'Клавиши зажаты']]) {
+      for (const [why, text] of [['moved', 'Окно сменилось'], ['admin', 'Сюда печатать нельзя'], ['desktop', 'Некуда печатать'], ['button', 'Некуда печатать'], ['field', 'Курсор не в поле'], ['keys', 'Клавиши зажаты']]) {
         const [face, acts] = await at(why); check(`${why}: почему и что делать`, face.includes(text) && /вставь Ctrl\+V/.test(face) && acts === 'Спросить Claude,В заметку', [face, acts]);
         // Капсула ещё тянется под слова: занятой машине мало полсекунды — мерить, когда ширина перестала меняться.
         await p.w(async () => { for (let last = -1, n = 0; n < 40; n++) { const now = $('#island').getBoundingClientRect().width; if (now === last) return; last = now; await new Promise((r) => setTimeout(r, 120)); } });

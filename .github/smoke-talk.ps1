@@ -116,7 +116,18 @@ for ($i = 0; $i -lt 40 -and -not (& $page); $i++) { Start-Sleep 1 }
 Start-Sleep 2; if (& $page) { [M]::Front((& $page).MainWindowHandle) }; Start-Sleep 1; [M]::SetCursorPos(500, 600) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1
 $line = Hold 'ru-4'; Start-Sleep 1; Shot "350-talk-site"; $text = LogText $line; $t = & $title; Checked 'ru-4' $line $null
 Say "сайт: $t"; Must 'на сайте весь текст' ($text.Length -gt 20 -and $t -like "*words=$(@($text -split '\s+').Count) end=$($text.Substring($text.Length - 16))*")
+
+# --- Курсор не в поле: пустое место страницы, а потом список файлов. Буквы нажимали бы там клавиши сайта и прыгали по именам, а слова пропали бы ---
+[M]::SetCursorPos(500, 330) | Out-Null; Start-Sleep -Milliseconds 300; Click; Start-Sleep 1; Set-Clipboard 'old'
+$line = Hold 'ru-3'; Start-Sleep -Milliseconds 700; Shot "350b-talk-nofield"; Say "мимо поля: $line | $(& $title)"
+Must 'мимо поля не печатает' ($line -match 'put=field' -and (& $title) -eq $t); Must 'мимо поля: слова в буфере' ((Get-Clipboard -Raw) -eq (LogText $line))
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+$list = "$env:TEMP\saar-list"; New-Item -ItemType Directory -Force $list | Out-Null; 'a', 'b' | ForEach-Object { Set-Content "$list\$_.txt" $_ }; explorer.exe $list
+$files = { (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like '*saar-list*' } | Select-Object -First 1 }
+for ($i = 0; $i -lt 40 -and -not (& $files); $i++) { Start-Sleep -Milliseconds 500 }
+Start-Sleep 2; if (& $files) { [M]::Front([IntPtr](& $files).HWND) }; Start-Sleep 1
+$line = Hold 'en-5'; Start-Sleep -Milliseconds 700; Shot "350c-talk-files"; Say "список файлов: $line"; Must 'в список файлов не печатает' ($line -match 'put=field')
+if (& $files) { (& $files).Quit() }; Start-Sleep 1
 
 # --- Печатать некуда: рабочий стол. Текст в буфере, рядом с капсулой — что с ним сделать ---
 $shell = New-Object -ComObject Shell.Application; NoDialog; $shell.MinimizeAll(); Start-Sleep 2; [M]::SetCursorPos(700, 500) | Out-Null; Click; Start-Sleep 1

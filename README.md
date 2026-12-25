@@ -17,17 +17,17 @@
 - **Рабочие места.** Расставь окна, назови это место «учёба» — и потом одно это слово в строке откроет те же программы и поставит их окна так же.
 - **Перевод с экрана** (Ctrl+Alt+T): выдели текст, и перевод появится рядом. **Живой перевод** (Ctrl+Alt+Shift+T) следит за субтитрами и репликами в играх и сам переводит каждую новую.
 - **В игре** вместо капсулы — строка с FPS, задержкой и температурой; сам островок в это время отдаёт лишнюю память. Игра закрылась — «Разбор» говорит, во что она упиралась. Бесплатные раздачи Epic и Steam — в карточке.
-- **Матчи CS2.** Свернул игру между раундами: в капсуле счёт, а к началу раунда Saar зовёт обратно. Сыгранные матчи остаются с раундами, убийствами и лучшей картой. Рассказывает это сама игра, в неё ничего не внедряется.
+- **Матчи CS2.** Игра свёрнута между раундами: в капсуле счёт, а к началу раунда Saar зовёт обратно. Сыгранные матчи остаются с раундами, убийствами и лучшей картой. Рассказывает это сама игра, в неё ничего не внедряется.
 - **«Проверка ПК»** находит, что мешает играм (частота монитора, скорость памяти, запись в фоне), и исправляет в одно нажатие. Любую перемену можно вернуть.
 - **Экран.** Снимки с пометками и размытием, текст и QR с картинки, запись в MP4 со звуком.
-- **Claude всегда рядом.** Значок слева от капсулы или Ctrl+Alt+Пробел открывает мини-окно с claude.ai (твоя подписка). Ответил или ждёт тебя — значок помашет, рядом первые слова и «Открыть» (включается в «Настройках»).
+- **Claude всегда рядом.** Значок слева от капсулы или Ctrl+Alt+Пробел открывает мини-окно с claude.ai (твоя подписка). Зажми значок и говори: вопрос сам встанет в чат, останется отправить. Ответил или ждёт тебя — значок помашет, рядом первые слова и «Открыть» (включается в «Настройках»).
 - **Телефон и ПК** обмениваются файлами и текстом по домашнему Wi-Fi, без приложения и облака.
 
 Колесо вверх или Ctrl+Shift+Пробел — спрятать островок, колесо вниз — показать.
 
 ## Что уходит в интернет
 
-Голос, продиктованное и услышанное для субтитров, буфер обмена, имена файлов, рабочие места, сообщения мессенджеров, слова ответов Claude, «День в цифрах» и снимки остаются на компьютере. Наружу уходит только запрос по делу: город — в Open-Meteo, исполнитель и название песни — в LRCLIB, курсы валют — из open.er-api.com, раздачи — из Epic и Steam, новые версии — из GitHub. Английский текст переводится на самом компьютере, если скачан переводчик (31 МБ, по кнопке); всё остальное переводит MyMemory, ему уходит переводимый текст.
+Голос, продиктованное и услышанное для субтитров, буфер обмена, имена файлов, рабочие места, сообщения мессенджеров, слова ответов Claude, «День в цифрах» и снимки остаются на компьютере. Наружу уходит только запрос по делу: вопрос, заданный голосом, — в чат Claude (словами, без звука), город — в Open-Meteo, исполнитель и название песни — в LRCLIB, курсы валют — из open.er-api.com, раздачи — из Epic и Steam, новые версии — из GitHub. Английский текст переводится на самом компьютере, если скачан переводчик (31 МБ, по кнопке); всё остальное переводит MyMemory, ему уходит переводимый текст.
 
 ## Из чего сделано
 
@@ -55,9 +55,9 @@ Saar has no paid digital signature, so Windows shows a blue window, “Windows p
 - **Screen translation** (Ctrl+Alt+T): outline foreign text anywhere on the screen, and the translation appears right there. Live translation of subtitles (Ctrl+Alt+Shift+T) works from English to Russian.
 - **In a game** the capsule turns into a line with FPS, latency and temperature. “PC check” finds what slows games down, and everything it changes can be undone.
 - **CS2 matches.** Minimize the game between rounds: the capsule shows the score, and Saar calls you back when the next round starts. Your matches stay with rounds, kills and your best map. The game itself reports all this, nothing is injected into it.
-- **Claude nearby.** The little bug to the left of the capsule, or Ctrl+Alt+Space, opens claude.ai in a small window with your own account. When Claude replies or needs you, the bug waves and shows the first words (turn it on in Settings).
+- **Claude nearby.** The little bug to the left of the capsule, or Ctrl+Alt+Space, opens claude.ai in a small window with your own account. Hold the bug and talk: your question lands in the chat, and you send it. When Claude replies or needs you, the bug waves and shows the first words (turn it on in Settings).
 - **Phone and PC** exchange files and text over home Wi-Fi, with no app and no cloud.
 
 Scroll up over the capsule or press Ctrl+Shift+Space to hide the island, scroll down to bring it back.
 
-Your voice, what you dictate and what is heard for captions, what you copy, your messages, Claude’s replies, file names, workspaces, screenshots and “Your day in numbers” stay on the computer. Only requests that need the internet leave it: the city’s coordinates go to Open-Meteo, a song’s title and artist to LRCLIB, the text you ask to translate to MyMemory; exchange rates come from open.er-api.com, free games from Epic and Steam, new versions from GitHub.
+Your voice, what you dictate and what is heard for captions, what you copy, your messages, Claude’s replies, file names, workspaces, screenshots and “Your day in numbers” stay on the computer. Only requests that need the internet leave it: a question you ask out loud goes to your Claude chat (the words, not the sound), the city’s coordinates go to Open-Meteo, a song’s title and artist to LRCLIB, the text you ask to translate to MyMemory; exchange rates come from open.er-api.com, free games from Epic and Steam, new versions from GitHub.
