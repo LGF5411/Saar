@@ -38,7 +38,7 @@ module.exports = ({ open, check }) => {
       const go = await last(p, 'mini_open'); check('открылся новый чат с готовым вопросом', !!go && go.id === 'claude' && go.url === 'https://claude.ai/new?q=' + encodeURIComponent('Придумай название для кафе'), go);
       check('осталось отправить', /Вопрос в чате, Enter отправит/.test(await cap(p)), await cap(p)); await p.shot('ask-done', [130, 0, 560, 70]);
       check('отпускание — не нажатие', (await calls(p, 'mini_toggle')).length === 1, await p.w(() => W.calls));
-      await wait(p, 700); const back = await at(p, '#buddy'); check('островок снова по центру', Math.abs((back[0] - 18 + (await p.w(() => $('#island').getBoundingClientRect().right))) / 2 - 380) < 1.5, back);
+      await wait(p, 300); await p.calm(); await p.calm('#buddy'); const back = await at(p, '#buddy'); check('островок снова по центру', Math.abs((back[0] - 18 + (await p.w(() => $('#island').getBoundingClientRect().right))) / 2 - 380) < 1.5, back);
       await p.show('talk'); check('вопрос — в списке последних фраз', /Придумай название для кафе .*вопрос Claude/.test(await card(p)), await card(p)); await p.shot('ask-page');
     },
     async ears() {

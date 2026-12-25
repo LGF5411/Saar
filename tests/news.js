@@ -25,7 +25,7 @@ module.exports = ({ open, check }) => {
     async since() {
       const p = await from('0.45.0'); await wait(p, 3600); check('с 0.45 — две новинки', (await told(p)) === 'ask,cs' && /2 новинки/.test(await cap(p)), [await told(p), await cap(p)]);
       const one = await from('0.46.0'); await wait(one, 3600); check('одна новинка — сразу её имя', /Новое · Вопрос голосом/.test((await cap(one)).replace(/\s+/g, ' ')), await cap(one));
-      await one.click('#compact .c-main'); await wait(one, 700); check('и плитка на всю ширину', await one.w(() => document.querySelector('.nw').getBoundingClientRect().width > 560)); await one.shot('news-one');
+      await one.click('#compact .c-main'); await wait(one, 300); await one.calm(); await one.calm('#card'); check('и плитка на всю ширину', await one.w(() => document.querySelector('.nw').getBoundingClientRect().width > 560)); await one.shot('news-one');
       await one.click('[data-a="dismiss"]'); await wait(one, 400); check('«Понятно» — свернулся, сообщения нет', (await one.w(() => S.mode)) === 'compact' && !(await told(one)));
       const fix = await from('0.47.0', { version: '0.47.1' }); await wait(fix, 3600); check('исправление — без разговоров', !(await told(fix)) && (await kept(fix)) === '0.47.1,0', await kept(fix));
       const back = await from('0.48.0'); await wait(back, 3600); check('вернули прежнюю — тоже', !(await told(back)) && (await kept(back)) === '0.47.0,0', await kept(back));
